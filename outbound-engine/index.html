@@ -125,6 +125,13 @@ tbody tr.sel{background:var(--accent-soft)}
 .slack{border-left:4px solid #6b46c1;background:var(--bg);border-radius:6px;padding:8px 12px;font-size:13px}
 .meter{height:8px;background:var(--line);border-radius:5px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent)}
+.chat{display:grid;gap:8px;max-height:340px;overflow:auto;padding:2px}
+.bub{max-width:88%;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);white-space:pre-wrap}
+.bub.lead{justify-self:start}
+.bub.agent{justify-self:end;background:var(--accent-soft);border-color:var(--accent)}
+.bub small{display:block;font:500 10.5px var(--font-mono);color:var(--muted);margin-bottom:2px}
+.agrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
+.runstep{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
 .guide{position:sticky;top:0;z-index:6;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 14px;margin-bottom:14px;display:grid;gap:8px;box-shadow:0 6px 22px rgba(0,0,0,.25)}
 .guide .k{font:600 11px var(--font-mono);letter-spacing:.04em;opacity:.7}
 .guide .btn{background:transparent;color:var(--bg);border-color:rgba(255,255,255,.35)}
@@ -219,6 +226,9 @@ inbox:{n:x('Reply sync','Antworten abrufen'),s:x('Mailbox APIs','Postfach-APIs')
 clf:{n:x('Reply classification','Antworten einordnen'),s:x('LLM API','LLM-API'),e:'Claude, GPT',h:x('The model reads the reply and picks one label from a fixed list, with a one-line reason.','Das Modell liest die Antwort und wählt ein Label aus einer festen Liste, mit einer Begründung in einer Zeile.')},
 slack:{n:x('Alerts','Benachrichtigungen'),s:x('Slack app or webhook','Slack-App oder Webhook'),e:'Slack incoming webhook',h:x('Posts a card to a channel when a lead replies with interest.','Postet eine Karte in einen Kanal, wenn ein Lead Interesse zeigt.')},
 crm:{n:x('CRM sync','CRM-Abgleich'),s:x('CRM APIs','CRM-APIs'),e:'HubSpot, Salesforce, Pipedrive',h:x('Writes contacts, tags and meetings back through the CRM API, so reps see everything in one place.','Schreibt Kontakte, Tags und Termine über die CRM-API zurück. So sehen Vertriebler alles an einem Ort.')},
+agent:{n:x('AI sales agent','KI-Vertriebsagent'),s:x('LLM with tools (agent loop)','LLM mit Werkzeugen (Agent-Schleife)'),e:x('Claude with tool use, plus a database for chat state','Claude mit Tool Use, dazu eine Datenbank für den Chat-Verlauf'),h:x('No fixed if-then flow. The model gets the reply, the lead dossier and the chat history, then picks one tool: book, answer, follow up, create a lead or hand over. Every run is saved, so you can check it later.','Kein fester Wenn-dann-Ablauf. Das Modell bekommt die Antwort, die Recherche zum Lead und den Chat-Verlauf und wählt ein Werkzeug: buchen, antworten, nachfassen, Lead anlegen oder übergeben. Jeder Durchlauf wird gespeichert und ist später prüfbar.')},
+guard:{n:x('Guardrails','Leitplanken'),s:x('Policy rules in your own code','Regeln in deinem eigenen Code'),e:x('Plain code checks, not the model','Normale Code-Prüfungen, nicht das Modell'),h:x('Rules run outside the model: no prices, a reply limit per lead, stop on opt-out, human approval in Review mode. The model cannot override them.','Die Regeln laufen außerhalb des Modells: keine Preise, ein Antwort-Limit pro Lead, Stopp bei Austragung, menschliche Freigabe im Review-Modus. Das Modell kann sie nicht umgehen.')},
+cal:{n:x('Calendar','Kalender'),s:x('Calendar API','Kalender-API'),e:'Google Calendar, Microsoft Graph free/busy',h:x('The agent asks for free slots and creates the event with a video link. It never invents times.','Der Agent fragt freie Termine ab und legt den Termin mit Video-Link an. Er erfindet nie Zeiten.')},
 billing:{n:x('Credit ledger','Credit-Konto'),s:x('Your own database','Deine eigene Datenbank'),e:x('A table of credit movements','Eine Tabelle mit Credit-Buchungen'),h:x('Each provider call adds a row with its credit price. Balance equals purchases minus rows.','Jeder Anbieteraufruf fügt eine Zeile mit seinem Credit-Preis hinzu. Guthaben ist Kauf minus Zeilen.')}
 };
 const VIEW_SRC={
@@ -227,10 +237,11 @@ const VIEW_SRC={
  enrich:['emailA','emailB','emailC','verify','phone','research','score'],
  campaign:['research','queue','li','mail','crm'],
  inbox:['inbox','clf','slack','crm'],
- econ:['billing','people','emailA','verify','phone','research']
+ agent:['agent','clf','research','guard','cal','crm','slack','mail'],
+ econ:['billing','people','emailA','verify','phone','research','agent']
 };
 /* credits charged per hit, and illustrative provider cost in cents */
-const PRICE={people:{c:2,k:2},emailA:{c:2,k:2},emailB:{c:3,k:4},emailC:{c:4,k:6},verify:{c:1,k:1},phone:{c:10,k:18},research:{c:3,k:5},send:{c:1,k:1}};
+const PRICE={people:{c:2,k:2},emailA:{c:2,k:2},emailB:{c:3,k:4},emailC:{c:4,k:6},verify:{c:1,k:1},phone:{c:10,k:18},research:{c:3,k:5},send:{c:1,k:1},agent:{c:2,k:3}};
 
 /* ---------- Log, credits, hot rows ---------- */
 function log(src,en,de){S.log.unshift({t:new Date(),src,m:x(en,de)});if(S.log.length>40)S.log.pop();S.hot=src;setTimeout(()=>{if(S.hot===src){S.hot=null;render()}},1800)}
@@ -383,7 +394,7 @@ function sendReply(){
 
 /* ---------- Guide ---------- */
 const G=[
- {v:'overview',sel:'#nav-find',ev:'go-find',t:x('Welcome. The engine has four stages. Click "1 Find" to start.','Willkommen. Die Engine hat vier Stufen. Klicke auf "1 Finden", um zu starten.')},
+ {v:'overview',sel:'#nav-find',ev:'go-find',t:x('Welcome. The engine has five stages. Click "1 Find" to start.','Willkommen. Die Engine hat fünf Stufen. Klicke auf "1 Finden", um zu starten.')},
  {v:'find',sel:'#presets',ev:'searched',t:x('Pick an example prompt, or edit the text, then press Search.','Wähle einen Beispielsatz oder ändere den Text. Drücke dann auf Suchen.')},
  {v:'find',sel:'#qjson',ev:'next',t:x('This JSON is what the AI made from your sentence. It is the real database query. On the right, the violet cards show where each kind of data comes from. Press Next.','Dieses JSON hat die KI aus deinem Satz gemacht. Es ist die echte Datenbankabfrage. Rechts zeigen die violetten Karten, woher jede Datenart kommt. Drücke auf Weiter.')},
  {v:'find',sel:'#filters',ev:'filter',t:x('Change one filter. The query and the results update at once.','Ändere einen Filter. Abfrage und Ergebnisse ändern sich sofort.')},
@@ -395,6 +406,8 @@ const G=[
  {v:'campaign',sel:'#launch',ev:'launched',t:x('Launch the simulation. Days pass quickly, and each step shows how it runs.','Starte die Simulation. Die Tage vergehen schnell, und jeder Schritt zeigt, wie er abläuft.')},
  {v:'inbox',sel:'#threads',ev:'openThread',t:x('Open a reply. The AI has already tagged it.','Öffne eine Antwort. Die KI hat sie schon eingeordnet.')},
  {v:'inbox',sel:'#send-reply',ev:'sent',t:x('Send the AI draft. Watch the trace on the right.','Sende den KI-Entwurf. Beobachte den Verlauf rechts.')},
+ {v:'agent',sel:'#ag-chips',ev:'agentMsg',t:x('Click a lead reply. The AI agent reads it, checks its rules, acts and answers. Watch the steps.','Klicke auf eine Lead-Antwort. Der KI-Agent liest sie, prüft seine Regeln, handelt und antwortet. Beobachte die Schritte.')},
+ {v:'agent',sel:'#ag-trace',ev:'next',t:x('Every run is saved with its steps, so you can check why the agent acted. Try the price question: a guardrail hands it to a human. Press Next.','Jeder Durchlauf wird mit seinen Schritten gespeichert, so kannst du prüfen, warum der Agent so gehandelt hat. Probiere die Preisfrage: Eine Regel übergibt sie an einen Menschen. Drücke auf Weiter.')},
  {v:'econ',sel:'#econ',ev:'next',t:x('Last stop: what all this costs, and what you can charge. Move the sliders.','Letzte Station: was das alles kostet und was du verlangen kannst. Bewege die Regler.')}
 ];
 function ev(n){
@@ -406,7 +419,7 @@ const AUTO={
  'go-find':()=>setView('find'),'go-enrich':()=>setView('enrich'),'go-campaign':()=>setView('campaign'),
  searched:doSearch,filter:()=>toggleF('funding','Series B'),enriched:runEnrich,
  openLead:()=>{const l=cohort().find(l=>S.enr[l.id]&&S.enr[l.id].done)||cohort()[0];if(l)openLead(l.id)},
- aiMsg:genAI,launched:launch,openThread:()=>openThread('t1'),sent:sendReply,next:()=>{}
+ aiMsg:genAI,launched:launch,openThread:()=>openThread('t1'),sent:sendReply,agentMsg:()=>agentSay(X(AG_CHIPS[0])),next:()=>{}
 };
 function guideCard(){
   if(!S.g.on)return'';
@@ -420,7 +433,7 @@ function guideCard(){
 }
 
 /* ---------- Views ---------- */
-const NAV=[['overview',x('Overview','Überblick')],['find',x('Find','Finden')],['enrich',x('Enrich','Anreichern')],['campaign',x('Campaign','Kampagne')],['inbox',x('Inbox','Posteingang')],['econ',x('Economics','Wirtschaftlichkeit')]];
+const NAV=[['overview',x('Overview','Überblick')],['find',x('Find','Finden')],['enrich',x('Enrich','Anreichern')],['campaign',x('Campaign','Kampagne')],['inbox',x('Inbox','Posteingang')],['agent',x('AI agent','KI-Agent')],['econ',x('Economics','Wirtschaftlichkeit')]];
 function setView(v){S.view=v;ev('go-'+v);render();const m=$('#main');if(m)m.scrollTop=0;window.scrollTo(0,0)}
 function hdr(){return`<div class="brand"><i></i>${L('Outbound engine','Outbound-Engine')} <small>${L('walkthrough, all data made up','Rundgang, alle Daten erfunden')}</small></div>
  <span class="credits">${L('Credits left','Credits übrig')} <b>${fmt(S.credits)}</b> · ${L('used','verbraucht')} <b>${fmt(spent())}</b></span>
@@ -437,7 +450,8 @@ function vOverview(){
   const st=[['find',x('Find','Finden'),x('Describe your buyer in a sentence. AI turns it into a database query.','Beschreibe deinen Käufer in einem Satz. Die KI macht daraus eine Datenbankabfrage.'),['llm','people','funding','tech','signals']],
    ['enrich',x('Enrich','Anreichern'),x('Add a verified email, a phone number and a short AI dossier per lead.','Füge pro Lead eine geprüfte E-Mail, eine Nummer und eine kurze KI-Recherche hinzu.'),['emailA','verify','phone','research']],
    ['campaign',x('Engage','Ansprechen'),x('Run a LinkedIn and email sequence with a personal first line.','Starte eine LinkedIn- und E-Mail-Sequenz mit persönlichem ersten Satz.'),['queue','li','mail']],
-   ['inbox',x('Convert','Abschließen'),x('Read replies, tag intent, draft answers, alert the team.','Antworten lesen, Interesse einordnen, Entwürfe schreiben, Team informieren.'),['inbox','clf','slack','crm']]];
+   ['inbox',x('Convert','Abschließen'),x('Read replies, tag intent, draft answers, alert the team.','Antworten lesen, Interesse einordnen, Entwürfe schreiben, Team informieren.'),['inbox','clf','slack','crm']],
+   ['agent',x('AI agent','KI-Agent'),x('An agent answers leads on its own, books meetings and hands hard cases to a person.','Ein Agent antwortet Leads selbst, bucht Termine und gibt schwierige Fälle an einen Menschen ab.'),['agent','guard','cal']]];
   return`<h2>${L('From a sentence to a booked meeting','Von einem Satz zum gebuchten Termin')}</h2>
   <p class="muted">${L('This is a working mock of an AI outbound platform. Click through it, and watch the right panel to see where the data really comes from.','Das ist ein funktionierender Mock einer KI-Outbound-Plattform. Klicke dich durch und schau rechts, woher die Daten wirklich kommen.')}</p>
   ${explain([x('Press "Guide me" at the top for a step-by-step tour.','Drücke oben auf "Führe mich" für eine Tour Schritt für Schritt.'),x('The stages are on the left. The working mock is in the middle.','Links stehen die Stufen. In der Mitte ist der funktionierende Mock.'),x('The right panel shows the data source behind each step, and a live trace of what the engine does.','Rechts siehst du die Datenquelle hinter jedem Schritt und einen Live-Verlauf dessen, was die Engine tut.'),x('Everything is simulated. People, companies and results are made up, and no real API is called.','Alles ist simuliert. Personen, Firmen und Ergebnisse sind erfunden, und es wird keine echte API aufgerufen.')])}
@@ -535,16 +549,114 @@ function vInbox(){
    <div class="row" style="margin-top:10px"><button class="btn primary" id="send-reply" data-act="send" ${S.replied[cur.id]?'disabled':''}>${S.replied[cur.id]?L('Sent (simulated)','Gesendet (simuliert)'):L('Send reply','Antwort senden')}</button></div>
    ${S.replied[cur.id]&&pos?`<div class="slack" style="margin-top:10px"><b>#replies</b> · ${L('New positive reply','Neue positive Antwort')}<br>${byId(cur.l).f} ${byId(cur.l).l}, ${byId(cur.l).co}: ${esc(X(cur.m))}<br><span class="note">${L('Tag','Tag')}: ${esc(X(TAGS[cur.tag]))}</span> ${srcTag('slack')}</div>`:''}
    ${S.replied[cur.id]&&cur.tag==='no'?`<div class="warn" style="margin-top:10px">${L('Opt-out saved. This person is blocked for all campaigns.','Austragung gespeichert. Diese Person ist für alle Kampagnen gesperrt.')}</div>`:''}</div>`:`<p class="muted">${L('Select a reply to see the tag and the draft.','Wähle eine Antwort, um Tag und Entwurf zu sehen.')}</p>`}
+  <div class="row" style="margin-top:8px"><button class="btn" id="to-agent" data-act="view" data-v="agent">${L('Next: AI agent','Weiter: KI-Agent')} →</button></div>`;
+}
+
+/* ---------- AI sales agent ---------- */
+S.ag={mode:'auto',lead:'l1',conv:{},runs:{},pending:null,input:'',busy:false,guard:{price:true,max:true},stats:{meet:0,human:0,optout:0,follow:0,ref:0,ans:0}};
+const AG_CHIPS=[x('Tell me more, please.','Erzähl mir bitte mehr.'),x('How much does it cost?','Was kostet das?'),x("Let's talk Thursday at 3 pm.",'Lass uns Donnerstag um 15 Uhr sprechen.'),x('Not interested. Please remove me.','Kein Interesse. Bitte austragen.'),x('Ask me again in spring.','Frag im Frühling noch mal.'),x('Please talk to my colleague Jan.','Sprich bitte mit meinem Kollegen Jan.')];
+const tx=t=>typeof t==='function'?t():typeof t==='string'?t:X(t);
+function convOf(id){const c=S.ag.conv;if(!c[id])c[id]=[{w:'agent',seed:true,t:()=>msgFor(byId(id),true)}];return c[id]}
+function agIntent(t){
+  const s=t.toLowerCase();
+  if(/not interested|no interest|remove me|unsubscribe|stop writing|kein interesse|austragen|nicht interessiert|nicht mehr schreiben/.test(s))return'no';
+  if(/price|cost|how much|pricing|preis|kosten|kostet|angebot/.test(s))return'price';
+  if(/colleague|forward|talk to|speak to|kollege|kollegin|weiterleiten|sprich mit|sprich bitte/.test(s))return'ref';
+  if(/later|next quarter|next year|spring|budget|q2|q3|summer|später|frühling|nächstes jahr|sommer|noch mal|nochmal|noch einmal/.test(s))return'notnow';
+  if(/monday|tuesday|wednesday|thursday|friday|montag|dienstag|mittwoch|donnerstag|freitag|\b\d{1,2}(:\d{2})?\s?(am|pm|uhr)\b|\bcall\b|\bmeeting\b|termin|gespräch/.test(s))return'meet';
+  if(/interest|tell me more|more info|details|send|curious|sounds|interessant|mehr|infos|schick|neugierig/.test(s))return'int';
+  return'unk';
+}
+function when(t){const d=(t.match(/monday|tuesday|wednesday|thursday|friday|montag|dienstag|mittwoch|donnerstag|freitag/i)||[''])[0];const h=(t.match(/\b\d{1,2}(?::\d{2})?\s?(?:am|pm|uhr)\b/i)||[''])[0];return(d.charAt(0).toUpperCase()+d.slice(1)+' '+h).trim()}
+function agPlan(l,text){
+  const g=S.ag.guard,n=convOf(l.id).filter(m=>m.w==='agent'&&!m.seed).length,it=agIntent(text),f=l.f;
+  const p={it,conf:it==='unk'?0.38:0.93,checks:[],hand:false,out:'ans'};
+  const limit=g.max&&n>=3,T=(src,en,de)=>({src,en,de});
+  const slots=x('Tuesday 10:00 or Wednesday 14:00','Dienstag 10:00 oder Mittwoch 14:00');
+  p.checks.push({t:x(`Reply limit ${n}/3`,`Antwort-Limit ${n}/3`)});
+  if(it==='no')p.checks.push({t:x('Opt-out found: stop all sequences','Austragung erkannt: alle Sequenzen stoppen')});
+  if(it==='price')p.checks.push({t:g.price?x('Rule "no prices": hand over','Regel "keine Preise": Übergabe'):x('Rule "no prices" is off','Regel "keine Preise" ist aus')});
+  if(it==='unk')p.checks.push({t:x('Confidence below 60%: hand over','Sicherheit unter 60 %: Übergabe')});
+  if(limit&&it!=='no')p.checks.push({t:x('Reply limit reached: hand over','Antwort-Limit erreicht: Übergabe')});
+  if(it==='no'){p.act=x('close the lead','Lead schließen');p.tool=T('crm','crm.add_opt_out(lead)','crm.add_opt_out(lead)');p.out='optout';p.reply=x(`Understood, ${f}. I removed you from my list. Sorry for the disturbance.`,`Verstanden, ${f}. Ich habe dich aus meiner Liste entfernt. Entschuldige die Störung.`);return p}
+  if(limit||it==='unk'||(it==='price'&&g.price)){
+    p.hand=true;p.out='human';p.act=x('hand over to a human','an einen Menschen übergeben');p.tool=T('slack','slack.notify(#replies, human needed)','slack.notify(#replies, Mensch nötig)');
+    p.reply=it==='price'?x(`Good question, ${f}. A colleague will send you the exact prices today.`,`Gute Frage, ${f}. Ein Kollege schickt dir heute die genauen Preise.`):x(`Thanks, ${f}. I will ask a colleague to answer this personally today.`,`Danke, ${f}. Ich bitte einen Kollegen, dir das heute persönlich zu beantworten.`);return p}
+  if(it==='price'){p.act=x('answer the price question','Preisfrage beantworten');p.tool=T('crm','crm.log_note(price sheet sent)','crm.log_note(Preisliste gesendet)');p.reply=x(`Thanks, ${f}. I sent the price sheet to your email.`,`Danke, ${f}. Ich habe die Preisliste an deine E-Mail geschickt.`);return p}
+  if(it==='ref'){p.act=x('create a lead for the colleague','Lead für den Kollegen anlegen');p.tool=T('crm','crm.create_lead("Jan Moll", referred_by=lead)','crm.create_lead("Jan Moll", referred_by=lead)');p.out='ref';p.reply=x(`Thanks for the pointer, ${f}. I will contact Jan and mention your name.`,`Danke für den Tipp, ${f}. Ich melde mich bei Jan und nenne deinen Namen.`);return p}
+  if(it==='notnow'){p.act=x('schedule a follow-up','Nachfassen planen');p.tool=T('crm','crm.schedule_followup(+4 months)','crm.schedule_followup(+4 Monate)');p.out='follow';p.reply=x(`Understood, ${f}. I will check in again in April.`,`Verstanden, ${f}. Ich melde mich im April wieder.`);return p}
+  if(it==='meet'){
+    const w=when(text);
+    if(w){p.act=x('book the meeting','Termin buchen');p.tool=T('cal','cal.create_event("'+w+'", video_link=true)','cal.create_event("'+w+'", video_link=true)');p.out='meet';p.reply=x(`Great, ${f}. ${w} works. I sent the invite with a video link.`,`Super, ${f}. ${w} passt. Ich habe die Einladung mit Video-Link geschickt.`)}
+    else{p.act=x('offer free slots','freie Termine anbieten');p.tool=T('cal','cal.find_slots(next 14 days)','cal.find_slots(nächste 14 Tage)');p.reply=x(`Gladly, ${f}. I have ${slots.en} free. Which one suits you?`,`Gern, ${f}. Ich habe ${slots.de} frei. Was passt dir?`)}
+    return p}
+  p.act=x('send overview and offer slots','Überblick senden und Termine anbieten');p.tool=T('cal','cal.find_slots(next 14 days)','cal.find_slots(nächste 14 Tage)');
+  p.reply=x(`Thanks, ${f}. In short: we find leads, add verified contacts and handle the first replies. I have ${slots.en} free for a 15-minute call. Which one suits you?`,`Danke, ${f}. Kurz gesagt: Wir finden Leads, ergänzen geprüfte Kontakte und beantworten die ersten Antworten. Ich habe ${slots.de} für ein 15-Minuten-Gespräch frei. Was passt dir?`);
+  return p;
+}
+function agentSay(text){
+  const A=S.ag;if(A.busy||!text||!text.trim())return;
+  const l=byId(A.lead),conv=convOf(l.id);A.busy=true;A.pending=null;
+  const p=agPlan(l,text.trim()),n=conv.filter(m=>m.w==='agent'&&!m.seed).length,mode=A.mode;
+  conv.push({w:'lead',t:text.trim()});
+  const lab={no:x('Opt-out','Austragung'),price:x('Price question','Preisfrage'),ref:x('Referral','Weiterverweis'),notnow:x('Bad timing','Schlechter Zeitpunkt'),meet:x('Wants a meeting','Will einen Termin'),int:x('Interested','Interessiert'),unk:x('Unclear','Unklar')}[p.it];
+  const pc=Math.round(p.conf*100);
+  const steps=[
+   {src:'inbox',en:`Reply from ${l.f} received.`,de:`Antwort von ${l.f} erhalten.`},
+   {src:'agent',en:`Loaded context: dossier of ${l.co} and ${n} earlier agent messages.`,de:`Kontext geladen: Recherche zu ${l.co} und ${n} frühere Agent-Nachrichten.`},
+   {src:'clf',en:`Intent: ${lab.en} (confidence ${pc}%).`,de:`Absicht: ${lab.de} (Sicherheit ${pc} %).`},
+   {src:'guard',en:p.checks.map(c=>c.t.en).join(' · '),de:p.checks.map(c=>c.t.de).join(' · ')},
+   {src:'agent',en:`Chose action: ${p.act.en}.`,de:`Aktion gewählt: ${p.act.de}.`},
+   {src:p.tool.src,en:`Tool call: ${p.tool.en}`,de:`Tool-Aufruf: ${p.tool.de}`},
+   {src:'llm',en:'Wrote the reply (1 LLM call).',de:'Antwort geschrieben (1 LLM-Aufruf).'},
+   {src:'mail',en:p.hand?'Human needed. The reply is only a hold message.':mode==='auto'?'Autopilot: reply sent.':'Review first: waiting for your approval.',de:p.hand?'Mensch nötig. Die Antwort ist nur eine Zwischennachricht.':mode==='auto'?'Autopilot: Antwort gesendet.':'Erst prüfen: wartet auf deine Freigabe.'}
+  ];
+  A.runs[l.id]={steps:[],plan:p};
+  steps.forEach((s,i)=>setTimeout(()=>{
+    A.runs[l.id].steps.push(s);log(s.src,s.en,s.de);
+    if(i===steps.length-1){A.busy=false;if(mode==='auto')agFinish(l.id,p);else A.pending={lead:l.id,p};ev('agentMsg')}
+    render();
+  },350+i*420));
+  render();
+}
+function agFinish(id,p){
+  const A=S.ag,l=byId(id);convOf(id).push({w:'agent',t:p.reply});A.pending=null;spend('agent');A.stats[p.out]++;
+  if(p.hand){convOf(id).push({w:'note',t:x('Handed to a human. Slack alert sent.','An einen Menschen übergeben. Slack-Alarm gesendet.')});log('slack',`Alert: ${l.f} ${l.l} needs a human.`,`Alarm: ${l.f} ${l.l} braucht einen Menschen.`)}
+  if(p.out==='optout')log('crm','Opt-out saved. Lead is blocked for all campaigns.','Austragung gespeichert. Lead ist für alle Kampagnen gesperrt.');
+  if(p.out==='meet')log('cal','Event created and invite sent.','Termin angelegt und Einladung gesendet.');
+  if(p.out==='follow')log('crm','Follow-up task created for April.','Nachfass-Aufgabe für April angelegt.');
+  if(p.out==='ref')log('crm','New lead created from the referral.','Neuer Lead aus dem Weiterverweis angelegt.');
+  render();
+}
+function vAgent(){
+  const A=S.ag,l=byId(A.lead),conv=convOf(l.id),run=A.runs[l.id],st=A.stats;
+  const bub=m=>m.w==='note'?`<div class="note" style="text-align:center">${esc(tx(m.t))}</div>`:`<div class="bub ${m.w}"><small>${m.w==='lead'?esc(l.f):L('AI agent','KI-Agent')}</small>${esc(tx(m.t))}</div>`;
+  const pend=A.pending;
+  return`<h2>5 · ${L('AI agent','KI-Agent')}</h2>
+  ${explain([x('The agent is an LLM that runs in a loop. It gets the lead\'s reply, the dossier from Enrich and the chat history.','Der Agent ist ein LLM, das in einer Schleife läuft. Er bekommt die Antwort des Leads, die Recherche aus Anreichern und den Chat-Verlauf.'),x('There is no fixed flow. It picks one tool: book a meeting, answer, set a follow-up, create a new lead or hand over to a person.','Es gibt keinen festen Ablauf. Der Agent wählt ein Werkzeug: Termin buchen, antworten, Nachfassen planen, neuen Lead anlegen oder an einen Menschen übergeben.'),x('Guardrails run as plain code outside the model: no prices, a reply limit, stop on opt-out. In Review mode a person approves each reply.','Leitplanken laufen als normaler Code außerhalb des Modells: keine Preise, ein Antwort-Limit, Stopp bei Austragung. Im Review-Modus gibt ein Mensch jede Antwort frei.'),x('Every run is saved with its steps. Click a lead reply below, or type your own, and watch the steps.','Jeder Durchlauf wird mit seinen Schritten gespeichert. Klicke unten auf eine Lead-Antwort oder schreibe eine eigene, und beobachte die Schritte.')])}
+  <div class="card"><div class="row" style="gap:20px;align-items:flex-start">
+   <div><div class="note">${L('Mode','Modus')}</div><div class="chips" id="ag-mode"><button class="chip" data-act="agmode" data-v="auto" aria-pressed="${A.mode==='auto'}">${L('Autopilot','Autopilot')}</button><button class="chip" data-act="agmode" data-v="review" aria-pressed="${A.mode==='review'}">${L('Review first','Erst prüfen')}</button></div></div>
+   <div><div class="note">${L('Guardrails','Leitplanken')} ${srcTag('guard')}</div><div class="chips"><button class="chip" data-act="agguard" data-v="price" aria-pressed="${A.guard.price}">${L('Never quote prices','Nie Preise nennen')}</button><button class="chip" data-act="agguard" data-v="max" aria-pressed="${A.guard.max}">${L('Max 3 replies per lead','Max. 3 Antworten pro Lead')}</button><button class="chip" aria-pressed="true" disabled>${L('Stop on opt-out','Stopp bei Austragung')}</button></div></div></div></div>
+  <div class="agrid">
+   <div class="card"><div class="row spread"><h3>${L('Conversation','Gespräch')}</h3><label class="f">${L('Lead','Lead')}<select data-chg="aglead" id="ag-lead">${LEADS.map(c=>`<option value="${c.id}" ${c.id===l.id?'selected':''}>${c.f} ${c.l} · ${c.co}</option>`).join('')}</select></label></div>
+    <div class="chat" style="margin:10px 0">${conv.map(bub).join('')}</div>
+    ${pend&&pend.lead===l.id?`<div class="warn" style="margin-bottom:10px"><b>${L('Draft waiting for approval','Entwurf wartet auf Freigabe')}</b><br>${esc(X(pend.p.reply))}<div class="row" style="margin-top:8px"><button class="btn primary" data-act="agok">${L('Approve and send','Freigeben und senden')}</button><button class="btn" data-act="agno">${L('Discard','Verwerfen')}</button></div></div>`:''}
+    <div class="note" style="margin-bottom:4px">${L('Play the lead. Click a reply, or type your own:','Spiele den Lead. Klicke eine Antwort oder schreibe selbst:')}</div>
+    <div class="chips" id="ag-chips">${AG_CHIPS.map((c,i)=>`<button class="chip" data-act="agsay" data-v="${i}" ${A.busy?'disabled':''}>${esc(X(c))}</button>`).join('')}</div>
+    <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="ag-input" type="text" value="${esc(A.input)}" placeholder="${L('Type a reply as the lead','Antwort als Lead schreiben')}" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--bg)"><button class="btn primary" data-act="agsend" ${A.busy?'disabled':''}>${L('Send','Senden')}</button></div></div>
+   <div class="card" id="ag-trace"><h3>${L('Agent run','Agent-Durchlauf')}</h3>
+    ${run?run.steps.map((s,i)=>`<div class="runstep"><span class="step ok">${i+1}✓</span><span>${srcTag(s.src)} ${esc(S.lang==='de'?s.de:s.en)}</span></div>`).join('')+(A.busy?`<div class="note" style="padding-top:6px">…</div>`:''):`<p class="muted">${L('No run yet. Click a lead reply on the left.','Noch kein Durchlauf. Klicke links auf eine Lead-Antwort.')}</p>`}
+    <div class="kpis" style="margin-top:12px"><div class="kpi"><span>${L('Meetings booked','Termine gebucht')}</span><div class="big">${st.meet}</div></div><div class="kpi"><span>${L('Handed to human','An Mensch übergeben')}</span><div class="big">${st.human}</div></div><div class="kpi"><span>${L('Follow-ups','Nachfassen')}</span><div class="big">${st.follow}</div></div><div class="kpi"><span>${L('Opt-outs','Austragungen')}</span><div class="big">${st.optout}</div></div></div></div></div>
   <div class="row" style="margin-top:8px"><button class="btn" id="to-econ" data-act="view" data-v="econ">${L('Next: economics','Weiter: Wirtschaftlichkeit')} →</button></div>`;
 }
 
-const MODEL=[['people',1],['emailA',.55],['emailB',.2],['emailC',.1],['verify',.85],['phone',.6],['research',1],['send',1]];
+const MODEL=[['people',1],['emailA',.55],['emailB',.2],['emailC',.1],['verify',.85],['phone',.6],['research',1],['agent',.4],['send',1]];
 function vEcon(){
   const rows=MODEL.map(([id,p])=>({id,p,k:PRICE[id].k*p,c:PRICE[id].c*p}));
   const costL=rows.reduce((a,r)=>a+r.k,0),credL=rows.reduce((a,r)=>a+r.c,0);
   const n=S.econLeads,rev=credL*S.econPrice*n/100,cost=costL*n/100,mar=rev-cost,pct=rev?mar/rev*100:0;
   const eur=v=>v.toLocaleString(S.lang==='de'?'de-DE':'en-US',{style:'currency',currency:'EUR',maximumFractionDigits:0});
-  const nm={people:SRC.people.n,emailA:SRC.emailA.n,emailB:SRC.emailB.n,emailC:SRC.emailC.n,verify:SRC.verify.n,phone:SRC.phone.n,research:SRC.research.n,send:x('Sending and scheduling','Versand und Planung')};
+  const nm={people:SRC.people.n,emailA:SRC.emailA.n,emailB:SRC.emailB.n,emailC:SRC.emailC.n,verify:SRC.verify.n,phone:SRC.phone.n,research:SRC.research.n,send:x('Sending and scheduling','Versand und Planung'),agent:x('AI agent conversations','KI-Agent-Gespräche')};
   return`<h2>€ · ${L('Economics','Wirtschaftlichkeit')}</h2>
   ${explain([x('Every provider call has a real cost. The customer pays in credits.','Jeder Anbieteraufruf hat echte Kosten. Der Kunde zahlt in Credits.'),x('Misses are free for you, so a step only counts for the share of leads where it finds something.','Fehlversuche sind für dich kostenlos. Ein Schritt zählt nur für den Anteil der Leads, bei dem er etwas findet.'),x('Move the sliders to see monthly cost, revenue and margin. All prices are illustrative, not real vendor prices.','Bewege die Regler, um monatliche Kosten, Umsatz und Marge zu sehen. Alle Preise sind beispielhaft, keine echten Anbieterpreise.')])}
   <div class="card" id="econ"><div class="row" style="gap:24px"><label class="f" style="flex:1;min-width:200px">${L('Leads enriched per month','Angereicherte Leads pro Monat')}: <b>${fmt(n)}</b><input type="range" min="100" max="10000" step="100" value="${n}" data-chg="econleads" aria-label="Leads"></label>
@@ -556,7 +668,7 @@ function vEcon(){
    <p class="note">${L('Not included: team, hosting, support and the cost of LinkedIn account restrictions.','Nicht enthalten: Team, Hosting, Support und die Kosten möglicher LinkedIn-Einschränkungen.')}</p></div>
   <div class="card"><h3>${L('Your session so far','Deine Sitzung bisher')}</h3><p class="muted" style="margin:0">${fmt(spent())} ${L('credits used in this demo.','Credits in dieser Demo verbraucht.')} ${srcTag('billing')}</p></div>`;
 }
-const VIEWS={overview:vOverview,find:vFind,enrich:vEnrich,campaign:vCampaign,inbox:vInbox,econ:vEcon};
+const VIEWS={overview:vOverview,find:vFind,enrich:vEnrich,campaign:vCampaign,inbox:vInbox,agent:vAgent,econ:vEcon};
 
 function side(){
   const ids=VIEW_SRC[S.view];
@@ -570,9 +682,9 @@ function side(){
 /* ---------- Render and events ---------- */
 function render(){
   document.documentElement.lang=S.lang;
-  const ae=document.activeElement;const keep=ae&&ae.id==='prompt'?{s:ae.selectionStart,e:ae.selectionEnd}:null;
+  const ae=document.activeElement;const keep=ae&&(ae.id==='prompt'||ae.id==='ag-input')?{id:ae.id,s:ae.selectionStart,e:ae.selectionEnd}:null;
   $('#hd').innerHTML=hdr();$('#nav').innerHTML=nav();$('#main').innerHTML=guideCard()+VIEWS[S.view]();$('#side').innerHTML=side();
-  if(keep){const p=$('#prompt');if(p){p.focus();p.setSelectionRange(keep.s,keep.e)}}
+  if(keep){const p=$('#'+keep.id);if(p){p.focus();p.setSelectionRange(keep.s,keep.e)}}
   const g=S.g.on&&G[S.g.i];
   if(g){const el=$(g.sel);if(el){el.classList.add('hl');if(S.g.lastShown!==S.g.i){S.g.lastShown=S.g.i;el.scrollIntoView({block:'center'})}}}
 }
@@ -590,6 +702,12 @@ const ACT={
  tagf:v=>{S.tagF=v;render()},
  thread:v=>openThread(v),
  send:()=>sendReply(),
+ agmode:v=>{S.ag.mode=v;render()},
+ agguard:v=>{S.ag.guard[v]=!S.ag.guard[v];render()},
+ agsay:(v,b)=>agentSay(X(AG_CHIPS[+v])),
+ agsend:()=>{const i=$('#ag-input');agentSay(S.ag.input);if(i)S.ag.input=''},
+ agok:()=>{const d=S.ag.pending;if(d)agFinish(d.lead,d.p)},
+ agno:()=>{S.ag.pending=null;render()},
  gstart:()=>{S.g={on:true,i:0,lastShown:-1};S.view=G[0].v;render();window.scrollTo(0,0);const m=$('#main');if(m)m.scrollTop=0},
  gstop:()=>{S.g.on=false;render()},
  gnext:()=>{S.g.i++;if(G[S.g.i])S.view=G[S.g.i].v;render()},
@@ -599,6 +717,7 @@ const ACT={
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const f=ACT[b.dataset.act];if(f)f(b.dataset.v,b)});
 document.addEventListener('input',e=>{
   if(e.target.id==='prompt'){S.q=e.target.value;return}
+  if(e.target.id==='ag-input'){S.ag.input=e.target.value;return}
   const c=e.target.dataset.chg;
   if(c==='econleads'){S.econLeads=+e.target.value;render()}
   if(c==='econprice'){S.econPrice=+e.target.value;render()}
@@ -609,7 +728,9 @@ document.addEventListener('change',e=>{
   if(c==='tech'){S.f.tech=v;runQuery();log('people','CRM filter changed, query re-run.','CRM-Filter geändert, Abfrage wiederholt.');ev('filter');render()}
   if(c==='signal'){S.f.signal=v;runQuery();log('signals','Signal filter changed, query re-run.','Signalfilter geändert, Abfrage wiederholt.');ev('filter');render()}
   if(c==='camplead'){S.campLead=v;render()}
+  if(c==='aglead'){S.ag.lead=v;render()}
 });
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ag-input'){e.preventDefault();ACT.agsend()}});
 runQuery();
 log('llm','Session started. Sample sentence already parsed.','Sitzung gestartet. Beispielsatz ist bereits ausgewertet.');
 S.hot=null;
