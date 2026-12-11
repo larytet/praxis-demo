@@ -132,6 +132,17 @@ tbody tr.sel{background:var(--accent-soft)}
 .bub small{display:block;font:500 10.5px var(--font-mono);color:var(--muted);margin-bottom:2px}
 .agrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
 .runstep{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.cgrid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(310px,1fr))}
+.comp{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel);display:grid;gap:6px;align-content:start}
+.comp.me{border-color:var(--accent);background:var(--accent-soft)}
+.comp h3{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.comp dl{margin:0;display:grid;gap:4px;font-size:13px}
+.comp dt{font:600 11px var(--font-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.comp dd{margin:0}
+.rg{font:600 11px var(--font-mono);border-radius:5px;padding:1px 6px;border:1px solid var(--line)}
+.rg.US{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
+.rg.EU{background:var(--src-soft);color:var(--src);border-color:var(--src)}
+aside a{color:var(--src);word-break:break-word}
 .guide{position:sticky;top:0;z-index:6;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 14px;margin-bottom:14px;display:grid;gap:8px;box-shadow:0 6px 22px rgba(0,0,0,.25)}
 .guide .k{font:600 11px var(--font-mono);letter-spacing:.04em;opacity:.7}
 .guide .btn{background:transparent;color:var(--bg);border-color:rgba(255,255,255,.35)}
@@ -238,7 +249,8 @@ const VIEW_SRC={
  campaign:['research','queue','li','mail','crm'],
  inbox:['inbox','clf','slack','crm'],
  agent:['agent','clf','research','guard','cal','crm','slack','mail'],
- econ:['billing','people','emailA','verify','phone','research','agent']
+ econ:['billing','people','emailA','verify','phone','research','agent'],
+ comp:[]
 };
 /* credits charged per hit, and illustrative provider cost in cents */
 const PRICE={people:{c:2,k:2},emailA:{c:2,k:2},emailB:{c:3,k:4},emailC:{c:4,k:6},verify:{c:1,k:1},phone:{c:10,k:18},research:{c:3,k:5},send:{c:1,k:1},agent:{c:2,k:3}};
@@ -408,7 +420,8 @@ const G=[
  {v:'inbox',sel:'#send-reply',ev:'sent',t:x('Send the AI draft. Watch the trace on the right.','Sende den KI-Entwurf. Beobachte den Verlauf rechts.')},
  {v:'agent',sel:'#ag-chips',ev:'agentMsg',t:x('Click a lead reply. The AI agent reads it, checks its rules, acts and answers. Watch the steps.','Klicke auf eine Lead-Antwort. Der KI-Agent liest sie, prüft seine Regeln, handelt und antwortet. Beobachte die Schritte.')},
  {v:'agent',sel:'#ag-trace',ev:'next',t:x('Every run is saved with its steps, so you can check why the agent acted. Try the price question: a guardrail hands it to a human. Press Next.','Jeder Durchlauf wird mit seinen Schritten gespeichert, so kannst du prüfen, warum der Agent so gehandelt hat. Probiere die Preisfrage: Eine Regel übergibt sie an einen Menschen. Drücke auf Weiter.')},
- {v:'econ',sel:'#econ',ev:'next',t:x('Last stop: what all this costs, and what you can charge. Move the sliders.','Letzte Station: was das alles kostet und was du verlangen kannst. Bewege die Regler.')}
+ {v:'econ',sel:'#econ',ev:'next',t:x('What all this costs, and what you can charge. Move the sliders.','Was das alles kostet und was du verlangen kannst. Bewege die Regler.')},
+ {v:'comp',sel:'#comp-filters',ev:'next',t:x('Last stop: who else sells this, in the US and in Europe. Filter by region and type. The right panel shows the sources and the limits of this research.','Letzte Station: wer das sonst noch verkauft, in den USA und in Europa. Filtere nach Region und Art. Rechts siehst du die Quellen und die Grenzen dieser Recherche.')}
 ];
 function ev(n){
   if(!S.g.on)return;
@@ -433,14 +446,14 @@ function guideCard(){
 }
 
 /* ---------- Views ---------- */
-const NAV=[['overview',x('Overview','Überblick')],['find',x('Find','Finden')],['enrich',x('Enrich','Anreichern')],['campaign',x('Campaign','Kampagne')],['inbox',x('Inbox','Posteingang')],['agent',x('AI agent','KI-Agent')],['econ',x('Economics','Wirtschaftlichkeit')]];
+const NAV=[['overview',x('Overview','Überblick')],['find',x('Find','Finden')],['enrich',x('Enrich','Anreichern')],['campaign',x('Campaign','Kampagne')],['inbox',x('Inbox','Posteingang')],['agent',x('AI agent','KI-Agent')],['econ',x('Economics','Wirtschaftlichkeit')],['comp',x('Competition','Wettbewerb')]];
 function setView(v){S.view=v;ev('go-'+v);render();const m=$('#main');if(m)m.scrollTop=0;window.scrollTo(0,0)}
 function hdr(){return`<div class="brand"><i></i>${L('Outbound engine','Outbound-Engine')} <small>${L('walkthrough, all data made up','Rundgang, alle Daten erfunden')}</small></div>
  <span class="credits">${L('Credits left','Credits übrig')} <b>${fmt(S.credits)}</b> · ${L('used','verbraucht')} <b>${fmt(spent())}</b></span>
  <div class="seg" role="group" aria-label="Language"><button data-act="lang" data-v="en" aria-pressed="${S.lang==='en'}">EN</button><button data-act="lang" data-v="de" aria-pressed="${S.lang==='de'}">DE</button></div>
  <button class="btn primary" data-act="${S.g.on?'gstop':'gstart'}">${S.g.on?L('Close tour','Tour beenden'):L('Guide me','Führe mich')}</button>`}
 function nav(){
-  return`<div class="grp">${L('Pipeline','Pipeline')}</div>`+NAV.map(([id,n],i)=>`<button id="nav-${id}" data-act="view" data-v="${id}" aria-current="${S.view===id}"><span class="n">${id==='overview'?'i':id==='econ'?'€':i}</span>${esc(X(n))}</button>`).join('');
+  return`<div class="grp">${L('Pipeline','Pipeline')}</div>`+NAV.map(([id,n],i)=>`<button id="nav-${id}" data-act="view" data-v="${id}" aria-current="${S.view===id}"><span class="n">${id==='overview'?'i':id==='econ'?'€':id==='comp'?'≈':i}</span>${esc(X(n))}</button>`).join('');
 }
 function explain(items){return`<details class="explain" open><summary>${L('What happens here','Was hier passiert')}</summary><ol>${items.map(i=>`<li>${esc(X(i))}</li>`).join('')}</ol></details>`}
 const srcTag=k=>`<span class="src">${esc(X(SRC[k].n))}</span>`;
@@ -650,6 +663,87 @@ function vAgent(){
   <div class="row" style="margin-top:8px"><button class="btn" id="to-econ" data-act="view" data-v="econ">${L('Next: economics','Weiter: Wirtschaftlichkeit')} →</button></div>`;
 }
 
+/* ---------- Competition ---------- */
+S.cf={reg:'all',cat:'all'};
+const CATS={suite:x('All-in-one','Alles in einem'),data:x('Data provider','Datenanbieter'),engage:x('Engagement','Ansprache'),aisdr:x('AI SDR agent','KI-SDR-Agent'),cold:x('Cold email','Cold E-Mail'),enrich:x('Enrichment','Anreicherung')};
+const NF=x('Not found in this research.','In dieser Recherche nicht gefunden.');
+const COMP=[
+{n:'Enginy',reg:'EU',hq:'Barcelona, Spain',cat:'suite',me:true,what:x('The reference product of this mock. Formerly called Genesy AI.','Das Referenzprodukt dieses Mocks. Früher Genesy AI.'),price:x('Custom quote, no public price.','Individuelles Angebot, kein öffentlicher Preis.'),fund:x('EUR 5M seed led by Samaipata (company blog, Jan 2026). Dealroom dates it Jan 2025. CB Insights lists $5.66M in total.','5 Mio. EUR Seed unter Führung von Samaipata (Firmenblog, Jan. 2026). Dealroom nennt Jan. 2025. CB Insights führt insgesamt 5,66 Mio. $.'),take:x('Small and early. Sells simplicity: one tool instead of five, native CRM link and a dedicated account manager (per a customer video).','Klein und früh. Verkauft Einfachheit: ein Tool statt fünf, native CRM-Anbindung und ein fester Ansprechpartner (laut Kundenvideo).')},
+{n:'Apollo.io',reg:'US',hq:'San Francisco',u:1,cat:'suite',what:x('Contact database (270M+ contacts) with built-in sequencing and CRM features.','Kontaktdatenbank (270 Mio.+ Kontakte) mit Sequenzen und CRM-Funktionen.'),price:x('Free plan, then from about $49 per user a month (annual).','Gratis-Plan, danach ab etwa 49 $ pro Nutzer und Monat (jährlich).'),fund:x('Last cited valuation $1.6B (Aug 2023).','Zuletzt genannte Bewertung 1,6 Mrd. $ (Aug. 2023).'),take:x('The default budget choice. In 2026 it added agent features and became a Salesforce data partner, so it moves onto Enginy\'s ground.','Die übliche günstige Wahl. 2026 kamen Agent-Funktionen dazu, und es wurde Datenpartner von Salesforce. Es rückt damit auf Enginys Gebiet vor.')},
+{n:'Clay',reg:'US',hq:'New York',u:1,cat:'enrich',what:x('Workflow builder that chains many data providers. The same waterfall idea as in this mock.','Workflow-Baukasten, der viele Datenanbieter verkettet. Dieselbe Waterfall-Idee wie in diesem Mock.'),price:x('About $150 to $185 a month to start. The real cost is in credits.','Ab etwa 150 bis 185 $ im Monat. Die echten Kosten liegen in den Credits.'),fund:x('Series D $115M at a $7.1B valuation (Sep 2026).','Series D über 115 Mio. $ bei 7,1 Mrd. $ Bewertung (Sep. 2026).'),take:x('The best-funded player. Very flexible, but you build the flow yourself.','Der finanzstärkste Anbieter. Sehr flexibel, aber du baust den Ablauf selbst.')},
+{n:'Outreach',reg:'US',hq:'Seattle',u:1,cat:'engage',what:x('Enterprise sales engagement platform with AI features.','Sales-Engagement-Plattform für Konzerne mit KI-Funktionen.'),price:x(NF.en,NF.de),fund:x('Last cited valuation $4.4B (June 2021, $200M Series G). Rated a leader in a Forrester Wave in Sep 2026 (one report).','Zuletzt genannte Bewertung 4,4 Mrd. $ (Juni 2021, 200 Mio. $ Series G). Laut einem Bericht im Sep. 2026 Leader in einer Forrester Wave.'),take:x('Built for large sales teams, not for small ones.','Gebaut für große Vertriebsteams, nicht für kleine.')},
+{n:'Salesloft (Clari)',reg:'US',hq:'Atlanta',u:1,cat:'engage',what:x('Sales engagement, merged with Clari. One source says the merger closed on 3 Dec 2025.','Sales Engagement, mit Clari fusioniert. Eine Quelle nennt den Abschluss am 3. Dez. 2025.'),price:x(NF.en,NF.de),fund:x('Valued at $2.3B when Vista invested in 2021. Merger terms were not disclosed.','Bewertung 2,3 Mrd. $ bei Vistas Einstieg 2021. Die Fusionsbedingungen sind nicht bekannt.'),take:x('A large forecasting plus engagement suite. A different buyer than a small outbound team.','Eine große Suite aus Prognose und Ansprache. Ein anderer Käufer als ein kleines Outbound-Team.')},
+{n:'ZoomInfo',reg:'US',hq:'Vancouver, WA',u:1,cat:'data',what:x('Large contact and company database. The incumbent.','Große Kontakt- und Firmendatenbank. Der Platzhirsch.'),price:x(NF.en,NF.de),fund:x('Public, ticker GTM since May 2025. Market value near $1B in mid 2026 and volatile.','Börsennotiert, Kürzel GTM seit Mai 2025. Marktwert Mitte 2026 nahe 1 Mrd. $ und schwankend.'),take:x('One analyst says the market now values workflow tools above plain databases.','Ein Analyst sagt, der Markt bewertet Workflow-Tools jetzt höher als reine Datenbanken.')},
+{n:'11x',reg:'US',hq:'San Francisco',u:1,cat:'aisdr',what:x('AI SDR agents that run outreach on their own.','KI-SDR-Agenten, die die Ansprache selbstständig erledigen.'),price:x('Estimated $3,750 to $10,000 a month on an annual contract. Sources differ.','Geschätzt 3.750 bis 10.000 $ im Monat bei Jahresvertrag. Die Quellen weichen ab.'),fund:x('One profile says $76M raised, others say far more. About $350M valuation at its 2024 Series B. No public revenue figure.','Ein Profil nennt 76 Mio. $, andere deutlich mehr. Etwa 350 Mio. $ Bewertung bei der Series B 2024. Keine öffentliche Umsatzzahl.'),take:x('The "replace the SDR" pitch. Expensive, and its revenue is not documented.','Das Versprechen "ersetzt den SDR". Teuer, und der Umsatz ist nicht belegt.')},
+{n:'Artisan',reg:'US',hq:'San Francisco',u:1,cat:'aisdr',what:x('AI SDR called "Ava".','KI-SDR namens "Ava".'),price:x('Quote only. Estimates run from $2,400 to $7,200 a month.','Nur auf Anfrage. Schätzungen liegen bei 2.400 bis 7.200 $ im Monat.'),fund:x('About $36M raised. Reported ARR above $9M in Apr 2026, up 55%.','Etwa 36 Mio. $ eingesammelt. Gemeldeter ARR über 9 Mio. $ im Apr. 2026, plus 55 %.'),take:x('The best documented revenue among the AI SDR vendors.','Der am besten belegte Umsatz unter den KI-SDR-Anbietern.')},
+{n:'Regie.ai',reg:'US',hq:'San Francisco',u:1,cat:'aisdr',what:x('AI sales content and agents that plug into Outreach and Salesloft.','KI-Vertriebstexte und -Agenten, die sich an Outreach und Salesloft anschließen.'),price:x('From about $2,000 a month plus seats (one source).','Ab etwa 2.000 $ im Monat plus Nutzer (eine Quelle).'),fund:x('Funding figures conflict, from $21M to $30M. Treat as unreliable.','Die Finanzierungszahlen widersprechen sich, von 21 bis 30 Mio. $. Unzuverlässig.'),take:x('Aimed at enterprise teams that already use Outreach or Salesloft.','Zielt auf Konzernteams, die schon Outreach oder Salesloft nutzen.')},
+{n:'Amplemarket',reg:'US',hq:'San Francisco',cat:'suite',what:x('AI prospecting with data and sequences. Similar scope to Enginy.','KI-Prospecting mit Daten und Sequenzen. Ähnlicher Umfang wie Enginy.'),price:x(NF.en,NF.de),fund:x('About $12M raised. Series A in Apr 2022 at $80M post-money (Sacra), co-led by Comcast Ventures and Armilar.','Etwa 12 Mio. $ eingesammelt. Series A im Apr. 2022 bei 80 Mio. $ Post-Money (Sacra), geleitet von Comcast Ventures und Armilar.'),take:x('The closest US look-alike in scope. Small funding for the category.','Der US-Anbieter mit dem ähnlichsten Umfang. Für die Kategorie wenig Kapital.')},
+{n:'Instantly',reg:'US',hq:'Not confirmed',u:1,cat:'cold',what:x('High-volume cold email sending.','Cold-E-Mail-Versand in großer Menge.'),price:x('From $30 to $47 a month. The lead database costs $47 to $197 extra.','Ab 30 bis 47 $ im Monat. Die Lead-Datenbank kostet 47 bis 197 $ extra.'),fund:x(NF.en,NF.de),take:x('Strong on sending volume. Data is an add-on.','Stark beim Versandvolumen. Daten sind ein Zusatz.')},
+{n:'Smartlead',reg:'US',hq:'Not confirmed',u:1,cat:'cold',what:x('Cold email infrastructure for agencies and high-volume senders.','Cold-E-Mail-Infrastruktur für Agenturen und Versender mit hohem Volumen.'),price:x('$39 basic, $94 pro, custom from $174 a month.','39 $ Basic, 94 $ Pro, individuell ab 174 $ im Monat.'),fund:x(NF.en,NF.de),take:x('Competes on price and sending scale.','Konkurriert über Preis und Versandgröße.')},
+{n:'Salesforge',reg:'?',hq:'Not confirmed',u:1,cat:'cold',what:x('Cold email with an AI agent called "Agent Frank".','Cold E-Mail mit einem KI-Agenten namens "Agent Frank".'),price:x('Pro $40, Growth $80, Agent Frank $499 a month (billed quarterly).','Pro 40 $, Growth 80 $, Agent Frank 499 $ im Monat (vierteljährlich).'),fund:x(NF.en,NF.de),take:x('A cheap entry into AI agents.','Ein günstiger Einstieg in KI-Agenten.')},
+{n:'AiSDR',reg:'US',hq:'Not confirmed',u:1,cat:'aisdr',what:x('AI SDR that is priced per prospect.','KI-SDR mit Preis pro Kontakt.'),price:x('$1.50 per person prospected, or plans from $250 to $900 a month. Sources differ.','1,50 $ pro angesprochene Person oder Pläne ab 250 bis 900 $ im Monat. Die Quellen weichen ab.'),fund:x(NF.en,NF.de),take:x('Pay-per-use, so the most transparent price in the group.','Nutzungsbasiert, also der transparenteste Preis der Gruppe.')},
+{n:'Lemlist',reg:'EU',hq:'Paris, France',cat:'engage',what:x('Multichannel outreach: email, LinkedIn and calls.','Multichannel-Ansprache: E-Mail, LinkedIn und Anrufe.'),price:x('From $55 a month (email) to about $109 per user (multichannel). Sources differ, and one guide mentions a price hike.','Ab 55 $ im Monat (E-Mail) bis etwa 109 $ pro Nutzer (Multichannel). Die Quellen weichen ab, und ein Ratgeber nennt eine Preiserhöhung.'),fund:x(NF.en,NF.de),take:x('The best-known European outreach tool, and the closest EU rival for the campaign stage.','Das bekannteste europäische Outreach-Tool und der nächste EU-Rivale für die Kampagnenstufe.')},
+{n:'Cognism',reg:'EU',hq:'London, UK',cat:'data',what:x('Contact data that is strong in EMEA, with phone-verified numbers.','Kontaktdaten mit Stärke in EMEA, mit geprüften Telefonnummern.'),price:x('Custom pricing.','Individuelle Preise.'),fund:x('Not found. One source says it owns Kaspr.','Nicht gefunden. Eine Quelle sagt, dass es Kaspr besitzt.'),take:x('The European benchmark for phone data. A data source for the Enrich stage, not a full rival.','Der europäische Maßstab für Telefondaten. Eine Datenquelle für die Stufe Anreichern, kein voller Rivale.')},
+{n:'Kaspr',reg:'EU',hq:'France',cat:'data',what:x('LinkedIn-first contact finder.','Kontaktfinder mit Schwerpunkt LinkedIn.'),price:x(NF.en,NF.de),fund:x('Fined EUR 240,000 by the French regulator CNIL in Dec 2024 for scraping LinkedIn contact details.','Im Dez. 2024 von der französischen Behörde CNIL mit 240.000 EUR bestraft, weil es LinkedIn-Kontaktdaten gescrapt hat.'),take:x('A warning for any model that relies on LinkedIn data.','Eine Warnung für jedes Modell, das auf LinkedIn-Daten beruht.')},
+{n:'Dropcontact',reg:'EU',hq:'France',u:1,cat:'data',what:x('GDPR-focused email finder.','E-Mail-Finder mit DSGVO-Fokus.'),price:x('About EUR 79 a month (one list).','Etwa 79 EUR im Monat (eine Liste).'),fund:x(NF.en,NF.de),take:x('A natural EU provider for the email step of the waterfall.','Ein naheliegender EU-Anbieter für den E-Mail-Schritt des Waterfalls.')},
+{n:'Zeliq',reg:'EU',hq:'France',cat:'suite',what:x('AI sales prospecting workspace with AI agents called "Zelia". Founded 2023, formerly GetHeroes.','KI-Prospecting-Arbeitsplatz mit KI-Agenten namens "Zelia". Gegründet 2023, früher GetHeroes.'),price:x(NF.en,NF.de),fund:x('EUR 7M seed extension (Sep 2026), led by The Moon Venture. Total differs: EUR 21M (company), $15.3M (PitchBook), $8M (Roundos).','7 Mio. EUR Seed-Erweiterung (Sep. 2026) unter Führung von The Moon Venture. Gesamtsumme je nach Quelle: 21 Mio. EUR (Firma), 15,3 Mio. $ (PitchBook), 8 Mio. $ (Roundos).'),take:x('A young EU rival with a very similar pitch.','Ein junger EU-Rivale mit sehr ähnlichem Angebot.')},
+{n:'Dealfront',reg:'EU',hq:'Germany and Finland',cat:'data',what:x('Sales intelligence from Echobot (Germany) and Leadfeeder (Finland): trade-register data, financial statements, trigger events and website visitors.','Sales Intelligence aus Echobot (Deutschland) und Leadfeeder (Finnland): Handelsregisterdaten, Jahresabschlüsse, Auslöser-Ereignisse und Website-Besucher.'),price:x('Mostly custom. Leadfeeder has a free plan.','Meist individuell. Leadfeeder hat einen Gratis-Plan.'),fund:x(NF.en,NF.de),take:x('The strongest DACH data and EU-hosted, but weaker outside Europe. One source says it began operating under the Leadfeeder name in Mar 2026.','Die stärksten DACH-Daten und in der EU gehostet, aber außerhalb Europas schwächer. Eine Quelle sagt, dass es ab März 2026 unter dem Namen Leadfeeder auftritt.')},
+{n:'Implisense',reg:'EU',hq:'Germany',u:1,cat:'data',what:x('German company database with 2.1M+ companies.','Deutsche Firmendatenbank mit über 2,1 Mio. Unternehmen.'),price:x(NF.en,NF.de),fund:x(NF.en,NF.de),take:x('A niche German data source.','Eine deutsche Nischen-Datenquelle.')},
+{n:'Overloop',reg:'EU',hq:'Brussels, Belgium',cat:'suite',what:x('450M+ contact database with AI-personalised email.','Datenbank mit über 450 Mio. Kontakten und KI-personalisierten E-Mails.'),price:x(NF.en,NF.de),fund:x(NF.en,NF.de),take:x('A small EU all-in-one.','Ein kleines EU-Komplettpaket.')},
+{n:'Waalaxy',reg:'EU',hq:'France',u:1,cat:'engage',what:x('LinkedIn and email prospecting tool.','Prospecting-Tool für LinkedIn und E-Mail.'),price:x(NF.en,NF.de),fund:x(NF.en,NF.de),take:x('Not covered by this research. Check it directly.','Von dieser Recherche nicht abgedeckt. Prüfe es direkt.')},
+{n:'La Growth Machine',reg:'EU',hq:'France',u:1,cat:'engage',what:x('Multichannel prospecting. Publishes an AI prospecting tools roundup.','Multichannel-Prospecting. Veröffentlicht einen Überblick über KI-Prospecting-Tools.'),price:x(NF.en,NF.de),fund:x(NF.en,NF.de),take:x('Not covered by this research. Check it directly.','Von dieser Recherche nicht abgedeckt. Prüfe es direkt.')}
+];
+const COMP_SRC=[
+['Zeliq alternatives 2026: 8 European sales platforms','https://www.knowlee.ai/blog/zeliq-alternatives-2026'],
+['Best Kaspr alternatives in 2026','https://leadhaste.com/blog/kaspr-alternatives'],
+['La Growth Machine: AI prospecting tools','https://lagrowthmachine.com/ai-prospecting-tools/'],
+['14 best AI SDR tools, real pricing','https://marketbetter.ai/blog/best-ai-sdr-tools/'],
+['Best AI SDR tools 2026 (Toolradar)','https://toolradar.com/guides/best-ai-sdr-tools'],
+['Best AI SDR tools 2026: AiSDR vs 11x vs Artisan','https://www.stork.ai/blog/best-ai-sdr-tools-2026'],
+['Instantly alternatives (Smartlead)','https://www.smartlead.ai/blog/instantly-alternatives'],
+['Top Lemlist alternatives in 2026','https://www.seraleads.com/blogs/lemlist-alternatives-2026'],
+['10 best Apollo.io alternatives in 2026','https://dupple.com/learn/best-apollo-io-alternatives'],
+['Clay raises $115M Series D at $7.1B','https://www.saasrise.com/deals/clay-raises-115m-in-series-d-funding-round-at-71b-valuation-cd63efc8-adac-4a3d-80ed-7968094095d8'],
+['The AI SDR market map, Q2 2026','https://gtmlens.com/ai-sdr-q2-2026-market-map/'],
+['Top AI sales agent startups by funding','https://newmarketpitch.com/blogs/news/ai-sales-agents-top-startups-fundraising'],
+['Amplemarket valuation and funding (Sacra)','https://sacra.com/c/amplemarket/'],
+['Zeliq raises $7.6M seed extension','https://www.saasrise.com/deals/zeliq-raises-us76m-7m-in-seed-extension-8b2b3cc0-6e95-429c-90e5-824977d22225'],
+['Zeliq profile (PitchBook)','https://pitchbook.com/profiles/company/522113-95'],
+['Echobot and Leadfeeder become Dealfront','https://www.pressebox.com/pressrelease/dealfront-germany-gmbh/echobot-and-leadfeeder-become-dealfront-a-go-to-market-platform-to-give-companies-the-data-applications-and-insights-they-need-to-win-in-europe/boxid/1152440'],
+['Dealfront tritt unter der Marke Leadfeeder auf','https://www.pressebox.com/pressrelease/dealfront-germany-gmbh/Dealfront-tritt-knftig-unter-der-Marke-Leadfeeder-auf/boxid/1291205'],
+['Best B2B data providers in Germany','https://www.infobelpro.com/en/blog/b2b-data-providers-germany'],
+['ZoomInfo renamed its ticker to GTM','https://www.revenueflow.com/blog/gtm-software-repricing-database-vs-workflow'],
+['Who owns Salesloft?','https://www.revenuememo.com/p/who-owns-salesloft'],
+['Outreach tops Forrester Wave, Sep 2026','https://industry-lens.com/reports/outreach-tops-forrester-wave-september-2026'],
+['Enginy raises EUR 5M (company blog)','https://www.enginy.ai/blog/funding-round'],
+['Enginy on Dealroom','https://app.dealroom.co/companies/enginy']
+];
+function compSide(){
+  return`<h3 style="margin-bottom:4px">${L('How this was researched','So wurde recherchiert')}</h3>
+  <p class="note" style="margin:0 0 10px">${L('Web searches on 11 Dec 2026, US and EU, for AI-driven sales tools. Most sources are third-party comparison blogs and funding trackers. Some of them sell competing tools.','Websuchen am 11. Dez. 2026, USA und EU, zu KI-gestützten Vertriebstools. Die meisten Quellen sind Vergleichsblogs und Finanzierungsportale Dritter. Einige verkaufen selbst Konkurrenzprodukte.')}</p>
+  <div class="warn" style="margin-bottom:12px">${L('Prices and funding figures differ between sources. Treat them as indicative, and check with the vendor before you rely on a number. A star (*) after a location means it comes from general knowledge and was not confirmed in the search.','Preise und Finanzierungszahlen weichen zwischen den Quellen ab. Sieh sie als Richtwerte und prüfe beim Anbieter, bevor du dich auf eine Zahl verlässt. Ein Stern (*) hinter einem Ort bedeutet: aus allgemeinem Wissen, in der Suche nicht bestätigt.')}</div>
+  <h3 style="margin-bottom:6px">${L('Sources','Quellen')}</h3>
+  <ul class="plain" style="font-size:12.5px">${COMP_SRC.map(([t,u])=>`<li><a href="${u}" target="_blank" rel="noopener noreferrer">${esc(t)}</a></li>`).join('')}</ul>`;
+}
+function vComp(){
+  const f=S.cf,list=COMP.filter(c=>(f.reg==='all'||c.reg===f.reg)&&(f.cat==='all'||c.cat===f.cat));
+  const n=r=>COMP.filter(c=>r==='all'||c.reg===r).length;
+  const us=COMP.filter(c=>c.reg==='US').length,eu=COMP.filter(c=>c.reg==='EU').length;
+  return`<h2>≈ · ${L('Competition','Wettbewerb')}</h2>
+  ${explain([x('This tab lists tools that sell AI-driven sales outreach, in the US and in Europe. Each card shows what it does, what it costs and how it is funded, as reported.','Dieser Tab listet Tools für KI-gestützte Vertriebsansprache in den USA und in Europa. Jede Karte zeigt, was es kann, was es kostet und wie es finanziert ist, so wie berichtet.'),x('Filter by region and by type. The type tells you which stage of the pipeline the tool competes in: data, enrichment, engagement or the AI agent.','Filtere nach Region und Art. Die Art zeigt, in welcher Stufe der Pipeline das Tool konkurriert: Daten, Anreicherung, Ansprache oder KI-Agent.'),x('The numbers come from web sources that often disagree. The right panel lists the sources and the limits.','Die Zahlen stammen aus Webquellen, die sich oft widersprechen. Rechts stehen die Quellen und die Grenzen.')])}
+  <div class="card"><h3>${L('What the research shows','Was die Recherche zeigt')}</h3><ul class="plain">
+   <li>${L('Money moved to infrastructure. Clay raised $115M at $7.1B, while the two "replace the SDR" leaders, 11x and Artisan, have not raised since Nov 2024 (one market map).','Das Geld ging in die Infrastruktur. Clay sammelte 115 Mio. $ bei 7,1 Mrd. $ ein, während die zwei "ersetzt den SDR"-Marktführer 11x und Artisan seit Nov. 2024 nichts mehr eingesammelt haben (eine Marktübersicht).')}</li>
+   <li>${L('Prices form a ladder: cold email tools at $30 to $50 a month, Clay at $150 to $800, AI SDR agents at $2,000 to $10,000, and custom quotes for data and enterprise suites.','Die Preise bilden eine Leiter: Cold-E-Mail-Tools für 30 bis 50 $ im Monat, Clay für 150 bis 800 $, KI-SDR-Agenten für 2.000 bis 10.000 $ und individuelle Angebote für Daten und Konzern-Suiten.')}</li>
+   <li>${L('Europe competes on GDPR and local data: Cognism (UK), Dealfront (DACH), Dropcontact and Lemlist (France). The French regulator fined Kaspr EUR 240,000 for scraping LinkedIn, which is a risk for the LinkedIn step in this mock.','Europa konkurriert über DSGVO und lokale Daten: Cognism (UK), Dealfront (DACH), Dropcontact und Lemlist (Frankreich). Die französische Behörde bestrafte Kaspr mit 240.000 EUR für das Scrapen von LinkedIn. Das ist ein Risiko für den LinkedIn-Schritt in diesem Mock.')}</li>
+   <li>${L('Enginy is small next to the US leaders: a EUR 5M seed. It sells simplicity and service, not scale.','Enginy ist neben den US-Marktführern klein: 5 Mio. EUR Seed. Es verkauft Einfachheit und Service, nicht Größe.')}</li></ul></div>
+  <div class="card" id="comp-filters"><div class="row" style="gap:18px;align-items:flex-start">
+   <div><div class="note">${L('Region','Region')}</div><div class="chips"><button class="chip" data-act="cfreg" data-v="all" aria-pressed="${f.reg==='all'}">${L('All','Alle')} ${n('all')}</button><button class="chip" data-act="cfreg" data-v="US" aria-pressed="${f.reg==='US'}">US ${us}</button><button class="chip" data-act="cfreg" data-v="EU" aria-pressed="${f.reg==='EU'}">EU ${eu}</button></div></div>
+   <div><div class="note">${L('Type','Art')}</div><div class="chips"><button class="chip" data-act="cfcat" data-v="all" aria-pressed="${f.cat==='all'}">${L('All','Alle')}</button>${Object.keys(CATS).map(k=>`<button class="chip" data-act="cfcat" data-v="${k}" aria-pressed="${f.cat===k}">${esc(X(CATS[k]))}</button>`).join('')}</div></div></div></div>
+  <div class="cgrid">${list.length?list.map(c=>`<div class="comp ${c.me?'me':''}"><h3><span>${esc(c.n)}</span><span class="row" style="gap:4px"><span class="rg ${c.reg}">${c.reg==='?'?'?':c.reg}</span><span class="tag">${esc(X(CATS[c.cat]))}</span></span></h3>
+   <div class="note">${esc(c.hq)}${c.u?' *':''}</div>
+   <dl><dt>${L('What it does','Was es kann')}</dt><dd>${esc(X(c.what))}</dd><dt>${L('Price, as reported','Preis, laut Berichten')}</dt><dd>${esc(X(c.price))}</dd><dt>${L('Funding and size','Finanzierung und Größe')}</dt><dd>${esc(X(c.fund))}</dd><dt>${L('Compared with Enginy','Im Vergleich zu Enginy')}</dt><dd>${esc(X(c.take))}</dd></dl></div>`).join(''):`<p class="muted">${L('No tool matches this filter.','Kein Tool passt zu diesem Filter.')}</p>`}</div>`;
+}
+
 const MODEL=[['people',1],['emailA',.55],['emailB',.2],['emailC',.1],['verify',.85],['phone',.6],['research',1],['agent',.4],['send',1]];
 function vEcon(){
   const rows=MODEL.map(([id,p])=>({id,p,k:PRICE[id].k*p,c:PRICE[id].c*p}));
@@ -666,11 +760,13 @@ function vEcon(){
    ${rows.map(r=>`<tr><td>${esc(X(nm[r.id]))}</td><td class="num">${Math.round(r.p*100)}%</td><td class="num">${r.k.toFixed(2)}</td><td class="num">${r.c.toFixed(2)}</td></tr>`).join('')}
    <tr><td><b>${L('Total per lead','Summe pro Lead')}</b></td><td></td><td class="num"><b>${costL.toFixed(2)}</b></td><td class="num"><b>${credL.toFixed(2)}</b></td></tr></tbody></table></div>
    <p class="note">${L('Not included: team, hosting, support and the cost of LinkedIn account restrictions.','Nicht enthalten: Team, Hosting, Support und die Kosten möglicher LinkedIn-Einschränkungen.')}</p></div>
-  <div class="card"><h3>${L('Your session so far','Deine Sitzung bisher')}</h3><p class="muted" style="margin:0">${fmt(spent())} ${L('credits used in this demo.','Credits in dieser Demo verbraucht.')} ${srcTag('billing')}</p></div>`;
+  <div class="card"><h3>${L('Your session so far','Deine Sitzung bisher')}</h3><p class="muted" style="margin:0">${fmt(spent())} ${L('credits used in this demo.','Credits in dieser Demo verbraucht.')} ${srcTag('billing')}</p></div>
+  <div class="row"><button class="btn" data-act="view" data-v="comp">${L('Next: competition','Weiter: Wettbewerb')} →</button></div>`;
 }
-const VIEWS={overview:vOverview,find:vFind,enrich:vEnrich,campaign:vCampaign,inbox:vInbox,agent:vAgent,econ:vEcon};
+const VIEWS={overview:vOverview,find:vFind,enrich:vEnrich,campaign:vCampaign,inbox:vInbox,agent:vAgent,econ:vEcon,comp:vComp};
 
 function side(){
+  if(S.view==='comp')return compSide();
   const ids=VIEW_SRC[S.view];
   const tm=d=>d.toTimeString().slice(0,8);
   return`<h3 style="margin-bottom:4px">${L('Where the data comes from','Woher die Daten kommen')}</h3><p class="note" style="margin:0 0 10px">${L('Real sources for this stage. The card lights up when the engine uses it.','Echte Quellen für diese Stufe. Die Karte leuchtet auf, wenn die Engine sie nutzt.')}</p>
@@ -702,6 +798,8 @@ const ACT={
  tagf:v=>{S.tagF=v;render()},
  thread:v=>openThread(v),
  send:()=>sendReply(),
+ cfreg:v=>{S.cf.reg=v;render()},
+ cfcat:v=>{S.cf.cat=v;render()},
  agmode:v=>{S.ag.mode=v;render()},
  agguard:v=>{S.ag.guard[v]=!S.ag.guard[v];render()},
  agsay:(v,b)=>agentSay(X(AG_CHIPS[+v])),
