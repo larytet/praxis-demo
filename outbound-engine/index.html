@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outbound engine walkthrough</title>
+<meta name="claude:search" content="Interactive mock of an AI outbound sales platform in English and German. You search for leads in plain language, enrich them with emails and phones, build a LinkedIn and email sequence, triage replies and see the cost model. A guided tour and a side panel show where the data comes from at every step. Similar to Apollo, Clay or Lemlist, with made-up data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: three columns. Stages on the left, the working mock in the middle, the data sources and live trace on the right. */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#151a24; --muted:#586174; --line:#dde2ea;
+  --accent:#0d7a64; --accent-ink:#ffffff; --accent-soft:#dcf2ec;
+  --src:#5a3fd0; --src-soft:#ece8fb;
+  --warn:#9a5b06; --warn-soft:#fcefd8; --bad:#b3261e; --bad-soft:#fbe4e1;
+  --font-display:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f131a; --panel:#171c26; --ink:#e8ecf3; --muted:#9aa4b8; --line:#2a3242;
+    --accent:#3cc4a3; --accent-ink:#06231c; --accent-soft:#14352e;
+    --src:#a996ff; --src-soft:#2a2450;
+    --warn:#f0b35a; --warn-soft:#3a2c12; --bad:#ff8a80; --bad-soft:#3b1b19; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f131a; --panel:#171c26; --ink:#e8ecf3; --muted:#9aa4b8; --line:#2a3242;
+  --accent:#3cc4a3; --accent-ink:#06231c; --accent-soft:#14352e;
+  --src:#a996ff; --src-soft:#2a2450;
+  --warn:#f0b35a; --warn-soft:#3a2c12; --bad:#ff8a80; --bad-soft:#3b1b19; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--font-body)}
+h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:22px} h3{font-size:15px}
+button,select,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:flex;flex-direction:column;min-height:100%}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{font-family:var(--font-display);font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px;margin-right:auto}
+.brand i{width:22px;height:22px;border-radius:6px;background:var(--accent);display:inline-block}
+.brand small{font:500 12px var(--font-body);color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 11px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 12px;font-weight:600}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.sm{padding:3px 9px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.credits{font-variant-numeric:tabular-nums;font-size:13px;color:var(--muted)}
+.credits b{color:var(--ink)}
+.cols{display:block;flex:1}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+nav button{flex:0 0 auto;display:flex;align-items:center;gap:8px;border:1px solid transparent;background:transparent;border-radius:8px;padding:8px 10px;text-align:left;font-weight:500}
+nav button .n{width:22px;height:22px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:12px;color:var(--muted);flex:0 0 auto}
+nav button[aria-current="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
+nav button[aria-current="true"] .n{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+nav .grp{display:none}
+main{padding:16px;min-width:0}
+aside{padding:16px;border-top:1px solid var(--line);background:var(--panel);min-width:0}
+@media (min-width:1100px){
+  .app{height:100%}
+  .cols{display:grid;grid-template-columns:210px minmax(0,1fr) 370px;min-height:0}
+  nav{flex-direction:column;overflow:auto;border-bottom:0;border-right:1px solid var(--line);padding:14px 10px}
+  nav .grp{display:block;font:600 11px var(--font-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:8px 10px 2px}
+  main,aside{overflow:auto;min-height:0}
+  aside{border-top:0;border-left:1px solid var(--line)}
+}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.card>h3{margin-bottom:8px}
+.muted{color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.spread{justify-content:space-between}
+.explain{border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 10px 10px 0;padding:10px 14px;margin-bottom:14px}
+.explain summary{font-weight:600;cursor:pointer}
+.explain ol{margin:8px 0 0;padding-left:20px;display:grid;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:3px 11px;font-size:13px}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.src{display:inline-block;font:500 10.5px var(--font-mono);background:var(--src-soft);color:var(--src);border-radius:5px;padding:1px 6px;white-space:nowrap}
+textarea{width:100%;min-height:62px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--bg)}
+select{border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--bg)}
+label.f{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+pre.json{margin:0;background:#0f1420;color:#d6def0;border-radius:8px;padding:10px 12px;font:12.5px/1.5 var(--font-mono);overflow:auto;max-height:260px}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12px;white-space:nowrap}
+th .src{display:block;margin-top:2px;width:max-content}
+td.num,th.num{font-variant-numeric:tabular-nums;text-align:right}
+tbody tr.click{cursor:pointer}
+tbody tr.click:hover{background:var(--bg)}
+tbody tr.sel{background:var(--accent-soft)}
+.tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600;background:var(--bg);border:1px solid var(--line)}
+.tag.high,.tag.interested,.tag.meeting{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.tag.med,.tag.notnow,.tag.referred{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+.tag.low,.tag.no{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.step{display:inline-flex;align-items:center;gap:3px;font:500 11px var(--font-mono);border-radius:5px;padding:1px 6px;border:1px solid var(--line)}
+.step.ok{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.step.miss{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.dots{display:flex;gap:4px;flex-wrap:wrap}
+.pipeline{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.stage{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--panel);text-align:left;display:grid;gap:6px;align-content:start}
+.stage:hover{border-color:var(--accent)}
+.stage b{font-family:var(--font-display);font-size:16px}
+.flow{display:grid;gap:8px}
+.node{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)}
+.node.off{opacity:.45}
+.node.wait{background:transparent;border-style:dashed;grid-template-columns:auto 1fr}
+.node.done{border-color:var(--accent);background:var(--accent-soft)}
+.ch{font:600 11px var(--font-mono);border-radius:5px;padding:2px 6px;background:var(--ink);color:var(--bg);height:max-content}
+.msg{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);white-space:pre-wrap}
+.msg mark{background:var(--warn-soft);color:var(--warn);border-radius:4px;padding:0 3px}
+.threads{display:grid;gap:6px}
+.thread{display:grid;gap:2px;text-align:left;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--bg)}
+.thread[aria-current="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.slack{border-left:4px solid #6b46c1;background:var(--bg);border-radius:6px;padding:8px 12px;font-size:13px}
+.meter{height:8px;background:var(--line);border-radius:5px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--accent)}
+.guide{position:sticky;top:0;z-index:6;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 14px;margin-bottom:14px;display:grid;gap:8px;box-shadow:0 6px 22px rgba(0,0,0,.25)}
+.guide .k{font:600 11px var(--font-mono);letter-spacing:.04em;opacity:.7}
+.guide .btn{background:transparent;color:var(--bg);border-color:rgba(255,255,255,.35)}
+:root[data-theme="dark"] .guide .btn{border-color:rgba(0,0,0,.35)}
+.guide .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.hl{outline:3px solid #f5a524;outline-offset:3px;border-radius:8px;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{outline-color:transparent}}
+@media (prefers-reduced-motion:reduce){.hl{animation:none}}
+.srcrow{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:var(--bg);display:grid;gap:3px;transition:background .3s,border-color .3s}
+.srcrow.hot{background:var(--src-soft);border-color:var(--src)}
+.srcrow b{font-size:13px}
+.srcrow .ex{font:500 11.5px var(--font-mono);color:var(--src)}
+.srcrow p{margin:0;font-size:12.5px;color:var(--muted)}
+.trace{display:grid;gap:4px;max-height:260px;overflow:auto;font:12px/1.45 var(--font-mono)}
+.trace div{display:grid;grid-template-columns:auto 1fr;gap:6px}
+.trace time{color:var(--muted)}
+.big{font-family:var(--font-display);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)}
+.kpi span{display:block;font-size:12px;color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.note{font-size:12.5px;color:var(--muted)}
+.warn{background:var(--warn-soft);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:13px}
+ul.plain{margin:0;padding-left:18px;display:grid;gap:4px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header id="hd"></header>
+  <div class="cols">
+    <nav id="nav" aria-label="Stages"></nav>
+    <main id="main"></main>
+    <aside id="side"></aside>
+  </div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const x=(en,de)=>({en,de});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const S={lang:(navigator.language||'en').toLowerCase().startsWith('de')?'de':'en',view:'overview',
+  q:'Sales leaders at B2B software companies in Germany with Series A or B funding',
+  f:{city:[],funding:['Series A','Series B'],tech:'',signal:'',min:0,max:1e9},results:[],
+  credits:5000,usage:{},enr:{},enrRunning:false,openLead:null,
+  seqOn:{visit:true,connect:true,msg:true,email:true},campLead:null,aiOn:false,launch:null,
+  openThread:null,tagF:'all',replied:{},
+  econLeads:2000,econPrice:2.0,
+  log:[],hot:null,g:{on:false,i:0,lastShown:-1}};
+const L=(en,de)=>S.lang==='de'?de:en;
+const X=o=>o[S.lang];
+
+/* ---------- Fictional data ---------- */
+const TITLES={head:x('Head of Sales','Leiter Vertrieb'),vp:x('VP Sales','VP Vertrieb'),dir:x('Sales Director','Vertriebsdirektor'),cro:x('Chief Revenue Officer','Chief Revenue Officer')};
+const LEADS=[
+{id:'l1',f:'Lena',l:'Hartmann',t:'head',co:'Nordlicht Software',d:'nordlicht-software',city:'Düsseldorf',n:85,fund:'Series A',tech:'HubSpot',sig:'hiring',sn:3,hit:0,ph:true,sc:'high',prod:x('workflow software for field-service teams','Workflow-Software für Servicetechniker-Teams')},
+{id:'l2',f:'Jonas',l:'Weber',t:'vp',co:'Rheinwerk Cloud',d:'rheinwerk-cloud',city:'Düsseldorf',n:240,fund:'Series B',tech:'Salesforce',sig:'job',sn:0,hit:1,ph:true,sc:'high',prod:x('cloud cost management','Cloud-Kostenmanagement')},
+{id:'l3',f:'Mira',l:'Kaiser',t:'dir',co:'Kaisertal Analytics',d:'kaisertal-analytics',city:'Köln',n:40,fund:'Seed',tech:'HubSpot',sig:'none',sn:0,hit:0,ph:false,sc:'med',prod:x('retail analytics dashboards','Analyse-Dashboards für den Handel')},
+{id:'l4',f:'Felix',l:'Brandt',t:'cro',co:'Spree Logistics Tech',d:'spree-logistics',city:'Berlin',n:130,fund:'Series A',tech:'Salesforce',sig:'funding',sn:0,hit:2,ph:true,sc:'high',prod:x('a freight matching platform','eine Plattform für Frachtvermittlung')},
+{id:'l5',f:'Anja',l:'Schulte',t:'head',co:'Elbe Pay',d:'elbe-pay',city:'Hamburg',n:310,fund:'Series B',tech:'HubSpot',sig:'hiring',sn:5,hit:0,ph:true,sc:'med',prod:x('payments for marketplaces','Zahlungen für Marktplätze')},
+{id:'l6',f:'Tobias',l:'Reiter',t:'dir',co:'Isarflow',d:'isarflow',city:'München',n:60,fund:'Series A',tech:'Pipedrive',sig:'none',sn:0,hit:-1,ph:false,sc:'low',prod:x('an energy data platform','eine Energie-Datenplattform')},
+{id:'l7',f:'Katrin',l:'Vogt',t:'vp',co:'Mainblick',d:'mainblick',city:'Frankfurt',n:520,fund:'Series C',tech:'Salesforce',sig:'job',sn:0,hit:1,ph:true,sc:'med',prod:x('compliance software for banks','Compliance-Software für Banken')},
+{id:'l8',f:'Marc',l:'Dietrich',t:'head',co:'Brauhaus Data',d:'brauhaus-data',city:'Düsseldorf',n:25,fund:'Seed',tech:'Pipedrive',sig:'funding',sn:0,hit:0,ph:false,sc:'med',prod:x('inventory forecasting for breweries','Bestandsprognosen für Brauereien')},
+{id:'l9',f:'Sophie',l:'Lang',t:'cro',co:'Alsterwerk',d:'alsterwerk',city:'Hamburg',n:95,fund:'Series A',tech:'HubSpot',sig:'hiring',sn:2,hit:1,ph:true,sc:'high',prod:x('HR onboarding software','HR-Onboarding-Software')},
+{id:'l10',f:'David',l:'Krämer',t:'dir',co:'Neckar Metrics',d:'neckar-metrics',city:'Stuttgart',n:170,fund:'Series B',tech:'Salesforce',sig:'none',sn:0,hit:0,ph:true,sc:'low',prod:x('industrial IoT monitoring','IoT-Überwachung für die Industrie')}
+];
+const byId=id=>LEADS.find(l=>l.id===id);
+const email=l=>`${l.f.toLowerCase().replace('ä','ae')}.${l.l.toLowerCase().replace('ä','ae')}@${l.d}.example`;
+const phone=l=>`+49 ${l.city==='Düsseldorf'?'211':l.city==='Berlin'?'30':l.city==='Hamburg'?'40':'69'} 5550 ${String(1000+LEADS.indexOf(l)*37).slice(-4)}`;
+const sigText=l=>l.sig==='hiring'?L(`Hiring ${l.sn} SDRs`,`Sucht ${l.sn} SDRs`):l.sig==='funding'?L('Raised a round','Neue Finanzierungsrunde'):l.sig==='job'?L('New sales leader','Neue Vertriebsleitung'):L('No signal','Kein Signal');
+const CITIES=['Düsseldorf','Berlin','Hamburg','München','Köln','Frankfurt','Stuttgart'];
+const FUND=['Seed','Series A','Series B','Series C'];
+const TECH=['HubSpot','Salesforce','Pipedrive'];
+
+/* ---------- Source registry (the "inner works") ---------- */
+const SRC={
+people:{n:x('People and company records','Personen- und Firmendaten'),s:x('Licensed B2B database','Lizenzierte B2B-Datenbank'),e:'Apollo, People Data Labs, ZoomInfo, Cognism',h:x('Load a bulk export or call the vendor API. Keep a copy in your own Postgres or Elasticsearch index, so searches are fast and cost nothing per query.','Lade einen Bulk-Export oder nutze die API des Anbieters. Behalte eine Kopie im eigenen Postgres- oder Elasticsearch-Index. So sind Suchen schnell und kosten nichts pro Abfrage.')},
+funding:{n:x('Funding rounds','Finanzierungsrunden'),s:x('Startup funding feed','Startup-Finanzierungsdaten'),e:'Crunchbase, Dealroom',h:x('Matched to each company by web domain and refreshed daily.','Pro Firma über die Web-Domain zugeordnet und täglich aktualisiert.')},
+tech:{n:x('Technology stack','Technologie-Stack'),s:x('Website scans','Website-Scans'),e:'BuiltWith, Wappalyzer, own crawler',h:x('Reads page source, HTTP headers and script tags to see which CRM or tools a site uses.','Liest Quelltext, HTTP-Header und Script-Tags. So siehst du, welches CRM oder welche Tools eine Seite nutzt.')},
+signals:{n:x('Buying signals','Kaufsignale'),s:x('Job boards, news, role changes','Jobbörsen, News, Rollenwechsel'),e:'TheirStack, PredictLeads, news RSS, careers-page crawler',h:x('A scheduled job looks for new job posts, funding news and role changes. It attaches each hit to the lead with a date.','Ein geplanter Job sucht neue Stellen, Finanzierungsnews und Rollenwechsel. Jeder Treffer wird mit Datum am Lead gespeichert.')},
+llm:{n:x('Natural-language search','Suche in Alltagssprache'),s:x('LLM API','LLM-API'),e:'Claude, GPT',h:x('Function calling: the model fills a JSON schema from your sentence. It only translates. No lead data goes to the model.','Function Calling: Das Modell füllt ein JSON-Schema aus deinem Satz. Es übersetzt nur. Es gehen keine Lead-Daten an das Modell.')},
+emailA:{n:x('Email finder A (broad)','E-Mail-Finder A (breit)'),s:x('Large contact database','Große Kontaktdatenbank'),e:'Apollo, People Data Labs',h:x('Cheapest, so it is asked first. Lookup by name and company domain.','Am günstigsten, darum wird er zuerst gefragt. Suche per Name und Firmendomain.')},
+emailB:{n:x('Email finder B','E-Mail-Finder B'),s:x('Pattern and SMTP finder','Muster- und SMTP-Finder'),e:'Hunter, Findymail, Prospeo',h:x('Asked when A finds nothing. Tries patterns such as first.last@domain and tests them.','Wird gefragt, wenn A nichts findet. Probiert Muster wie vorname.nachname@domain aus und testet sie.')},
+emailC:{n:x('Email finder C (EU focus)','E-Mail-Finder C (EU-Fokus)'),s:x('EU-based finder','Finder mit Sitz in der EU'),e:'Dropcontact, Kaspr',h:x('Most expensive, so it is asked last. Strong for DACH and documents its GDPR basis.','Am teuersten, darum zuletzt. Stark in der DACH-Region und dokumentiert die DSGVO-Grundlage.')},
+verify:{n:x('Email verification','E-Mail-Prüfung'),s:x('Verification service','Prüfdienst'),e:'ZeroBounce, NeverBounce',h:x('Checks syntax, domain, mailbox (SMTP handshake) and catch-all. Only verified addresses enter a campaign.','Prüft Syntax, Domain, Postfach (SMTP-Handshake) und Catch-all. Nur geprüfte Adressen kommen in eine Kampagne.')},
+phone:{n:x('Phone numbers','Telefonnummern'),s:x('Phone data vendor','Anbieter für Telefondaten'),e:'Cognism, Lusha, Kaspr',h:x('Asked separately. Mobile numbers are rarer, cost more and are the most regulated part under GDPR.','Wird separat gefragt. Mobilnummern sind seltener, kosten mehr und sind nach DSGVO am stärksten reguliert.')},
+research:{n:x('AI research dossier','KI-Recherche'),s:x('LLM agent with web access','LLM-Agent mit Webzugriff'),e:'Claude plus a web-fetch tool',h:x('Reads the company site, news and job pages. Each fact keeps its URL, so a person can check it.','Liest Firmenseite, News und Stellenanzeigen. Jeder Fakt behält seine URL, damit ein Mensch ihn prüfen kann.')},
+score:{n:x('ICP score','ICP-Bewertung'),s:x('Your rules plus an LLM','Deine Regeln plus ein LLM'),e:x('No outside data','Keine externen Daten'),h:x('Compares the dossier with the ideal customer profile you defined. Returns High, Medium or Low with a reason.','Vergleicht die Recherche mit deinem Idealkundenprofil. Liefert Hoch, Mittel oder Niedrig mit Begründung.')},
+queue:{n:x('Scheduling','Ablaufsteuerung'),s:x('Job queue','Job-Queue'),e:'Redis + BullMQ, Celery, Temporal',h:x('Each lead has its own timeline. A wait is a delayed job. Failed jobs retry, and limits spread sends over the day.','Jeder Lead hat seinen eigenen Zeitplan. Eine Wartezeit ist ein verzögerter Job. Fehlgeschlagene Jobs werden wiederholt, Limits verteilen den Versand über den Tag.')},
+li:{n:x('LinkedIn actions','LinkedIn-Aktionen'),s:x("User's own LinkedIn session",'Eigene LinkedIn-Sitzung des Nutzers'),e:x('Cloud browser or browser extension','Cloud-Browser oder Browser-Erweiterung'),h:x('No official API exists. The tool acts like the user, at about 20 invites a day. LinkedIn forbids this in its terms, so accounts can be restricted. This is the main business risk.','Es gibt keine offizielle API. Das Tool handelt wie der Nutzer, mit etwa 20 Einladungen pro Tag. LinkedIn verbietet das in den Nutzungsbedingungen, Konten können eingeschränkt werden. Das ist das größte Geschäftsrisiko.')},
+mail:{n:x('Email sending','E-Mail-Versand'),s:x("User's own mailboxes",'Eigene Postfächer des Nutzers'),e:'Google Workspace, Microsoft 365, SMTP',h:x('Sends through OAuth-connected mailboxes. Needs SPF, DKIM, DMARC, warm-up and about 30 to 50 mails a day per mailbox.','Versand über per OAuth verbundene Postfächer. Braucht SPF, DKIM, DMARC, Warm-up und etwa 30 bis 50 Mails pro Tag und Postfach.')},
+inbox:{n:x('Reply sync','Antworten abrufen'),s:x('Mailbox APIs','Postfach-APIs'),e:'Gmail push, Microsoft Graph, IMAP',h:x('New replies arrive by push notification or polling. LinkedIn messages are polled from the session.','Neue Antworten kommen per Push-Nachricht oder Polling. LinkedIn-Nachrichten werden aus der Sitzung abgefragt.')},
+clf:{n:x('Reply classification','Antworten einordnen'),s:x('LLM API','LLM-API'),e:'Claude, GPT',h:x('The model reads the reply and picks one label from a fixed list, with a one-line reason.','Das Modell liest die Antwort und wählt ein Label aus einer festen Liste, mit einer Begründung in einer Zeile.')},
+slack:{n:x('Alerts','Benachrichtigungen'),s:x('Slack app or webhook','Slack-App oder Webhook'),e:'Slack incoming webhook',h:x('Posts a card to a channel when a lead replies with interest.','Postet eine Karte in einen Kanal, wenn ein Lead Interesse zeigt.')},
+crm:{n:x('CRM sync','CRM-Abgleich'),s:x('CRM APIs','CRM-APIs'),e:'HubSpot, Salesforce, Pipedrive',h:x('Writes contacts, tags and meetings back through the CRM API, so reps see everything in one place.','Schreibt Kontakte, Tags und Termine über die CRM-API zurück. So sehen Vertriebler alles an einem Ort.')},
+billing:{n:x('Credit ledger','Credit-Konto'),s:x('Your own database','Deine eigene Datenbank'),e:x('A table of credit movements','Eine Tabelle mit Credit-Buchungen'),h:x('Each provider call adds a row with its credit price. Balance equals purchases minus rows.','Jeder Anbieteraufruf fügt eine Zeile mit seinem Credit-Preis hinzu. Guthaben ist Kauf minus Zeilen.')}
+};
+const VIEW_SRC={
+ overview:Object.keys(SRC),
+ find:['llm','people','funding','tech','signals'],
+ enrich:['emailA','emailB','emailC','verify','phone','research','score'],
+ campaign:['research','queue','li','mail','crm'],
+ inbox:['inbox','clf','slack','crm'],
+ econ:['billing','people','emailA','verify','phone','research']
+};
+/* credits charged per hit, and illustrative provider cost in cents */
+const PRICE={people:{c:2,k:2},emailA:{c:2,k:2},emailB:{c:3,k:4},emailC:{c:4,k:6},verify:{c:1,k:1},phone:{c:10,k:18},research:{c:3,k:5},send:{c:1,k:1}};
+
+/* ---------- Log, credits, hot rows ---------- */
+function log(src,en,de){S.log.unshift({t:new Date(),src,m:x(en,de)});if(S.log.length>40)S.log.pop();S.hot=src;setTimeout(()=>{if(S.hot===src){S.hot=null;render()}},1800)}
+function spend(id,n=1){const p=PRICE[id];if(!p)return;S.usage[id]=(S.usage[id]||0)+n;S.credits-=p.c*n}
+const spent=()=>5000-S.credits;
+const fmt=n=>Math.round(n).toLocaleString(S.lang==='de'?'de-DE':'en-US');
+
+/* ---------- Search ---------- */
+function parse(q){
+  const s=q.toLowerCase(),f={city:[],funding:[],tech:'',signal:'',min:0,max:1e9};
+  CITIES.forEach(c=>{const a={'München':'munich','Köln':'cologne'}[c];if(s.includes(c.toLowerCase())||(a&&s.includes(a)))f.city.push(c)});
+  if(/\bseed\b/.test(s))f.funding.push('Seed');
+  const m=s.match(/(?:series|serie)\s*([abc])((?:\s*(?:,|or|oder|and|und|\/)\s*[abc]\b)*)/);
+  if(m){[m[1],...((m[2].match(/\b[abc]\b/g))||[])].forEach(k=>{const v='Series '+k.toUpperCase();if(!f.funding.includes(v))f.funding.push(v)})}
+  TECH.forEach(t=>{if(s.includes(t.toLowerCase()))f.tech=t});
+  if(/hiring|stellen|einstell|recruit|sucht/.test(s))f.signal='hiring';
+  else if(/recently funded|just raised|frisch finanziert|neue finanzierung/.test(s))f.signal='funding';
+  else if(/new role|job change|neue stelle|neuen job/.test(s))f.signal='job';
+  const r=s.match(/(\d+)\s*(?:-|–|to|bis)\s*(\d+)/);if(r){f.min=+r[1];f.max=+r[2]}
+  return f;
+}
+const matchLead=(l,f)=>(!f.city.length||f.city.includes(l.city))&&(!f.funding.length||f.funding.includes(l.fund))&&(!f.tech||l.tech===f.tech)&&(!f.signal||l.sig===f.signal)&&l.n>=f.min&&l.n<=f.max;
+function runQuery(){S.results=LEADS.filter(l=>matchLead(l,S.f));S.enr={};S.openLead=null}
+function queryJson(){
+  const f=S.f,o={role:'sales_leadership',country:'DE',industry:'software_b2b'};
+  if(f.city.length)o.city=f.city;
+  if(f.funding.length)o.funding_stage=f.funding;
+  if(f.tech)o.technologies=[f.tech];
+  if(f.signal)o.signal=f.signal;
+  if(f.min>0||f.max<1e9)o.headcount={min:f.min,max:f.max>=1e9?null:f.max};
+  return JSON.stringify(o,null,2);
+}
+function doSearch(){
+  S.f=parse(S.q);runQuery();
+  log('llm','Parsed the sentence into a JSON filter (1 LLM call).','Satz in einen JSON-Filter umgewandelt (1 LLM-Aufruf).');
+  log('people',`Queried the lead index: ${S.results.length} matches.`,`Lead-Index abgefragt: ${S.results.length} Treffer.`);
+  ev('searched');render();
+}
+function toggleF(k,v){const a=S.f[k];const i=a.indexOf(v);i<0?a.push(v):a.splice(i,1);runQuery();log('people',`Filter changed, query re-run: ${S.results.length} matches.`,`Filter geändert, Abfrage wiederholt: ${S.results.length} Treffer.`);ev('filter');render()}
+function setSize(v){const m={'':[0,1e9],'1':[1,50],'2':[51,150],'3':[151,500],'4':[501,1e9]}[v]||[0,1e9];S.f.min=m[0];S.f.max=m[1];runQuery();log('people','Headcount filter changed, query re-run.','Mitarbeiterfilter geändert, Abfrage wiederholt.');ev('filter');render()}
+function sizeVal(){const f=S.f;if(f.min===0&&f.max>=1e9)return'';for(const [k,a,b] of [['1',1,50],['2',51,150],['3',151,500],['4',501,1e9]])if(f.min===a&&f.max===b)return k;return'c'}
+const cohort=()=>S.results.slice(0,8);
+
+/* ---------- Enrichment ---------- */
+const PROV=['emailA','emailB','emailC'];
+function runEnrich(){
+  const ls=cohort();if(S.enrRunning||!ls.length)return;
+  S.enrRunning=true;S.enr={};
+  spend('people',ls.length);
+  log('people',`${ls.length} records exported into the list.`,`${ls.length} Datensätze in die Liste übernommen.`);
+  ls.forEach(l=>S.enr[l.id]={steps:[],done:false,email:null,phone:null});
+  let end=0;
+  ls.forEach((l,i)=>{
+    const plan=[];
+    for(let p=0;p<3;p++){
+      const ok=p===l.hit;
+      plan.push(()=>{const e=S.enr[l.id];e.steps.push({id:PROV[p],ok});
+        if(ok){e.email=email(l);spend(PROV[p]);log(PROV[p],`${l.f} ${l.l}: found. Charged ${PRICE[PROV[p]].c} credits.`,`${l.f} ${l.l}: gefunden. ${PRICE[PROV[p]].c} Credits berechnet.`)}
+        else log(PROV[p],`${l.f} ${l.l}: no result. Not charged. Next provider.`,`${l.f} ${l.l}: kein Ergebnis. Nicht berechnet. Nächster Anbieter.`)});
+      if(ok)break;
+    }
+    if(l.hit>=0)plan.push(()=>{S.enr[l.id].steps.push({id:'verify',ok:true});spend('verify');log('verify',`${l.f} ${l.l}: mailbox exists, not catch-all.`,`${l.f} ${l.l}: Postfach existiert, kein Catch-all.`)});
+    plan.push(()=>{const e=S.enr[l.id];e.steps.push({id:'phone',ok:l.ph});if(l.ph){e.phone=phone(l);spend('phone');log('phone',`${l.f} ${l.l}: number found. Charged ${PRICE.phone.c} credits.`,`${l.f} ${l.l}: Nummer gefunden. ${PRICE.phone.c} Credits berechnet.`)}else log('phone',`${l.f} ${l.l}: no number. Not charged.`,`${l.f} ${l.l}: keine Nummer. Nicht berechnet.`)});
+    plan.push(()=>{S.enr[l.id].steps.push({id:'research',ok:true});spend('research');log('research',`${l.co}: read site, news and job page.`,`${l.co}: Website, News und Stellenseite gelesen.`)});
+    plan.push(()=>{const e=S.enr[l.id];e.steps.push({id:'score',ok:true});e.done=true;log('score',`${l.co}: ICP fit ${l.sc}.`,`${l.co}: ICP-Passung ${l.sc==='high'?'hoch':l.sc==='med'?'mittel':'niedrig'}.`)});
+    plan.forEach((fn,k)=>{const at=250+i*300+k*480;end=Math.max(end,at);setTimeout(()=>{fn();render()},at)});
+  });
+  setTimeout(()=>{S.enrRunning=false;ev('enriched');render()},end+350);
+  render();
+}
+function dossier(l){
+  const out=[
+   {s:'research',t:L(`${l.co} makes ${X(l.prod)}. About ${l.n} employees, based in ${l.city}.`,`${l.co} bietet ${X(l.prod)}. Etwa ${l.n} Mitarbeitende, Sitz in ${l.city}.`),u:`${l.d}.example/about`},
+   {s:'tech',t:L(`Uses ${l.tech} as CRM (found in the page source).`,`Nutzt ${l.tech} als CRM (im Quelltext gefunden).`),u:`${l.d}.example`},
+   {s:'funding',t:L(`Funding stage: ${l.fund}.`,`Finanzierungsphase: ${l.fund}.`),u:'funding-feed.example'}];
+  if(l.sig==='hiring')out.push({s:'signals',t:L(`${l.sn} open SDR roles, posted in the last 14 days.`,`${l.sn} offene SDR-Stellen, in den letzten 14 Tagen veröffentlicht.`),u:`${l.d}.example/jobs`});
+  if(l.sig==='funding')out.push({s:'signals',t:L('A funding round was announced this month.','Diesen Monat wurde eine Finanzierungsrunde angekündigt.'),u:'news.example'});
+  if(l.sig==='job')out.push({s:'signals',t:L(`${l.f} joined as ${X(TITLES[l.t])} 6 weeks ago.`,`${l.f} ist seit 6 Wochen als ${X(TITLES[l.t])} im Unternehmen.`),u:'profile-change.example'});
+  return out;
+}
+const scoreReason=l=>l.sc==='high'?L('Matches title, size and stage, and shows a buying signal.','Passt bei Rolle, Größe und Phase und zeigt ein Kaufsignal.'):l.sc==='med'?L('Matches the profile, but no clear buying signal or a size at the edge.','Passt zum Profil, aber ohne klares Kaufsignal oder mit grenzwertiger Größe.'):L('No signal, and the email is missing or the stage is weak.','Kein Signal, und die E-Mail fehlt oder die Phase ist schwach.');
+const scoreLabel=s=>s==='high'?L('High','Hoch'):s==='med'?L('Medium','Mittel'):L('Low','Niedrig');
+function openLead(id){S.openLead=id;ev('openLead');render()}
+
+/* ---------- Campaign ---------- */
+const SEQ=[
+ {id:'visit',ch:'li',n:x('Visit profile','Profil besuchen'),h:x('Opens the profile in the user\'s own session, so the later invite looks natural.','Öffnet das Profil in der eigenen Sitzung. So wirkt die spätere Einladung natürlich.')},
+ {id:'connect',ch:'li',n:x('Send connection request','Kontaktanfrage senden'),h:x('About 20 a day per account. The queue spreads them over working hours.','Etwa 20 pro Tag und Konto. Die Queue verteilt sie über die Arbeitszeit.')},
+ {id:'w2',wait:2,n:x('Wait 2 days','2 Tage warten'),h:x('A delayed job in the queue. It survives restarts.','Ein verzögerter Job in der Queue. Er übersteht Neustarts.')},
+ {id:'msg',ch:'li',n:x('LinkedIn message if accepted','LinkedIn-Nachricht bei Annahme'),h:x('Condition check: did the invite get accepted? The runner reads the connection status.','Bedingung: Wurde die Einladung angenommen? Der Runner liest den Verbindungsstatus.')},
+ {id:'w3',wait:3,n:x('Wait 3 days','3 Tage warten'),h:x('Stops early if the lead replies anywhere.','Stoppt früher, wenn der Lead irgendwo antwortet.')},
+ {id:'email',ch:'mail',n:x('Follow-up email','Follow-up-E-Mail'),h:x('Sent from a connected mailbox, only to verified addresses.','Wird aus einem verbundenen Postfach gesendet, nur an geprüfte Adressen.')}
+];
+function seqDays(){let d=0;return SEQ.map(s=>{if(s.wait){d+=s.wait;return{...s,day:d,on:true}}return{...s,day:d,on:S.seqOn[s.id]!==false}})}
+function campLead(){return byId(S.campLead)||cohort()[0]||LEADS[0]}
+function msgFor(l,ai){
+  if(!ai)return L(`Hi {first_name}, I work with sales teams like yours at {company}. Open to a short call?`,`Hallo {first_name}, ich arbeite mit Vertriebsteams wie dem bei {company}. Hast du Lust auf ein kurzes Gespräch?`);
+  const f=l.f,co=l.co;
+  if(l.sig==='hiring')return L(`Hi ${f}, I saw ${co} is hiring ${l.sn} SDRs. Teams that grow outbound this fast often lose weeks on manual research. Would a 10-minute look at how to avoid that help?`,`Hallo ${f}, ich habe gesehen, dass ${co} gerade ${l.sn} SDRs sucht. Wenn der Vertrieb so schnell wächst, geht oft viel Zeit für manuelle Recherche verloren. Hast du 10 Minuten, damit ich dir zeigen kann, wie man das vermeidet?`);
+  if(l.sig==='funding')return L(`Hi ${f}, congrats on the new round at ${co}. After a round, the pressure to build pipeline grows fast. Open to a 10-minute chat about doing that without hiring first?`,`Hallo ${f}, Glückwunsch zur neuen Runde bei ${co}. Nach einer Runde wächst der Druck, Pipeline aufzubauen. Hast du 10 Minuten, um darüber zu sprechen, wie das ohne neue Einstellungen geht?`);
+  if(l.sig==='job')return L(`Hi ${f}, congrats on your new role at ${co}. New sales leaders usually review their tools in the first 90 days. Can I show you in 10 minutes how we help?`,`Hallo ${f}, Glückwunsch zur neuen Rolle bei ${co}. Neue Vertriebsleiter prüfen ihre Tools meist in den ersten 90 Tagen. Darf ich dir in 10 Minuten zeigen, wie wir helfen?`);
+  return L(`Hi ${f}, I saw that ${co} builds ${X(l.prod)}. Sales teams in your space often spend hours on research. Open to a short call?`,`Hallo ${f}, ich habe gesehen, dass ${co} ${X(l.prod)} anbietet. Vertriebsteams in deinem Bereich verbringen oft Stunden mit Recherche. Hast du Lust auf ein kurzes Gespräch?`);
+}
+function genAI(){S.aiOn=true;const l=campLead();log('research',`Used the dossier of ${l.co} (signal: ${l.sig}).`,`Recherche zu ${l.co} genutzt (Signal: ${l.sig}).`);log('llm','Wrote the first line (1 LLM call).','Ersten Satz geschrieben (1 LLM-Aufruf).');ev('aiMsg');render()}
+const cnt=id=>{const n=cohort().length;return id==='visit'||id==='connect'?n:id==='msg'?Math.round(n*.5):Math.max(0,n-3)};
+function launch(){
+  if(S.launch&&S.launch.running)return;
+  const days=[...new Set(seqDays().filter(s=>!s.wait&&s.on).map(s=>s.day))].sort((a,b)=>a-b);
+  if(!days.length)return;
+  S.launch={day:-1,running:true,done:false};
+  log('queue',`${cohort().length} lead timelines scheduled.`,`${cohort().length} Lead-Zeitpläne eingeplant.`);
+  days.forEach((d,i)=>setTimeout(()=>{
+    S.launch.day=d;
+    seqDays().filter(s=>!s.wait&&s.on&&s.day===d).forEach(s=>{
+      if(s.ch==='mail'){spend('send',cnt(s.id));log('mail',`Day ${d}: ${cnt(s.id)} emails sent from 2 mailboxes.`,`Tag ${d}: ${cnt(s.id)} E-Mails aus 2 Postfächern gesendet.`)}
+      else log('li',`Day ${d}: ${X(s.n)} for ${cnt(s.id)} leads (cap 20 a day).`,`Tag ${d}: ${X(s.n)} für ${cnt(s.id)} Leads (Limit 20 pro Tag).`);
+    });
+    render();
+  },500+i*900));
+  setTimeout(()=>{S.launch.running=false;S.launch.done=true;log('inbox','3 replies arrived.','3 Antworten sind eingegangen.');ev('launched');render()},500+days.length*900);
+  render();
+}
+
+/* ---------- Inbox ---------- */
+const TAGS={interested:x('Interested','Interessiert'),meeting:x('Meeting booked','Termin'),referred:x('Referred','Weiterverwiesen'),notnow:x('Bad timing','Schlechter Zeitpunkt'),no:x('Not interested','Kein Interesse')};
+const THREADS=[
+{id:'t1',l:'l1',tag:'interested',m:x('Good timing, we are hiring three SDRs right now. Can you send details?','Gutes Timing, wir stellen gerade drei SDRs ein. Kannst du mir Details schicken?'),r:x('Asks for details and mentions the open roles. Clear interest.','Bittet um Details und nennt die offenen Stellen. Klares Interesse.')},
+{id:'t2',l:'l5',tag:'meeting',m:x('Thursday at 3 pm works. Please send an invite.','Donnerstag um 15 Uhr passt. Schick bitte eine Einladung.'),r:x('Proposes a concrete time. Counts as a booked meeting.','Schlägt eine feste Zeit vor. Zählt als gebuchter Termin.')},
+{id:'t3',l:'l9',tag:'referred',m:x('Not my area. Please talk to Jan Moll, our RevOps lead.','Nicht mein Bereich. Sprich bitte mit Jan Moll, unserem RevOps-Lead.'),r:x('Points to a colleague. A new lead should be created.','Verweist auf einen Kollegen. Ein neuer Lead sollte angelegt werden.')},
+{id:'t4',l:'l4',tag:'notnow',m:x('Budgets are frozen until Q2. Ask me again in spring.','Die Budgets sind bis Q2 eingefroren. Frag im Frühling noch einmal.'),r:x('Interested in principle, but names a later date.','Grundsätzlich interessiert, nennt aber einen späteren Zeitpunkt.')},
+{id:'t5',l:'l2',tag:'no',m:x('No interest. Please remove me from your list.','Kein Interesse. Bitte nimm mich aus deiner Liste.'),r:x('Clear refusal and an opt-out request.','Klare Absage und Bitte um Austragung.')},
+{id:'t6',l:'l7',tag:'interested',m:x('We already use a similar tool, but I am curious about the data quality.','Wir nutzen schon ein ähnliches Tool, aber mich interessiert die Datenqualität.'),r:x('Has a tool, but asks a question. Open to a comparison.','Hat schon ein Tool, stellt aber eine Frage. Offen für einen Vergleich.')}
+];
+function draft(t){
+  const l=byId(t.l),f=l.f;
+  return {interested:L(`Hi ${f}, thanks for your answer. I can send a short overview today. Would Tuesday or Wednesday work for a 15-minute call?`,`Hallo ${f}, danke für deine Antwort. Ich schicke dir heute eine kurze Übersicht. Passt dir Dienstag oder Mittwoch für ein 15-Minuten-Gespräch?`),
+   meeting:L(`Hi ${f}, great. I sent the invite for Thursday, 3 pm. See you then.`,`Hallo ${f}, sehr gut. Ich habe die Einladung für Donnerstag, 15 Uhr, geschickt. Bis dann.`),
+   referred:L(`Hi ${f}, thanks for the pointer. I will contact Jan Moll and mention your name.`,`Hallo ${f}, danke für den Tipp. Ich melde mich bei Jan Moll und nenne deinen Namen.`),
+   notnow:L(`Hi ${f}, understood. I will check in again in April.`,`Hallo ${f}, verstanden. Ich melde mich im April wieder.`),
+   no:L(`Hi ${f}, understood. I removed you from my list. Sorry for the disturbance.`,`Hallo ${f}, verstanden. Ich habe dich aus meiner Liste entfernt. Entschuldige die Störung.`)}[t.tag];
+}
+function openThread(id){S.openThread=id;const t=THREADS.find(a=>a.id===id);log('clf',`Reply from ${byId(t.l).f}: tagged "${t.tag}".`,`Antwort von ${byId(t.l).f}: Tag "${TAGS[t.tag].de}".`);ev('openThread');render()}
+function sendReply(){
+  const id=S.openThread||'t1';if(!S.openThread)S.openThread=id;const t=THREADS.find(a=>a.id===id);S.replied[id]=true;
+  log('mail',`Reply to ${byId(t.l).f} sent. Sequences for this lead stopped.`,`Antwort an ${byId(t.l).f} gesendet. Sequenzen für diesen Lead gestoppt.`);
+  if(t.tag==='no')log('crm','Opt-out saved. Lead is blocked for all future campaigns.','Austragung gespeichert. Lead ist für alle künftigen Kampagnen gesperrt.');
+  else{log('slack','Alert card posted to #replies.','Karte in #replies gepostet.');log('crm','Contact and tag synced to the CRM.','Kontakt und Tag mit dem CRM abgeglichen.')}
+  ev('sent');render();
+}
+
+/* ---------- Guide ---------- */
+const G=[
+ {v:'overview',sel:'#nav-find',ev:'go-find',t:x('Welcome. The engine has four stages. Click "1 Find" to start.','Willkommen. Die Engine hat vier Stufen. Klicke auf "1 Finden", um zu starten.')},
+ {v:'find',sel:'#presets',ev:'searched',t:x('Pick an example prompt, or edit the text, then press Search.','Wähle einen Beispielsatz oder ändere den Text. Drücke dann auf Suchen.')},
+ {v:'find',sel:'#qjson',ev:'next',t:x('This JSON is what the AI made from your sentence. It is the real database query. On the right, the violet cards show where each kind of data comes from. Press Next.','Dieses JSON hat die KI aus deinem Satz gemacht. Es ist die echte Datenbankabfrage. Rechts zeigen die violetten Karten, woher jede Datenart kommt. Drücke auf Weiter.')},
+ {v:'find',sel:'#filters',ev:'filter',t:x('Change one filter. The query and the results update at once.','Ändere einen Filter. Abfrage und Ergebnisse ändern sich sofort.')},
+ {v:'find',sel:'#to-enrich',ev:'go-enrich',t:x('Send these leads to enrichment.','Schicke diese Leads zur Anreicherung.')},
+ {v:'enrich',sel:'#run-enrich',ev:'enriched',t:x('Press "Enrich all". Watch each lead ask the providers one after another.','Drücke auf "Alle anreichern". Beobachte, wie jeder Lead die Anbieter nacheinander fragt.')},
+ {v:'enrich',sel:'#enr-table',ev:'openLead',t:x('Click a lead row to see the AI research and the score.','Klicke auf eine Zeile, um Recherche und Bewertung zu sehen.')},
+ {v:'enrich',sel:'#to-camp',ev:'go-campaign',t:x('Next: write the outreach.','Weiter: Die Ansprache schreiben.')},
+ {v:'campaign',sel:'#gen-ai',ev:'aiMsg',t:x('Press "Write with AI". The message uses facts from the dossier.','Drücke auf "Mit KI schreiben". Die Nachricht nutzt Fakten aus der Recherche.')},
+ {v:'campaign',sel:'#launch',ev:'launched',t:x('Launch the simulation. Days pass quickly, and each step shows how it runs.','Starte die Simulation. Die Tage vergehen schnell, und jeder Schritt zeigt, wie er abläuft.')},
+ {v:'inbox',sel:'#threads',ev:'openThread',t:x('Open a reply. The AI has already tagged it.','Öffne eine Antwort. Die KI hat sie schon eingeordnet.')},
+ {v:'inbox',sel:'#send-reply',ev:'sent',t:x('Send the AI draft. Watch the trace on the right.','Sende den KI-Entwurf. Beobachte den Verlauf rechts.')},
+ {v:'econ',sel:'#econ',ev:'next',t:x('Last stop: what all this costs, and what you can charge. Move the sliders.','Letzte Station: was das alles kostet und was du verlangen kannst. Bewege die Regler.')}
+];
+function ev(n){
+  if(!S.g.on)return;
+  const s=G[S.g.i];
+  if(s&&s.ev===n){S.g.i++;if(G[S.g.i])S.view=G[S.g.i].v}
+}
+const AUTO={
+ 'go-find':()=>setView('find'),'go-enrich':()=>setView('enrich'),'go-campaign':()=>setView('campaign'),
+ searched:doSearch,filter:()=>toggleF('funding','Series B'),enriched:runEnrich,
+ openLead:()=>{const l=cohort().find(l=>S.enr[l.id]&&S.enr[l.id].done)||cohort()[0];if(l)openLead(l.id)},
+ aiMsg:genAI,launched:launch,openThread:()=>openThread('t1'),sent:sendReply,next:()=>{}
+};
+function guideCard(){
+  if(!S.g.on)return'';
+  const i=S.g.i,s=G[i];
+  if(!s)return`<div class="guide" role="status"><div class="k">${L('TOUR DONE','TOUR FERTIG')}</div><div>${L('You have seen the whole path from a sentence to a booked meeting. Explore any stage freely, or restart the tour.','Du hast den ganzen Weg von einem Satz bis zum Termin gesehen. Schau dir jede Stufe frei an oder starte die Tour neu.')}</div><div class="row"><button class="btn" data-act="gstart">${L('Restart','Neu starten')}</button><button class="btn primary" data-act="gstop">${L('Close','Schließen')}</button></div></div>`;
+  const manual=s.ev==='next';
+  return`<div class="guide" role="status"><div class="k">${L('GUIDE','TOUR')} ${i+1}/${G.length}</div><div>${esc(X(s.t))}</div><div class="row">
+   <button class="btn" data-act="gback" ${i===0?'disabled':''}>${L('Back','Zurück')}</button>
+   ${manual?`<button class="btn primary" data-act="gnext">${L('Next','Weiter')}</button>`:`<button class="btn primary" data-act="gauto">${L('Do it for me','Für mich ausführen')}</button><button class="btn" data-act="gnext">${L('Skip','Überspringen')}</button>`}
+   <button class="btn" data-act="gstop">${L('Close tour','Tour beenden')}</button></div></div>`;
+}
+
+/* ---------- Views ---------- */
+const NAV=[['overview',x('Overview','Überblick')],['find',x('Find','Finden')],['enrich',x('Enrich','Anreichern')],['campaign',x('Campaign','Kampagne')],['inbox',x('Inbox','Posteingang')],['econ',x('Economics','Wirtschaftlichkeit')]];
+function setView(v){S.view=v;ev('go-'+v);render();const m=$('#main');if(m)m.scrollTop=0;window.scrollTo(0,0)}
+function hdr(){return`<div class="brand"><i></i>${L('Outbound engine','Outbound-Engine')} <small>${L('walkthrough, all data made up','Rundgang, alle Daten erfunden')}</small></div>
+ <span class="credits">${L('Credits left','Credits übrig')} <b>${fmt(S.credits)}</b> · ${L('used','verbraucht')} <b>${fmt(spent())}</b></span>
+ <div class="seg" role="group" aria-label="Language"><button data-act="lang" data-v="en" aria-pressed="${S.lang==='en'}">EN</button><button data-act="lang" data-v="de" aria-pressed="${S.lang==='de'}">DE</button></div>
+ <button class="btn primary" data-act="${S.g.on?'gstop':'gstart'}">${S.g.on?L('Close tour','Tour beenden'):L('Guide me','Führe mich')}</button>`}
+function nav(){
+  return`<div class="grp">${L('Pipeline','Pipeline')}</div>`+NAV.map(([id,n],i)=>`<button id="nav-${id}" data-act="view" data-v="${id}" aria-current="${S.view===id}"><span class="n">${id==='overview'?'i':id==='econ'?'€':i}</span>${esc(X(n))}</button>`).join('');
+}
+function explain(items){return`<details class="explain" open><summary>${L('What happens here','Was hier passiert')}</summary><ol>${items.map(i=>`<li>${esc(X(i))}</li>`).join('')}</ol></details>`}
+const srcTag=k=>`<span class="src">${esc(X(SRC[k].n))}</span>`;
+const srcShort=(k,t)=>`<span class="src">${esc(t)}</span>`;
+
+function vOverview(){
+  const st=[['find',x('Find','Finden'),x('Describe your buyer in a sentence. AI turns it into a database query.','Beschreibe deinen Käufer in einem Satz. Die KI macht daraus eine Datenbankabfrage.'),['llm','people','funding','tech','signals']],
+   ['enrich',x('Enrich','Anreichern'),x('Add a verified email, a phone number and a short AI dossier per lead.','Füge pro Lead eine geprüfte E-Mail, eine Nummer und eine kurze KI-Recherche hinzu.'),['emailA','verify','phone','research']],
+   ['campaign',x('Engage','Ansprechen'),x('Run a LinkedIn and email sequence with a personal first line.','Starte eine LinkedIn- und E-Mail-Sequenz mit persönlichem ersten Satz.'),['queue','li','mail']],
+   ['inbox',x('Convert','Abschließen'),x('Read replies, tag intent, draft answers, alert the team.','Antworten lesen, Interesse einordnen, Entwürfe schreiben, Team informieren.'),['inbox','clf','slack','crm']]];
+  return`<h2>${L('From a sentence to a booked meeting','Von einem Satz zum gebuchten Termin')}</h2>
+  <p class="muted">${L('This is a working mock of an AI outbound platform. Click through it, and watch the right panel to see where the data really comes from.','Das ist ein funktionierender Mock einer KI-Outbound-Plattform. Klicke dich durch und schau rechts, woher die Daten wirklich kommen.')}</p>
+  ${explain([x('Press "Guide me" at the top for a step-by-step tour.','Drücke oben auf "Führe mich" für eine Tour Schritt für Schritt.'),x('The stages are on the left. The working mock is in the middle.','Links stehen die Stufen. In der Mitte ist der funktionierende Mock.'),x('The right panel shows the data source behind each step, and a live trace of what the engine does.','Rechts siehst du die Datenquelle hinter jedem Schritt und einen Live-Verlauf dessen, was die Engine tut.'),x('Everything is simulated. People, companies and results are made up, and no real API is called.','Alles ist simuliert. Personen, Firmen und Ergebnisse sind erfunden, und es wird keine echte API aufgerufen.')])}
+  <div class="pipeline" style="margin-bottom:14px">${st.map(([v,n,d,ss],i)=>`<button class="stage" data-act="view" data-v="${v}"><span class="muted">${i+1}</span><b>${esc(X(n))}</b><span>${esc(X(d))}</span><span class="chips">${ss.map(srcTag).join('')}</span></button>`).join('')}</div>
+  <div class="card"><h3>${L('What you would build','Was du bauen würdest')}</h3><ul class="plain">
+   <li>${L('A web app and an API. Leads, lists, campaigns and replies live in Postgres.','Eine Web-App und eine API. Leads, Listen, Kampagnen und Antworten liegen in Postgres.')}</li>
+   <li>${L('One small adapter per data vendor, all with the same interface, for example find_email(person). The waterfall is a loop over adapters.','Pro Datenanbieter ein kleiner Adapter mit gleicher Schnittstelle, zum Beispiel find_email(person). Der Waterfall ist eine Schleife über die Adapter.')}</li>
+   <li>${L('A job queue with delayed jobs for waits, retries and daily limits.','Eine Job-Queue mit verzögerten Jobs für Wartezeiten, Wiederholungen und Tageslimits.')}</li>
+   <li>${L('An LLM API for four jobs: parse the search, research a lead, write the message, tag the reply.','Eine LLM-API für vier Aufgaben: Suche verstehen, Lead recherchieren, Nachricht schreiben, Antwort einordnen.')}</li>
+   <li>${L('A mail layer on Google and Microsoft APIs, and a runner for LinkedIn sessions.','Eine Mail-Schicht auf Google- und Microsoft-APIs und ein Runner für LinkedIn-Sitzungen.')}</li>
+   <li>${L('A credit ledger, so every provider call is billed to a customer.','Ein Credit-Konto, damit jeder Anbieteraufruf einem Kunden berechnet wird.')}</li></ul></div>
+  <div class="warn">${L('Legal note for Germany: cold email to people needs a lawful basis, and unsolicited calls are restricted (UWG). Store opt-outs and honor them. Check each vendor\'s GDPR terms.','Rechtlicher Hinweis für Deutschland: Kalte E-Mails an Personen brauchen eine Rechtsgrundlage, und unerlaubte Anrufe sind eingeschränkt (UWG). Speichere Austragungen und beachte sie. Prüfe die DSGVO-Bedingungen jedes Anbieters.')}</div>`;
+}
+
+function vFind(){
+  const f=S.f,sv=sizeVal();
+  const chip=(k,v,lab)=>`<button class="chip" data-act="tf" data-k="${k}" data-v="${esc(v)}" aria-pressed="${f[k].includes(v)}">${esc(lab||v)}</button>`;
+  return`<h2>1 · ${L('Find','Finden')}</h2>
+  ${explain([x('You describe the buyer in a sentence.','Du beschreibst den Käufer in einem Satz.'),x('An LLM turns the sentence into a structured filter (the JSON). It only translates. It does not know the leads.','Ein LLM wandelt den Satz in einen strukturierten Filter um (das JSON). Es übersetzt nur. Es kennt die Leads nicht.'),x('The filter runs on your own lead index. That index is filled from licensed databases, a funding feed, website scans and hiring signals.','Der Filter läuft auf deinem eigenen Lead-Index. Er wird aus lizenzierten Datenbanken, einem Finanzierungs-Feed, Website-Scans und Einstellungssignalen gefüllt.'),x('You see the matches. Every column comes from a different source, shown by the violet tags.','Du siehst die Treffer. Jede Spalte stammt aus einer anderen Quelle, erkennbar an den violetten Tags.')])}
+  <div class="card"><h3>${L('Describe your ideal customer','Beschreibe deinen Idealkunden')}</h3>
+   <textarea id="prompt" aria-label="Prompt">${esc(S.q)}</textarea>
+   <div class="row spread" style="margin-top:8px"><div class="chips" id="presets">${PRESETS.map((p,i)=>`<button class="chip" data-act="preset" data-v="${i}">${esc(X(p))}</button>`).join('')}</div><button class="btn primary" data-act="search">${L('Search','Suchen')}</button></div></div>
+  <div class="card"><div class="row spread"><h3>${L('Query the AI built','Von der KI gebaute Abfrage')}</h3>${srcTag('llm')}</div><pre class="json" id="qjson">${esc(queryJson())}</pre></div>
+  <div class="card" id="filters"><h3>${L('Filters','Filter')}</h3><div class="row" style="align-items:flex-start;gap:18px">
+   <div><div class="note">${L('City','Stadt')}</div><div class="chips">${CITIES.map(c=>chip('city',c)).join('')}</div></div>
+   <div><div class="note">${L('Funding','Finanzierung')}</div><div class="chips">${FUND.map(c=>chip('funding',c)).join('')}</div></div>
+   <label class="f">${L('Headcount','Mitarbeitende')}<select data-chg="size"><option value="" ${sv===''?'selected':''}>${L('Any','Beliebig')}</option><option value="1" ${sv==='1'?'selected':''}>1–50</option><option value="2" ${sv==='2'?'selected':''}>51–150</option><option value="3" ${sv==='3'?'selected':''}>151–500</option><option value="4" ${sv==='4'?'selected':''}>500+</option>${sv==='c'?`<option selected>${f.min}–${f.max>=1e9?'∞':f.max}</option>`:''}</select></label>
+   <label class="f">${L('CRM used','Genutztes CRM')}<select data-chg="tech"><option value="">${L('Any','Beliebig')}</option>${TECH.map(t=>`<option ${f.tech===t?'selected':''}>${t}</option>`).join('')}</select></label>
+   <label class="f">${L('Signal','Signal')}<select data-chg="signal"><option value="">${L('Any','Beliebig')}</option>${[['hiring',x('Hiring','Stellt ein')],['funding',x('Funding','Finanzierung')],['job',x('New leader','Neue Leitung')]].map(([k,n])=>`<option value="${k}" ${f.signal===k?'selected':''}>${esc(X(n))}</option>`).join('')}</select></label></div></div>
+  <div class="card"><div class="row spread"><h3>${S.results.length} ${L('matches','Treffer')}</h3><button class="btn primary" id="to-enrich" data-act="view" data-v="enrich" ${S.results.length?'':'disabled'}>${L('Enrich these leads','Diese Leads anreichern')} →</button></div>
+   <div class="tw"><table><thead><tr><th>${L('Person','Person')}${srcShort('people','People DB')}</th><th>${L('Company','Firma')}${srcShort('people','Company DB')}</th><th>${L('City','Stadt')}</th><th class="num">${L('Staff','Mitarb.')}</th><th>${L('Funding','Finanzierung')}${srcShort('funding','Funding feed')}</th><th>CRM${srcShort('tech','Site scan')}</th><th>${L('Signal','Signal')}${srcShort('signals','Signals feed')}</th></tr></thead><tbody>
+   ${S.results.length?S.results.map(l=>`<tr><td><b>${l.f} ${l.l}</b><br><span class="muted">${esc(X(TITLES[l.t]))}</span></td><td>${l.co}</td><td>${l.city}</td><td class="num">${l.n}</td><td>${l.fund}</td><td>${l.tech}</td><td>${esc(sigText(l))}</td></tr>`).join(''):`<tr><td colspan="7" class="muted">${L('No match. Remove a filter or change the sentence.','Kein Treffer. Entferne einen Filter oder ändere den Satz.')}</td></tr>`}
+   </tbody></table></div></div>`;
+}
+const PRESETS=[x('Series A or B software, Germany','Software, Series A oder B, Deutschland'),x('HubSpot users in Düsseldorf or Hamburg','HubSpot-Nutzer in Düsseldorf oder Hamburg'),x('Hiring, 50 to 400 employees','Stellen offen, 50 bis 400 Mitarbeitende')];
+const PRESET_Q=[
+ x('Sales leaders at B2B software companies in Germany with Series A or B funding','Vertriebsleiter bei B2B-Softwarefirmen in Deutschland mit Series-A- oder Series-B-Finanzierung'),
+ x('Heads of Sales at software companies in Düsseldorf or Hamburg that use HubSpot','Vertriebsleiter bei Softwarefirmen in Düsseldorf oder Hamburg, die HubSpot nutzen'),
+ x('Sales leaders at companies that are hiring, with 50 to 400 employees','Vertriebsleiter bei Firmen, die einstellen, mit 50 bis 400 Mitarbeitenden')];
+
+function vEnrich(){
+  const ls=cohort(),done=ls.filter(l=>S.enr[l.id]&&S.enr[l.id].done).length,started=Object.keys(S.enr).length>0;
+  const mails=ls.filter(l=>S.enr[l.id]&&S.enr[l.id].email).length,phones=ls.filter(l=>S.enr[l.id]&&S.enr[l.id].phone).length;
+  const chipS=st=>{const n={emailA:'A',emailB:'B',emailC:'C',verify:'V',phone:'P',research:'R',score:'S'}[st.id];return`<span class="step ${st.ok?'ok':'miss'}" title="${esc(X(SRC[st.id].n))}">${n}${st.ok?'✓':'✗'}</span>`};
+  const lead=byId(S.openLead);
+  return`<h2>2 · ${L('Enrich','Anreichern')}</h2>
+  ${explain([x('For each lead, the engine asks email providers one after another. This is the waterfall. It stops at the first hit, and a miss is free.','Für jeden Lead fragt die Engine E-Mail-Anbieter nacheinander. Das ist der Waterfall. Er stoppt beim ersten Treffer, und ein Fehlversuch kostet nichts.'),x('A verifier checks the address, so your campaign does not bounce.','Ein Prüfdienst kontrolliert die Adresse, damit deine Kampagne nicht zurückläuft.'),x('A phone provider is asked separately. Mobile numbers are rarer and cost more.','Ein Telefonanbieter wird separat gefragt. Mobilnummern sind seltener und kosten mehr.'),x('An AI agent reads the company site, news and job pages, writes a short dossier and scores the lead.','Ein KI-Agent liest Firmenseite, News und Stellenseiten, schreibt eine kurze Recherche und bewertet den Lead.')])}
+  <div class="card"><div class="row spread"><div><h3>${ls.length} ${L('leads in the list','Leads in der Liste')}</h3><div class="note">${started?`${done}/${ls.length} ${L('done','fertig')} · ${mails} ${L('emails','E-Mails')} · ${phones} ${L('phones','Nummern')}`:L('Not enriched yet.','Noch nicht angereichert.')}</div></div>
+   <div class="row"><button class="btn primary" id="run-enrich" data-act="enrich" ${S.enrRunning||!ls.length?'disabled':''}>${S.enrRunning?L('Running…','Läuft…'):started?L('Run again','Erneut ausführen'):L('Enrich all','Alle anreichern')}</button>
+   <button class="btn" id="to-camp" data-act="view" data-v="campaign">${L('Next: campaign','Weiter: Kampagne')} →</button></div></div>
+   <div class="note" style="margin-top:6px">${L('Legend: A, B, C = email finders, V = verifier, P = phone, R = research, S = score.','Legende: A, B, C = E-Mail-Finder, V = Prüfung, P = Telefon, R = Recherche, S = Bewertung.')}</div></div>
+  <div class="card"><div class="tw"><table id="enr-table"><thead><tr><th>${L('Person','Person')}</th><th>${L('Email','E-Mail')}</th><th>${L('Phone','Telefon')}</th><th>${L('Providers tried','Gefragte Anbieter')}</th><th>${L('ICP fit','ICP-Passung')}</th></tr></thead><tbody>
+  ${ls.length?ls.map(l=>{const e=S.enr[l.id];return`<tr class="click ${S.openLead===l.id?'sel':''}" data-act="lead" data-v="${l.id}"><td><b>${l.f} ${l.l}</b><br><span class="muted">${l.co}</span></td>
+   <td>${e&&e.email?`<span style="font-family:var(--font-mono);font-size:12px">${email(l)}</span>`:e&&e.done?`<span class="muted">${L('not found','nicht gefunden')}</span>`:'<span class="muted">******@*****</span>'}</td>
+   <td>${e&&e.phone?`<span style="font-family:var(--font-mono);font-size:12px">${phone(l)}</span>`:e&&e.done?'<span class="muted">—</span>':'<span class="muted">+49 ***</span>'}</td>
+   <td><div class="dots">${e?e.steps.map(chipS).join(''):'<span class="muted">—</span>'}${e&&!e.done?'<span class="muted">…</span>':''}</div></td>
+   <td>${e&&e.done?`<span class="tag ${l.sc}">${scoreLabel(l.sc)}</span>`:'<span class="muted">—</span>'}</td></tr>`}).join(''):`<tr><td colspan="5" class="muted">${L('The list is empty. Go back to Find.','Die Liste ist leer. Gehe zurück zu Finden.')}</td></tr>`}
+  </tbody></table></div></div>
+  ${lead?`<div class="card"><div class="row spread"><h3>${lead.f} ${lead.l} · ${lead.co}</h3>${S.enr[lead.id]&&S.enr[lead.id].done?`<span class="tag ${lead.sc}">${scoreLabel(lead.sc)}</span>`:''}</div>
+   ${S.enr[lead.id]&&S.enr[lead.id].done?`<p class="muted" style="margin:4px 0 10px">${esc(scoreReason(lead))}</p><div class="flow">${dossier(lead).map(d=>`<div class="node" style="grid-template-columns:1fr auto"><div>${esc(d.t)}<div class="note">${L('Source URL','Quell-URL')}: ${esc(d.u)}</div></div>${srcTag(d.s)}</div>`).join('')}</div>`:`<p class="muted">${L('Run the enrichment first to see the dossier.','Führe zuerst die Anreicherung aus, um die Recherche zu sehen.')}</p>`}</div>`:''}`;
+}
+
+function vCampaign(){
+  const l=campLead(),sd=seqDays(),la=S.launch;
+  const status=s=>la&&la.day>=s.day&&!s.wait&&s.on;
+  const maxDay=Math.max(...sd.map(s=>s.day));
+  return`<h2>3 · ${L('Campaign','Kampagne')}</h2>
+  ${explain([x('A sequence is a small workflow of actions and waits. A job queue runs it for each lead on its own clock.','Eine Sequenz ist ein kleiner Ablauf aus Aktionen und Wartezeiten. Eine Job-Queue führt ihn für jeden Lead mit eigener Uhr aus.'),x('LinkedIn steps run in the user\'s own logged-in session with strict daily limits. There is no official API, so this is the riskiest part.','LinkedIn-Schritte laufen in der eigenen angemeldeten Sitzung des Nutzers mit strengen Tageslimits. Es gibt keine offizielle API, darum ist das der riskanteste Teil.'),x('Emails go out from the user\'s own mailboxes, with warm-up, authentication records and daily caps.','E-Mails gehen aus den eigenen Postfächern des Nutzers raus, mit Warm-up, Authentifizierung und Tageslimits.'),x('The AI writes the first line from the dossier. It uses facts found in the Enrich step, such as a hiring signal.','Die KI schreibt den ersten Satz aus der Recherche. Sie nutzt Fakten aus dem Schritt Anreichern, zum Beispiel ein Einstellungssignal.')])}
+  <div class="card"><div class="row spread"><h3>${L('Sequence','Sequenz')}</h3><span class="note">${L('Toggle a step on or off','Schritt ein- oder ausschalten')}</span></div>
+   <div class="flow" id="seq" style="margin-top:8px">${sd.map(s=>s.wait?`<div class="node wait"><span class="note">+${s.wait}d</span><div><b>${esc(X(s.n))}</b><div class="note">${esc(X(s.h))} ${srcTag('queue')}</div></div></div>`
+   :`<div class="node ${s.on?'':'off'} ${status(s)?'done':''}"><span class="ch">${s.ch==='li'?'LinkedIn':L('Email','E-Mail')}</span><div><b>${esc(X(s.n))}</b> <span class="note">· ${L('day','Tag')} ${s.day}${la&&status(s)?` · ${cnt(s.id)} ${L('leads','Leads')}`:''}</span><div class="note">${esc(X(s.h))} ${srcTag(s.ch)}</div></div>
+   <button class="chip" data-act="seqtog" data-v="${s.id}" aria-pressed="${s.on}">${s.on?L('On','An'):L('Off','Aus')}</button></div>`).join('')}</div>
+   <div style="margin-top:10px"><div class="note">${L('LinkedIn invites today','LinkedIn-Einladungen heute')}: ${la&&la.day>=0?cnt('connect'):0} / 20</div><div class="meter"><i style="width:${la&&la.day>=0?Math.min(100,cnt('connect')/20*100):0}%"></i></div></div></div>
+  <div class="card"><h3>${L('Message','Nachricht')}</h3>
+   <div class="row" style="margin-bottom:8px"><label class="f">${L('Preview for','Vorschau für')}<select data-chg="camplead" id="camp-lead">${cohort().map(c=>`<option value="${c.id}" ${c.id===l.id?'selected':''}>${c.f} ${c.l} · ${c.co}</option>`).join('')}</select></label>
+   <button class="btn primary" id="gen-ai" data-act="genai" style="align-self:end">${L('Write with AI','Mit KI schreiben')}</button></div>
+   <div class="msg">${esc(msgFor(l,S.aiOn)).replace(/\{[a-z_]+\}/g,m=>`<mark>${m}</mark>`)}</div>
+   <div class="note" style="margin-top:8px">${S.aiOn?`${L('Inputs the AI used','Das hat die KI genutzt')}: ${L('first name','Vorname')} ${srcTag('people')} ${L('company','Firma')} ${srcTag('people')} ${L('signal','Signal')} ${srcTag('signals')} ${L('dossier','Recherche')} ${srcTag('research')}`:L('Without AI the template only fills in the name and company. Press the button to use the dossier.','Ohne KI füllt die Vorlage nur Name und Firma aus. Drücke den Knopf, um die Recherche zu nutzen.')}</div></div>
+  <div class="card"><div class="row spread"><div><h3>${L('Run it','Ausführen')}</h3><div class="note">${cohort().length} ${L('leads. The simulation jumps through the days.','Leads. Die Simulation springt durch die Tage.')}</div></div>
+   <button class="btn primary" id="launch" data-act="launch" ${la&&la.running?'disabled':''}>${la&&la.running?L('Running…','Läuft…'):la&&la.done?L('Run again','Erneut starten'):L('Launch','Starten')}</button></div>
+   ${la?`<div class="note" style="margin-top:8px">${L('Day','Tag')} ${Math.max(0,la.day)} / ${maxDay}${la.done?` · ${L('3 replies arrived. Open the Inbox.','3 Antworten sind da. Öffne den Posteingang.')}`:''}</div><div class="meter"><i style="width:${la.done?100:Math.max(0,la.day)/maxDay*100}%"></i></div>`:''}
+   ${la&&la.done?`<div class="row" style="margin-top:10px"><button class="btn primary" data-act="view" data-v="inbox">${L('Open Inbox','Posteingang öffnen')} →</button></div>`:''}</div>`;
+}
+
+function vInbox(){
+  const ts=THREADS.filter(t=>S.tagF==='all'||t.tag===S.tagF),cur=THREADS.find(t=>t.id===S.openThread);
+  const pos=cur&&(cur.tag==='interested'||cur.tag==='meeting');
+  return`<h2>4 · ${L('Inbox','Posteingang')}</h2>
+  ${explain([x('Replies are pulled in from the mailboxes by push notification or polling, and from LinkedIn.','Antworten werden aus den Postfächern per Push oder Polling geholt, und aus LinkedIn.'),x('An LLM reads each reply and picks an intent tag with a reason.','Ein LLM liest jede Antwort und wählt ein Interesse-Tag mit Begründung.'),x('It drafts an answer. A person can edit and send it. Other steps for that lead stop on their own.','Es schreibt einen Entwurf. Ein Mensch kann ihn ändern und senden. Weitere Schritte für diesen Lead stoppen automatisch.'),x('Positive replies trigger a Slack alert and a CRM update. An opt-out is saved, so the lead is never contacted again.','Positive Antworten lösen einen Slack-Alarm und ein CRM-Update aus. Eine Austragung wird gespeichert, damit der Lead nie wieder angeschrieben wird.')])}
+  <div class="card"><div class="chips" style="margin-bottom:10px"><button class="chip" data-act="tagf" data-v="all" aria-pressed="${S.tagF==='all'}">${L('All','Alle')} ${THREADS.length}</button>${Object.keys(TAGS).map(k=>`<button class="chip" data-act="tagf" data-v="${k}" aria-pressed="${S.tagF===k}">${esc(X(TAGS[k]))} ${THREADS.filter(t=>t.tag===k).length}</button>`).join('')}</div>
+   <div class="threads" id="threads">${ts.map(t=>{const l=byId(t.l);return`<button class="thread" data-act="thread" data-v="${t.id}" aria-current="${S.openThread===t.id}"><div class="row spread"><b>${l.f} ${l.l} · ${l.co}</b><span class="tag ${t.tag}">${esc(X(TAGS[t.tag]))}</span></div><span class="muted">${esc(X(t.m))}</span></button>`}).join('')}</div></div>
+  ${cur?`<div class="card"><h3>${byId(cur.l).f} ${byId(cur.l).l}</h3><div class="msg">${esc(X(cur.m))}</div>
+   <p class="note" style="margin:8px 0">${L('AI tag','KI-Tag')}: <span class="tag ${cur.tag}">${esc(X(TAGS[cur.tag]))}</span> ${esc(X(cur.r))} ${srcTag('clf')}</p>
+   <h3 style="margin-top:12px">${L('AI draft','KI-Entwurf')}</h3><div class="msg">${esc(draft(cur))}</div>
+   <div class="row" style="margin-top:10px"><button class="btn primary" id="send-reply" data-act="send" ${S.replied[cur.id]?'disabled':''}>${S.replied[cur.id]?L('Sent (simulated)','Gesendet (simuliert)'):L('Send reply','Antwort senden')}</button></div>
+   ${S.replied[cur.id]&&pos?`<div class="slack" style="margin-top:10px"><b>#replies</b> · ${L('New positive reply','Neue positive Antwort')}<br>${byId(cur.l).f} ${byId(cur.l).l}, ${byId(cur.l).co}: ${esc(X(cur.m))}<br><span class="note">${L('Tag','Tag')}: ${esc(X(TAGS[cur.tag]))}</span> ${srcTag('slack')}</div>`:''}
+   ${S.replied[cur.id]&&cur.tag==='no'?`<div class="warn" style="margin-top:10px">${L('Opt-out saved. This person is blocked for all campaigns.','Austragung gespeichert. Diese Person ist für alle Kampagnen gesperrt.')}</div>`:''}</div>`:`<p class="muted">${L('Select a reply to see the tag and the draft.','Wähle eine Antwort, um Tag und Entwurf zu sehen.')}</p>`}
+  <div class="row" style="margin-top:8px"><button class="btn" id="to-econ" data-act="view" data-v="econ">${L('Next: economics','Weiter: Wirtschaftlichkeit')} →</button></div>`;
+}
+
+const MODEL=[['people',1],['emailA',.55],['emailB',.2],['emailC',.1],['verify',.85],['phone',.6],['research',1],['send',1]];
+function vEcon(){
+  const rows=MODEL.map(([id,p])=>({id,p,k:PRICE[id].k*p,c:PRICE[id].c*p}));
+  const costL=rows.reduce((a,r)=>a+r.k,0),credL=rows.reduce((a,r)=>a+r.c,0);
+  const n=S.econLeads,rev=credL*S.econPrice*n/100,cost=costL*n/100,mar=rev-cost,pct=rev?mar/rev*100:0;
+  const eur=v=>v.toLocaleString(S.lang==='de'?'de-DE':'en-US',{style:'currency',currency:'EUR',maximumFractionDigits:0});
+  const nm={people:SRC.people.n,emailA:SRC.emailA.n,emailB:SRC.emailB.n,emailC:SRC.emailC.n,verify:SRC.verify.n,phone:SRC.phone.n,research:SRC.research.n,send:x('Sending and scheduling','Versand und Planung')};
+  return`<h2>€ · ${L('Economics','Wirtschaftlichkeit')}</h2>
+  ${explain([x('Every provider call has a real cost. The customer pays in credits.','Jeder Anbieteraufruf hat echte Kosten. Der Kunde zahlt in Credits.'),x('Misses are free for you, so a step only counts for the share of leads where it finds something.','Fehlversuche sind für dich kostenlos. Ein Schritt zählt nur für den Anteil der Leads, bei dem er etwas findet.'),x('Move the sliders to see monthly cost, revenue and margin. All prices are illustrative, not real vendor prices.','Bewege die Regler, um monatliche Kosten, Umsatz und Marge zu sehen. Alle Preise sind beispielhaft, keine echten Anbieterpreise.')])}
+  <div class="card" id="econ"><div class="row" style="gap:24px"><label class="f" style="flex:1;min-width:200px">${L('Leads enriched per month','Angereicherte Leads pro Monat')}: <b>${fmt(n)}</b><input type="range" min="100" max="10000" step="100" value="${n}" data-chg="econleads" aria-label="Leads"></label>
+   <label class="f" style="flex:1;min-width:200px">${L('Price per credit (cents)','Preis pro Credit (Cent)')}: <b>${S.econPrice.toFixed(1)}</b><input type="range" min="1" max="4" step="0.1" value="${S.econPrice}" data-chg="econprice" aria-label="Price"></label></div>
+   <div class="kpis" style="margin-top:12px"><div class="kpi"><span>${L('Revenue','Umsatz')}</span><div class="big">${eur(rev)}</div></div><div class="kpi"><span>${L('Data and AI cost','Daten- und KI-Kosten')}</span><div class="big">${eur(cost)}</div></div><div class="kpi"><span>${L('Gross margin','Rohertrag')}</span><div class="big">${eur(mar)}</div></div><div class="kpi"><span>${L('Margin','Marge')}</span><div class="big">${pct.toFixed(0)}%</div></div></div></div>
+  <div class="card"><h3>${L('Cost per lead','Kosten pro Lead')}</h3><div class="tw"><table><thead><tr><th>${L('Step','Schritt')}</th><th class="num">${L('Share of leads','Anteil der Leads')}</th><th class="num">${L('Our cost (cents)','Unsere Kosten (Cent)')}</th><th class="num">${L('Credits charged','Berechnete Credits')}</th></tr></thead><tbody>
+   ${rows.map(r=>`<tr><td>${esc(X(nm[r.id]))}</td><td class="num">${Math.round(r.p*100)}%</td><td class="num">${r.k.toFixed(2)}</td><td class="num">${r.c.toFixed(2)}</td></tr>`).join('')}
+   <tr><td><b>${L('Total per lead','Summe pro Lead')}</b></td><td></td><td class="num"><b>${costL.toFixed(2)}</b></td><td class="num"><b>${credL.toFixed(2)}</b></td></tr></tbody></table></div>
+   <p class="note">${L('Not included: team, hosting, support and the cost of LinkedIn account restrictions.','Nicht enthalten: Team, Hosting, Support und die Kosten möglicher LinkedIn-Einschränkungen.')}</p></div>
+  <div class="card"><h3>${L('Your session so far','Deine Sitzung bisher')}</h3><p class="muted" style="margin:0">${fmt(spent())} ${L('credits used in this demo.','Credits in dieser Demo verbraucht.')} ${srcTag('billing')}</p></div>`;
+}
+const VIEWS={overview:vOverview,find:vFind,enrich:vEnrich,campaign:vCampaign,inbox:vInbox,econ:vEcon};
+
+function side(){
+  const ids=VIEW_SRC[S.view];
+  const tm=d=>d.toTimeString().slice(0,8);
+  return`<h3 style="margin-bottom:4px">${L('Where the data comes from','Woher die Daten kommen')}</h3><p class="note" style="margin:0 0 10px">${L('Real sources for this stage. The card lights up when the engine uses it.','Echte Quellen für diese Stufe. Die Karte leuchtet auf, wenn die Engine sie nutzt.')}</p>
+  ${ids.map(k=>{const s=SRC[k];return`<div class="srcrow ${S.hot===k?'hot':''}"><b>${esc(X(s.n))}</b><span>${esc(X(s.s))}</span><span class="ex">${L('e.g.','z. B.')} ${esc(typeof s.e==='string'?s.e:X(s.e))}</span><p>${esc(X(s.h))}</p></div>`}).join('')}
+  <h3 style="margin:16px 0 6px">${L('Live trace','Live-Verlauf')}</h3>
+  <div class="trace" role="log">${S.log.length?S.log.map(e=>`<div><time>${tm(e.t)}</time><span><span class="src">${esc(X(SRC[e.src].n))}</span> ${esc(X(e.m))}</span></div>`).join(''):`<span class="muted">${L('Actions you take appear here.','Deine Aktionen erscheinen hier.')}</span>`}</div>`;
+}
+
+/* ---------- Render and events ---------- */
+function render(){
+  document.documentElement.lang=S.lang;
+  const ae=document.activeElement;const keep=ae&&ae.id==='prompt'?{s:ae.selectionStart,e:ae.selectionEnd}:null;
+  $('#hd').innerHTML=hdr();$('#nav').innerHTML=nav();$('#main').innerHTML=guideCard()+VIEWS[S.view]();$('#side').innerHTML=side();
+  if(keep){const p=$('#prompt');if(p){p.focus();p.setSelectionRange(keep.s,keep.e)}}
+  const g=S.g.on&&G[S.g.i];
+  if(g){const el=$(g.sel);if(el){el.classList.add('hl');if(S.g.lastShown!==S.g.i){S.g.lastShown=S.g.i;el.scrollIntoView({block:'center'})}}}
+}
+const ACT={
+ lang:v=>{S.lang=v;if(S.q===PRESET_Q[0].en||S.q===PRESET_Q[0].de)S.q=X(PRESET_Q[0]);render()},
+ view:v=>setView(v),
+ search:()=>doSearch(),
+ preset:v=>{S.q=X(PRESET_Q[+v]);doSearch()},
+ tf:(v,b)=>toggleF(b.dataset.k,v),
+ enrich:()=>runEnrich(),
+ lead:v=>openLead(v),
+ seqtog:v=>{S.seqOn[v]=!S.seqOn[v];render()},
+ genai:()=>genAI(),
+ launch:()=>launch(),
+ tagf:v=>{S.tagF=v;render()},
+ thread:v=>openThread(v),
+ send:()=>sendReply(),
+ gstart:()=>{S.g={on:true,i:0,lastShown:-1};S.view=G[0].v;render();window.scrollTo(0,0);const m=$('#main');if(m)m.scrollTop=0},
+ gstop:()=>{S.g.on=false;render()},
+ gnext:()=>{S.g.i++;if(G[S.g.i])S.view=G[S.g.i].v;render()},
+ gback:()=>{if(S.g.i>0){S.g.i--;S.view=G[S.g.i].v}render()},
+ gauto:()=>{const s=G[S.g.i];if(s&&AUTO[s.ev]){AUTO[s.ev]();if(s.ev==='enriched'||s.ev==='launched')render()}}
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const f=ACT[b.dataset.act];if(f)f(b.dataset.v,b)});
+document.addEventListener('input',e=>{
+  if(e.target.id==='prompt'){S.q=e.target.value;return}
+  const c=e.target.dataset.chg;
+  if(c==='econleads'){S.econLeads=+e.target.value;render()}
+  if(c==='econprice'){S.econPrice=+e.target.value;render()}
+});
+document.addEventListener('change',e=>{
+  const c=e.target.dataset.chg,v=e.target.value;if(!c)return;
+  if(c==='size')setSize(v);
+  if(c==='tech'){S.f.tech=v;runQuery();log('people','CRM filter changed, query re-run.','CRM-Filter geändert, Abfrage wiederholt.');ev('filter');render()}
+  if(c==='signal'){S.f.signal=v;runQuery();log('signals','Signal filter changed, query re-run.','Signalfilter geändert, Abfrage wiederholt.');ev('filter');render()}
+  if(c==='camplead'){S.campLead=v;render()}
+});
+runQuery();
+log('llm','Session started. Sample sentence already parsed.','Sitzung gestartet. Beispielsatz ist bereits ausgewertet.');
+S.hot=null;
+S.f=parse(S.q);runQuery();
+if(S.lang==='de')S.q=X(PRESET_Q[0]);
+render();
+</script>
+</body>
+</html>
