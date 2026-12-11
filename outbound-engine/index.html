@@ -165,7 +165,7 @@ ul.plain{margin:0;padding-left:18px;display:grid;gap:4px}
 const $=s=>document.querySelector(s);
 const x=(en,de)=>({en,de});
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const S={lang:(navigator.language||'en').toLowerCase().startsWith('de')?'de':'en',view:'overview',
+const S={lang:'de',view:'overview',
   q:'Sales leaders at B2B software companies in Germany with Series A or B funding',
   f:{city:[],funding:['Series A','Series B'],tech:'',signal:'',min:0,max:1e9},results:[],
   credits:5000,usage:{},enr:{},enrRunning:false,openLead:null,
@@ -474,7 +474,7 @@ function vFind(){
 }
 const PRESETS=[x('Series A or B software, Germany','Software, Series A oder B, Deutschland'),x('HubSpot users in Düsseldorf or Hamburg','HubSpot-Nutzer in Düsseldorf oder Hamburg'),x('Hiring, 50 to 400 employees','Stellen offen, 50 bis 400 Mitarbeitende')];
 const PRESET_Q=[
- x('Sales leaders at B2B software companies in Germany with Series A or B funding','Vertriebsleiter bei B2B-Softwarefirmen in Deutschland mit Series-A- oder Series-B-Finanzierung'),
+ x('Sales leaders at B2B software companies in Germany with Series A or B funding','Vertriebsleiter bei B2B-Softwarefirmen in Deutschland mit Series A oder B'),
  x('Heads of Sales at software companies in Düsseldorf or Hamburg that use HubSpot','Vertriebsleiter bei Softwarefirmen in Düsseldorf oder Hamburg, die HubSpot nutzen'),
  x('Sales leaders at companies that are hiring, with 50 to 400 employees','Vertriebsleiter bei Firmen, die einstellen, mit 50 bis 400 Mitarbeitenden')];
 
@@ -613,8 +613,8 @@ document.addEventListener('change',e=>{
 runQuery();
 log('llm','Session started. Sample sentence already parsed.','Sitzung gestartet. Beispielsatz ist bereits ausgewertet.');
 S.hot=null;
-S.f=parse(S.q);runQuery();
 if(S.lang==='de')S.q=X(PRESET_Q[0]);
+S.f=parse(S.q);runQuery();
 render();
 </script>
 </body>
