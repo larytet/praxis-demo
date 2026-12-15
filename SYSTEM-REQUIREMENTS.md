@@ -353,7 +353,9 @@ the engine suggests switching that rule off.
   confidence gives "Unclear" and a person decides. Fixed rules are used only as
   a safety net for bounces and automatic mails. A person confirms with one
   click. Clear cases can later become automatic through a rule (HIL-5). The
-  mock simulates the model with fixed rules and says so on screen.
+  mock simulates the model with fixed rules and says so on screen. Every
+  confirmation, edit and correction by a person is stored and used for later
+  classifications (HIL-10).
 - RSP-2 Edge cases: "there is no such person", "this email does not exist",
   "only phone, not WhatsApp", "this is a fax, not a phone". These propose the
   state "Invalid contact" and the verification inbox.
@@ -448,6 +450,11 @@ Collected per integration and per candidate:
 - average length of a response
 - data accuracy of each third-party source (how often an address or number is
   correct)
+- **AI / LLM accuracy** per kind of suggestion (email draft, accept or reject
+  candidate, reply classification): the share a person accepted without change,
+  with a minor change, with a major change, or did not accept. An email draft
+  counts as minor when up to 20 % of the words were changed. A falling rate
+  argues against more automation (HIL-5).
 - response rate
 
 Also: funnel per role, time to hire, source quality. A source with poor
@@ -473,6 +480,14 @@ accuracy raises an alert and can be paused.
 - HIL-8 Learn from edits too. If staff always rewrite the same sentence in a
   template, suggest changing the template.
 - HIL-9 A global kill switch that returns everything to manual.
+- HIL-10 **Every human input is memorised** and taken into account in future
+  classifications and suggestions: confirmations, edits (with the size of the
+  change), corrections of a class, rejections and postponements, with the
+  context. The screens say this in plain words. Use: examples and context for
+  the LLM, measuring accuracy per kind of suggestion (5.10), and rule
+  suggestions (HIL-3). The store holds the decision, its context and the size
+  of the edit, not more personal data than needed. It can be viewed and deleted
+  by the owner, and has a retention limit.
 
 ### 5.12 Usage metering and billing validation [P1 metering, P2 validation]
 

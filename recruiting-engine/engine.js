@@ -15,6 +15,7 @@ RM.migrate = function (s) {
   f.roles.forEach(function (r) { var o = s.roles.filter(function (x) { return x.id === r.id; })[0]; if (!o) s.roles.push(r); else fill(o, {radius:r.radius, noOwn:r.noOwn}); });
   f.cands.forEach(function (c) { if (!s.cands.some(function (x) { return x.id === c.id; })) s.cands.push(c); });
   var oldH = {'Teilzeit oder Vollzeit':RM.HOURS[1], 'Vollzeit':RM.HOURS[0]}; s.roles.forEach(function (r) { if (oldH[r.hours]) r.hours = oldH[r.hours]; });
+  if (!s.aiLog) s.aiLog = f.aiLog;
   if (!s.ui.srcInit) { s.ui.scope = 'all'; s.ui.scopeIds = []; s.ui.srcInit = true; }
   s.cands.forEach(function (c) { if (c.own === undefined) c.own = null; if (c.elig === undefined) c.elig = null; });
   return s;
@@ -144,6 +145,29 @@ RM.filterSort = function (list) {
     role:function (c) { return c.roles[0] || 'z'; }, pub:function (c) { return -Math.max.apply(null, [0].concat(c.pubs.map(function (p) { return p.y; }))); },
     contact:function (c) { return -c.acc; }, score:function (c) { return -c.score; }}[s] || function () { return 0; };
   out.sort(function (a, b) { var x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; });
+  return out;
+};
+
+/* ---------- AI accuracy: what a person did with each AI suggestion ---------- */
+RM.AI_KINDS = {draft:['E-Mail-Entwurf', 'Email draft'], candidate:['Kandidat annehmen oder ablehnen', 'Accept or reject candidate'], reply:['Einordnung der Antwort', 'Reply classification']};
+RM.editMag = function (a, b) {
+  var x = String(a || '').split(/\s+/).filter(Boolean), y = String(b || '').split(/\s+/).filter(Boolean);
+  if (!x.length || !y.length) return x.join(' ') === y.join(' ') ? 'same' : 'major';
+  var m = [], i, j; for (i = 0; i <= x.length; i++) { m[i] = []; for (j = 0; j <= y.length; j++) m[i][j] = 0; }
+  for (i = 1; i <= x.length; i++) for (j = 1; j <= y.length; j++) m[i][j] = x[i - 1] === y[j - 1] ? m[i - 1][j - 1] + 1 : Math.max(m[i - 1][j], m[i][j - 1]);
+  var ch = 1 - m[x.length][y.length] / Math.max(x.length, y.length);
+  return ch === 0 ? 'same' : ch < 0.2 ? 'minor' : 'major';
+};
+RM.aiOut = function (kind, out, detail) { var S = RM.S; S.aiLog = S.aiLog || []; S.aiLog.unshift({t:RM.now().toISOString(), kind:kind, out:out, detail:detail || '', sample:false}); };
+RM.aiCandidate = function (c, newState) {
+  if (c.state !== 'matched' && c.state !== 'found') return;
+  var rec = c.score >= 80;
+  if (newState === 'approved') RM.aiOut('candidate', rec ? 'same' : 'major', c.name);
+  if (newState === 'rejected') RM.aiOut('candidate', rec ? 'rejected' : 'same', c.name);
+};
+RM.aiAccuracy = function () {
+  var out = {}; Object.keys(RM.AI_KINDS).forEach(function (k) { out[k] = {same:0, minor:0, major:0, rejected:0, n:0, live:0}; });
+  (RM.S.aiLog || []).forEach(function (e) { var o = out[e.kind]; if (!o) return; o[e.out]++; o.n++; if (!e.sample) o.live++; });
   return out;
 };
 
@@ -407,6 +431,7 @@ RM.applyClass = function (replyId, cls, auto) {
     if (cls === 'interested') RM.alert('ok', 'Positive Antwort: ' + c.name, 'Positive reply: ' + c.name, c.id, 'pipeline', 'pos' + r.id);
     if (r.int === undefined) { var rh = RM.meter('ai', 'classify', 'ok', c.id); }
   }
+  if (!auto) RM.aiOut('reply', r.proposed && r.proposed !== cls ? 'major' : 'same', c ? c.name : '');
   if (!auto) RM.record('class', r.proposed || cls, r.proposed && r.proposed !== cls ? 'changed:' + cls : 'accepted', (c ? c.name : '') + ': ' + cls);
   else { var ru = RM.ruleFor('class', r.proposed); if (ru) ru.handled++; RM.S.autoLog.unshift({id:RM.uid('al'), t:RM.now().toISOString(), kind:'class', reply:replyId, cand:r.cand, rule:ru && ru.id, undo:true}); }
   RM.log((auto ? 'Automatisch (Regel): ' : 'Bestätigt: ') + (c ? c.name : '') + ' → ' + cls, (auto ? 'Automatic (rule): ' : 'Confirmed: ') + (c ? c.name : '') + ' → ' + cls);
@@ -434,6 +459,7 @@ RM.sendFirst = function (candId, text, edited) {
   if (ch === 'wa' || ch === 'wa_unverified') RM.meter('whatsapp', 'send', 'ok', c.id, c.roles[0]);
   c.state = 'sent'; c.sentAt = RM.now().toISOString(); c.attempts = 1; c.dueAt = RM.addBiz(RM.now(), RM.followDays(c)).toISOString(); c.lastMsg = text;
   RM.record('send1', c.prof, edited ? 'edited' : 'accepted', c.name);
+  RM.aiOut('draft', RM.editMag(c.aiDraft || RM.fill(RM.TEMPLATES[c.prof === 'mfa' ? 'mfa' : 'doctor'][RM.S.lang], c, RM.role(c.roles[0])), text), c.name); c.aiDraft = null;
   RM.log('Nachricht an ' + c.name + ' nach Freigabe gesendet (' + ch + '). Nachfassen fällig: ' + RM.fmtD(c.dueAt) + '.', 'Message to ' + c.name + ' sent after approval (' + ch + '). Follow-up due: ' + RM.fmtD(c.dueAt) + '.');
   RM.save(); return true;
 };
@@ -452,7 +478,7 @@ RM.doFollow = function (candId, auto) {
   if (c.state === 'sent') {
     if (RM.channel(c) === 'wa') RM.meter('whatsapp', 'send', 'ok', c.id);
     c.state = 'second'; c.attempts = 2; c.sentAt = RM.now().toISOString(); c.dueAt = RM.addBiz(RM.now(), RM.followDays(c)).toISOString();
-    if (!auto) RM.record('followup', c.prof, 'accepted', c.name);
+    if (!auto) { RM.record('followup', c.prof, 'accepted', c.name); RM.aiOut('draft', c.fdraft ? RM.editMag(RM.fill(RM.TEMPLATES.follow[RM.S.lang], c, RM.role(c.roles[0])), c.fdraft) : 'same', c.name); }
     RM.log((auto ? 'Automatisch (Regel) ' : '') + 'Nachfassen an ' + c.name + ' gesendet. Nächste Frist: ' + RM.fmtD(c.dueAt) + '.', (auto ? 'Automatic (rule): ' : '') + 'Follow-up sent to ' + c.name + '. Next due: ' + RM.fmtD(c.dueAt) + '.');
   } else if (c.state === 'second') {
     c.state = 'verify'; if (!auto) RM.record('verify', c.prof, 'accepted', c.name);

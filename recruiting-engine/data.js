@@ -219,6 +219,11 @@ RM.TITLES = ['Fachärztin/Facharzt Allgemeinmedizin (m/w/d)', 'Fachärztin/Facha
 RM.SALARIES = ['ab 9.000 € brutto (Vollzeit)', '9.000 bis 11.000 € brutto (Vollzeit)', '11.000 bis 13.000 € brutto (Vollzeit)', '3.000 bis 3.400 € brutto', '3.400 bis 3.800 € brutto', 'nach Vereinbarung'];
 RM.OFFER_SAL = ['3.000 € brutto', '3.250 € brutto', '3.500 € brutto', '9.000 € brutto', '10.000 € brutto', '12.000 € brutto'];
 RM.CRIT = ['Facharzt Allgemeinmedizin', 'Facharzt Kardiologie', 'Facharzt', 'Approbation', 'Deutsch B2', 'Deutsch C1', 'Weiterbildungsermächtigung', 'Sonografie', 'Echokardiographie', 'Notfallmedizin', 'Palliativmedizin', 'Erfahrung mit Telemedizin', 'Interesse an Partnerschaft', 'Abgeschlossene MFA-Ausbildung', 'Erfahrung mit Abrechnung', 'Erfahrung in der Abrechnung', 'Impfmanagement', 'Laborerfahrung', 'EKG', 'Praxis-EDV-Kenntnisse', 'Teamfähigkeit', 'Führerschein'];
+RM.seedAiLog = function () {
+  var spec = {draft:{same:14, minor:9, major:4, rejected:2}, candidate:{same:22, minor:0, major:5, rejected:6}, reply:{same:27, minor:0, major:3, rejected:0}}, out = [], i = 0;
+  Object.keys(spec).forEach(function (k) { Object.keys(spec[k]).forEach(function (o) { for (var n = 0; n < spec[k][o]; n++) { out.push({t:RM.daysAgo(2 + (i++ % 40)), kind:k, out:o, sample:true}); } }); });
+  return out;
+};
 RM.HOURS = ['Jeden Werktag, 6 Stunden pro Tag','Zweimal pro Woche, 8:00 bis 12:00 Uhr','Einmal pro Woche, 6 Stunden'];
 RM.LOCATIONS = [{v:'Praxis Düsseldorf-Mitte',city:'Düsseldorf'},{v:'Praxis Köln',city:'Köln'},{v:'Praxis Mönchengladbach',city:'Mönchengladbach'}];
 RM.ELIG = [
@@ -285,7 +290,7 @@ RM.seed = function () {
   return {
     v:1, lang:'de', theme:'light', view:'overview', offsetDays:0, side:true, sideTab:'show',
     roles:RM.seedRoles(), cands:RM.seedCands(), replies:RM.seedReplies(), usage:RM.seedUsage(), invoices:[], disputes:[],
-    decisions:[], suggestions:[], rules:[], autoLog:[], dups:[], merges:[], tasks:[], alerts:[], log:[],
+    aiLog:RM.seedAiLog(), decisions:[], suggestions:[], rules:[], autoLog:[], dups:[], merges:[], tasks:[], alerts:[], log:[],
     settings:{
       regs:RM.REGISTERS.map(function (r) { return {id:r.id,on:r.on,st:r.st}; }),
       pubs:RM.PUBS.map(function (r) { return {id:r.id,on:r.on}; }),
