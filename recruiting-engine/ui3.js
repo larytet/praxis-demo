@@ -183,7 +183,7 @@ RM.TABS = {
   metrics:[['weekday', 'Antworten', 'Replies'], ['srcacc', 'Quellen-Genauigkeit', 'Source accuracy'], ['aiacc', 'KI-Genauigkeit', 'AI accuracy']],
   usage:[['usage-table', 'Verbrauch', 'Usage'], ['invoice', 'Rechnung', 'Invoice'], ['usagelog', 'Protokoll', 'Log']],
   overview:[['funnel', 'Stand', 'Status'], ['depth', 'Tiefe', 'Depth'], ['storage', 'Speicher', 'Storage']],
-  settings:[['set-reg', 'Register & Publikationen', 'Registers & publications'], ['set-nets', 'Börsen', 'Boards'], ['set-google', 'Google & MCP', 'Google & MCP'], ['set-ai', 'KI-Modell & Tuning', 'AI model & tuning'], ['set-timers', 'Fristen', 'Timers']]
+  settings:[['set-reg', 'Register & Publikationen', 'Registers & publications'], ['set-nets', 'Börsen', 'Boards'], ['set-google', 'Google & MCP', 'Google & MCP'], ['set-ai', 'KI-Modell & Tuning', 'AI model & tuning'], ['set-theme', 'Farbschema', 'Theme'], ['set-timers', 'Fristen', 'Timers']]
 };
 RM.tabify = function (view, html) {
   var defs = RM.TABS[view], S = RM.S; if (!defs) return html;
@@ -270,7 +270,7 @@ window.addEventListener('resize', function () { drawMini(); });
 RM.afterRender = function () { FISH.y = null; FISH.last = []; FISH.cl = null; drawMini(); };
 
 RM.init = function () {
-  RM.load(); RM.S.theme = RM.S.theme === 'dark' ? 'dark' : 'light'; RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
+  RM.load(); if (!RM.THEMES.some(function (x) { return x[0] === RM.S.theme; })) RM.S.theme = 'light'; RM.S.themeLight = RM.S.themeLight || 'light'; RM.S.themeDark = RM.S.themeDark || 'dark'; RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
   var run = RM.S.ui.run; RM.S.ui.run = false; RM.scanTimers(); RM.render(); if (run) RM.ACT.run();
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', RM.init); else RM.init();

@@ -174,6 +174,10 @@ the engine suggests switching that rule off.
   provider list is an example. Availability, regions, prices and terms must be
   checked. Optionally sign in through the clinic's Google account (SSO); how
   Google SSO relates to the AI provider must be checked. [added]
+- SET-14 **Colour theme:** a choice of several light themes and several dark
+  themes (default Light). The top-bar button switches between the chosen light
+  and the chosen dark theme. All themes must keep text contrast readable
+  (WCAG AA), including the status colours. The choice is stored per user.
 - SET-5a **Compare models before switching:** AI accuracy (5.10) is stored per
   model, so a new model, also an open-weight or on-premises one, can be
   compared with the current one on real accept, edit and reject rates. Open

@@ -251,6 +251,18 @@ RM.AI_PROVIDERS = [
   {id:'custom', g:'onprem', n:'Other OpenAI-compatible endpoint', loc:'own', models:OPEN_FAM, ep:'https://'}
 ];
 RM.AI_TASKS = [['parse', 'Suchanfrage verstehen', 'Understand a search query'], ['match', 'Passung und Brief', 'Matching and brief'], ['draft', 'E-Mail-Entwurf', 'Email draft'], ['classify', 'Antworten einordnen', 'Classify replies']];
+/* themes: id, mode, [de, en], preview colours (bg, panel, accent) */
+RM.THEMES = [
+  ['light', 'light', 'Hell (Standard)', 'Light (default)', '#f6f7f9', '#ffffff', '#1f6feb'],
+  ['paper', 'light', 'Papier', 'Paper', '#f7f2e7', '#fffdf7', '#9a5b13'],
+  ['mint', 'light', 'Minze', 'Mint', '#eef6f2', '#ffffff', '#0f8a6a'],
+  ['sky', 'light', 'Himmel', 'Sky', '#edf3fb', '#ffffff', '#2f5fd0'],
+  ['dark', 'dark', 'Dunkel (Standard)', 'Dark (default)', '#0f1217', '#171b22', '#5b9cff'],
+  ['midnight', 'dark', 'Mitternacht', 'Midnight', '#0a0f1f', '#111a30', '#7aa2ff'],
+  ['graphite', 'dark', 'Graphit', 'Graphite', '#1b1b1d', '#252528', '#e0a458'],
+  ['forest', 'dark', 'Wald', 'Forest', '#0e1512', '#16211c', '#5fd0a0']
+];
+RM.themeMode = function (id) { var t = RM.THEMES.filter(function (x) { return x[0] === id; })[0]; return t ? t[1] : 'light'; };
 RM.HOURS = ['Jeden Werktag, 6 Stunden pro Tag','Zweimal pro Woche, 8:00 bis 12:00 Uhr','Einmal pro Woche, 6 Stunden'];
 RM.LOCATIONS = [{v:'Praxis Düsseldorf-Mitte',city:'Düsseldorf'},{v:'Praxis Köln',city:'Köln'},{v:'Praxis Mönchengladbach',city:'Mönchengladbach'}];
 RM.ELIG = [
