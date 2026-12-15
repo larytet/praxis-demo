@@ -296,6 +296,30 @@ the engine suggests switching that rule off.
   suggested as saved searches or as a new role (links to 4.5).
 - SRC-16 **Search to role:** turn a search into a role description, or start a
   search from a role.
+- SRC-17 **Radius filter:** filter by distance around a chosen place (for
+  example 20 km around Mönchengladbach). Free text understands "im Umkreis von
+  20 km um Mönchengladbach" and "within 20 km of ...". The radius and the
+  centre are editable chips and filters. Each role has a default radius.
+  Distance is measured from a place name to a place name (coordinates per
+  town), not from a street address. [P1]
+- SRC-18 **Place of residence is usually unknown:** the first real request
+  was for doctors who *live* within 20 km. Registers and job networks mostly
+  show the *workplace*. The brief says "workplace" and "home address is
+  usually unknown". Treat the radius as a workplace radius unless a source
+  gives a home address. A radius search must never claim more than the data
+  shows. [P1]
+- SRC-19 **Own practice filter:** doctors with their own practice
+  (Niederlassung) can be excluded or included. Values: no (employed), yes,
+  unknown. Sources that cannot tell (job networks, boards) give "unknown",
+  and those people are kept with a visible "unknown" tag, not dropped. The
+  statutory insurance register is the best source for this value. A role can
+  set "only doctors without own practice" as its default. [P1]
+- SRC-20 **Several specialties in one search:** "Innere Medizin oder
+  Allgemeinmedizin" matches either. Each specialty is a chip. [P1]
+- SRC-21 **Example request (Vladimir, 14 Dec 2026):** specialists in internal
+  medicine or general medicine, living within 20 km of Mönchengladbach, no
+  own practice, ideally employed at a practice or hospital and open to work in
+  our practices. The mock has this as a ready role and search.
 
 ### 5.4 Contact and follow-up [P1]
 - CON-1 Sending channels: email when an address exists (marked **verified by a
@@ -639,7 +663,8 @@ before a build decision.
 
 ## 10. Open questions for Vladimir
 
-1. Which roles first: doctors or MFAs? Which regions?
+1. Which roles first: doctors or MFAs? Which regions? (Known so far:
+   Düsseldorf, Köln, Mönchengladbach.)
 2. Which sources are acceptable (LinkedIn, XING, job boards, own applicants)?
 3. Which public registers should be checked, and what do they publish?
 4. How many messages per month, from which sender or mailbox?
@@ -651,6 +676,11 @@ before a build decision.
 8. Which calendar and video tool does the practice use?
 9. What monthly budget for third-party data and AI? Who receives the invoices
    and checks them?
+10. Radius: around the place where the doctor *works* or *lives*? Is a
+    workplace radius good enough, since home addresses are rarely available?
+11. What counts as "own practice": a registered Niederlassung, a share in a
+    group practice, or both? Are doctors with a part-time own practice and a
+    part-time employment in or out?
 
 ## 11. Related
 

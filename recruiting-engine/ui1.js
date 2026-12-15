@@ -102,7 +102,7 @@ RM.V.roles = function () {
     '<div class="card" id="role-editor"><div class="row" style="justify-content:space-between"><h2>' + h(RM.rf(r,'title') || L('Neue Stelle', 'New role')) + '</h2><div class="row">' + U.btn(L('KI-Entwurf', 'AI draft'), 'roleAI', {id:r.id}) + U.btn(L('Suche für diese Stelle', 'Search for this role'), 'roleSearch', {id:r.id}, 'pri') + '</div></div>' +
     '<div class="grid2">' + titleField(r) + locField(r) + specField(r) +
     '<label class="f"><span>' + L('Art der Stelle', 'Kind of position') + '</span><select data-c="rf" data-f="kind"><option value="employed"' + (r.kind === 'employed' ? ' selected' : '') + '>' + L('Angestellt', 'Employed') + '</option><option value="partner"' + (r.kind === 'partner' ? ' selected' : '') + '>' + L('Partnerschaft', 'Partner position') + '</option></select></label>' +
-    hoursField(r) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + RM.combo('role|salary', L('Gehalt', 'Salary'), RM.SALARIES, r.salary) +
+    hoursField(r) + radiusField(r) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + RM.combo('role|salary', L('Gehalt', 'Salary'), RM.SALARIES, r.salary) +
     '<label class="f"><span>' + L('Status', 'Status') + '</span><select data-c="rf" data-f="state">' + Object.keys(RM.ROLE_STATE).map(function (s) { return '<option value="' + s + '"' + (r.state === s ? ' selected' : '') + '>' + h(RM.T(RM.ROLE_STATE[s])) + '</option>'; }).join('') + '</select></label></div>' +
     '<div class="grid2">' + chips(r, 'must', L('Muss-Kriterien (werden harte Filter)', 'Must-haves (become hard filters)')) + chips(r, 'nice', L('Kann-Kriterien (geben Punkte)', 'Nice-to-haves (give points)')) + '</div>' +
     ta('why', L('Warum zu uns? (kommt in jede Nachricht)', 'Why join us? (goes into every message)'), RM.rf(r,'why'), 3) +
@@ -110,7 +110,7 @@ RM.V.roles = function () {
 };
 RM.ACT.roleSel = function (el) { RM.S.ui.roleEdit = el.dataset.id; RM.render(); };
 RM.ACT.roleNew = function () {
-  var r = {id:RM.uid('r'), title:RM.TITLES[0], practice:RM.LOCATIONS[0].v, spec:RM.SPEC_BASE[0], kind:'employed', hours:RM.HOURS[1], start:RM.in2m(), salary:RM.SALARIES[0], state:'draft', must:['Facharzt Allgemeinmedizin', 'Approbation', 'Deutsch C1'], nice:['Weiterbildungsermächtigung'], why:'Kleines Team, moderne Ausstattung, planbare Zeiten, Fortbildung wird bezahlt.', created:RM.now().toISOString()};
+  var r = {id:RM.uid('r'), title:RM.TITLES[0], practice:RM.LOCATIONS[0].v, spec:RM.SPEC_BASE[0], kind:'employed', hours:RM.HOURS[1], start:RM.in2m(), salary:RM.SALARIES[0], state:'draft', radius:20, noOwn:true, must:['Facharzt Allgemeinmedizin', 'Approbation', 'Deutsch C1'], nice:['Weiterbildungsermächtigung'], why:'Kleines Team, moderne Ausstattung, planbare Zeiten, Fortbildung wird bezahlt.', created:RM.now().toISOString()};
   RM.S.roles.unshift(r); RM.S.ui.roleEdit = r.id; RM.log('Neue Stelle als Entwurf angelegt, mit Standardwerten.', 'New role created as a draft, with default values.'); RM.render();
 };
 RM.ACT.roleAI = function (el) {
@@ -123,7 +123,10 @@ RM.ACT.roleAI = function (el) {
 };
 RM.ACT.roleSearch = function (el) {
   var r = RM.role(el.dataset.id), S = RM.S; S.ui.roleSel = r.id;
-  S.ui.q = (/mfa|fachangestellte/i.test(r.title + r.spec) ? 'MFA' : r.spec ? 'Fachärzte ' + r.spec : RM.rf(r,'title')) + ' in ' + (RM.LOCATIONS.filter(function (x) { return x.v === r.practice; })[0] || {city:'Düsseldorf'}).city; S.ui.tab = 'pool'; S.ui.run = true; U.go('search');
+  var city = (RM.LOCATIONS.filter(function (x) { return x.v === r.practice; })[0] || {city:'Düsseldorf'}).city, mfa = /mfa|fachangestellte/i.test(r.title + r.spec);
+  S.ui.q = mfa ? RM.L('MFA im Umkreis von ' + (r.radius || 20) + ' km um ' + city, 'MFA within ' + (r.radius || 20) + ' km of ' + city)
+    : RM.L('Fachärzte ' + (r.spec || '') + ' im Umkreis von ' + (r.radius || 20) + ' km um ' + city + (r.noOwn ? ' ohne eigene Praxis' : ''), 'Specialists in ' + RM.tx(r.spec || '') + ' within ' + (r.radius || 20) + ' km of ' + city + (r.noOwn ? ' without own practice' : '')); S.ui.ign = {}; S.ui.filters = {};
+  S.ui.tab = 'pool'; S.ui.run = true; U.go('search');
 };
 RM.combo = function (id, label, list, cur) {
   var S = RM.S, p0 = id.split('|'), key = p0[0] === 'offer' ? 'offer.' + p0[2] : 'role.' + p0[1], all = list.slice().concat((S.custom && S.custom[key]) || []);
@@ -176,6 +179,10 @@ RM.ACT.titleAdd = function () {
   roleSel().title = v; S.ui.titleNew = false; RM.save(); RM.render();
 };
 RM.ACT.titleCancel = function () { RM.S.ui.titleNew = false; RM.render(); };
+function radiusField(r) {
+  return '<div><label class="f"><span>' + L('Suchumkreis', 'Search radius') + '</span><select data-c="rf" data-f="radius">' + RM.RADII.map(function (n) { return '<option value="' + n + '"' + (+r.radius === n ? ' selected' : '') + '>' + n + ' km</option>'; }).join('') + '</select></label><label class="row small" style="margin-top:4px"><input type="checkbox" data-c="rfb" data-f="noOwn"' + (r.noOwn ? ' checked' : '') + '> ' + L('nur Ärzte ohne eigene Praxis', 'only doctors without own practice') + '</label></div>';
+}
+RM.CHG.rfb = function (el) { roleSel()[el.dataset.f] = el.checked; RM.save(); };
 function hoursField(r) {
   var cur = r.hours || '', list = RM.HOURS.slice(); if (cur && list.indexOf(cur) < 0) list.push(cur);
   return '<label class="f"><span>' + L('Arbeitszeit', 'Hours') + '</span><select data-c="rf" data-f="hours"><option value=""' + (cur ? '' : ' selected') + '>–</option>' + list.map(function (x) { return '<option value="' + h(x) + '"' + (x === cur ? ' selected' : '') + '>' + h(RM.tx(x)) + '</option>'; }).join('') + '</select></label>';
@@ -219,7 +226,7 @@ RM.ACT.specDel = function (el) {
   S.roles.forEach(function (r) { if (r.spec === old) r.spec = ''; }); RM.log('Fachgebiet gelöscht: ' + old + ' (Stellen ohne Fachgebiet markiert).', 'Specialty deleted: ' + old + ' (roles left without a specialty).'); RM.save(); RM.render();
 };
 RM.CHG.rf = function (el) {
-  var r = roleSel(), f = el.dataset.f, v = el.value; r[f] = el.dataset.list === '1' ? v.split('\n').map(function (x) { return x.trim(); }).filter(Boolean) : v;
+  var r = roleSel(), f = el.dataset.f, v = el.value; if (f === 'radius') v = +v; r[f] = el.dataset.list === '1' ? v.split('\n').map(function (x) { return x.trim(); }).filter(Boolean) : v;
   if (f === 'state' && (v === 'filled' || v === 'closed')) RM.log('Stelle ' + v + ': Ansprache für diese Stelle gestoppt.', 'Role ' + v + ': outreach for this role stopped.');
   RM.save(); if (f === 'title' || f === 'state') RM.render();
 };

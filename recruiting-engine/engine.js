@@ -61,20 +61,26 @@ RM.specKey = function (spec) {
   RM.SPECS.forEach(function (g) { g.w.forEach(function (w) { if (f.indexOf(RM.fold(w)) >= 0) best = best || g.k; }); });
   return best;
 };
-var STOP = ['in','mit','und','fur','erfahrung','suche','finde','such','the','and','with','experience','find','looking','for','nach','von','der','die','das','im','a','an','of'];
+var STOP = ['umkreis','km','eigene','eigenen','eigener','keine','ohne','kein','praxis','own','practice','within','around','um','oder','or','wohnen','wohnt','live','living','radius','innerhalb','without','no','who','die','that','have','haben','und','in','mit','und','fur','erfahrung','suche','finde','such','the','and','with','experience','find','looking','for','nach','von','der','die','das','im','a','an','of'];
 RM.parseQuery = function (text) {
-  var f = RM.fold(text), out = {prof:null, spec:null, city:null, terms:[], chips:[]};
+  var f = RM.fold(text), out = {prof:null, spec:null, specs:[], city:null, radius:null, own:null, terms:[], chips:[]};
   var toks = f.split(/[^a-z0-9]+/).filter(Boolean), used = {};
   RM.PROFS.mfa.concat(['mfas']).forEach(function (w) { if (toks.indexOf(RM.fold(w)) >= 0 || f.indexOf('medizinische fachangestellte') >= 0 || f.indexOf('medical assistant') >= 0) out.prof = 'mfa'; });
   if (!out.prof) RM.PROFS.doctor.forEach(function (w) { if (toks.indexOf(RM.fold(w)) >= 0) out.prof = 'doctor'; });
   if (!out.prof && toks.some(function (t) { return /^(fach|haus)?(arzt|aerzt)|^arztin/.test(t); })) out.prof = 'doctor';
-  RM.SPECS.forEach(function (g) { g.w.forEach(function (w) { var fw = RM.fold(w); if (!out.spec && (toks.indexOf(fw) >= 0 || (fw.indexOf(' ') > 0 && f.indexOf(fw) >= 0))) { out.spec = g.k; fw.split(' ').forEach(function (p) { used[p] = 1; }); } }); });
+  RM.SPECS.forEach(function (g) { g.w.forEach(function (w) { var fw = RM.fold(w); if (out.specs.indexOf(g.k) < 0 && (toks.indexOf(fw) >= 0 || (fw.indexOf(' ') > 0 && f.indexOf(fw) >= 0))) { out.spec = out.spec || g.k; out.specs.push(g.k); fw.split(' ').forEach(function (p) { used[p] = 1; }); } }); });
   RM.CITIES.forEach(function (c) { var fc = RM.fold(c); if (!out.city && toks.indexOf(fc) >= 0) { out.city = fc; used[fc] = 1; } });
+  var rm = f.match(/(\d+)\s*km/); if (rm) out.radius = +rm[1];
+  if (/(keine|ohne|kein)\s+(eigene[nr]?\s+)?(arzt)?praxis|no own practice|without (an )?own practice|not self.employed|nicht niedergelassen/.test(f)) out.own = false;
+  else if (/eigene[nr]?\s+(arzt)?praxis|own practice/.test(f)) out.own = true;
   var skip = {}; RM.PROFS.mfa.concat(RM.PROFS.doctor).forEach(function (w) { RM.fold(w).split(' ').forEach(function (x) { if (RM.fold(w).indexOf(' ') > 0) skip[x] = 1; }); skip[RM.fold(w)] = 1; });
-  toks.forEach(function (t) { if (t.length > 2 && STOP.indexOf(t) < 0 && !used[t] && !skip[t] && !/^(fach|haus)?(arzt|aerzt)|^arztin/.test(t)) out.terms.push(t); });
+  toks.forEach(function (t) { if (t.length > 2 && STOP.indexOf(t) < 0 && !used[t] && !skip[t] && !/^\d+(km)?$/.test(t) && !/^(fach|haus)?(arzt|aerzt)|^arztin/.test(t)) out.terms.push(t); });
   if (out.prof) out.chips.push({k:'prof', label:out.prof === 'mfa' ? 'MFA' : RM.L('Arzt/Ärztin', 'Doctor')});
   if (out.spec) out.chips.push({k:'spec', label:RM.SPECS.filter(function (g) { return g.k === out.spec; })[0].w[0]});
-  if (out.city) out.chips.push({k:'city', label:out.city.charAt(0).toUpperCase() + out.city.slice(1)});
+  if (out.spec) { out.chips = out.chips.filter(function (c) { return c.k !== 'spec'; }); out.chips.push({k:'spec', label:out.specs.map(function (k) { var w = RM.SPECS.filter(function (g) { return g.k === k; })[0].w[0]; return w.charAt(0).toUpperCase() + w.slice(1); }).join(' / ')}); }
+  if (out.city) { var cn = RM.CITIES.filter(function (c) { return RM.fold(c) === out.city; })[0] || out.city; out.chips.push({k:'city', label:(out.radius ? RM.L('Umkreis ', 'Within ') + out.radius + ' km ' + RM.L('um ', 'of ') : '') + cn.charAt(0).toUpperCase() + cn.slice(1)}); }
+  if (out.own === false) out.chips.push({k:'own', label:RM.L('keine eigene Praxis', 'no own practice')});
+  if (out.own === true) out.chips.push({k:'own', label:RM.L('eigene Praxis', 'own practice')});
   out.terms.forEach(function (t) { out.chips.push({k:'term', v:t, label:'„' + t + '“'}); });
   return out;
 };
@@ -82,10 +88,21 @@ RM.hay = function (c) {
   var rp = RM.S.replies.filter(function (r) { return r.cand === c.id; }).map(function (r) { return r.text; }).join(' ');
   return RM.fold([c.name, c.spec, RM.DICT[c.spec] || '', c.employer, c.city, c.reason, RM.DICT[c.reason] || '', c.notes, c.langs, c.pubs.map(function (p) { return p.t; }).join(' '), RM.stateLbl(c.state), rp].join(' '));
 };
+RM.geoKm = function (a, b) {
+  var A = RM.GEO[geoKey(a)], B = RM.GEO[geoKey(b)];
+  if (!A || !B) return null;
+  var r = Math.PI / 180, dl = (B[1] - A[1]) * r, dp = (B[0] - A[0]) * r, x = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(A[0] * r) * Math.cos(B[0] * r) * Math.sin(dl / 2) * Math.sin(dl / 2);
+  return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+};
+function geoKey(n) { var f = RM.fold(n || ''); for (var k in RM.GEO) if (RM.fold(k) === f) return k; return null; }
+RM.inRadius = function (city, center, km) { var d = RM.geoKm(center, city); return d !== null && d <= km; };
 RM.matchItem = function (c, p) {
   if (p.prof && c.prof !== p.prof) return null;
-  if (p.spec && RM.specKey(c.spec) !== p.spec && !(p.spec === 'kardio' && RM.fold(c.spec + ' ' + c.reason).indexOf('kardio') >= 0)) return null;
-  if (p.city && RM.fold(c.city) !== p.city) return null;
+  if (p.specs && p.specs.length > 1 && p.specs.indexOf(RM.specKey(c.spec)) < 0) return null;
+  if (!(p.specs && p.specs.length > 1) && p.spec && RM.specKey(c.spec) !== p.spec && !(p.spec === 'kardio' && RM.fold(c.spec + ' ' + c.reason).indexOf('kardio') >= 0)) return null;
+  if (p.city && p.radius) { if (!RM.inRadius(c.city, p.city, p.radius)) return null; }
+  else if (p.city && RM.fold(c.city) !== p.city) return null;
+  if (p.own !== null && p.own !== undefined && c.prof === 'doctor' && c.own !== null && c.own !== undefined && c.own !== p.own) return null;
   var h = RM.hay(c), hits = 0;
   for (var i = 0; i < p.terms.length; i++) { if (h.indexOf(p.terms[i]) < 0) return null; hits++; }
   return hits;
@@ -104,6 +121,10 @@ RM.filterSort = function (list) {
     if (f.ver === 'yes' && !(c.ev || c.pv)) return false;
     if (f.ver === 'no' && (c.ev || c.pv)) return false;
     if (f.city && RM.fold(c.city) !== RM.fold(f.city)) return false;
+    if (f.radius && !RM.inRadius(c.city, f.center || 'Mönchengladbach', +f.radius)) return false;
+    if (f.own === 'no' && c.own !== false) return false;
+    if (f.own === 'yes' && c.own !== true) return false;
+    if (f.own === 'unknown' && c.prof === 'doctor' && c.own !== null && c.own !== undefined) return false;
     if (f.minScore && c.score < +f.minScore) return false;
     return true;
   });
