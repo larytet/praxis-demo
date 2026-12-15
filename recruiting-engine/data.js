@@ -147,6 +147,14 @@ RM.seedRoles = function () {
   ];
 };
 
+RM.ROLE_EN = {
+  r1:{title:'Specialist in General Medicine (m/f/d)',practice:'Practice Düsseldorf-Mitte',spec:'General medicine',hours:'Part-time or full-time',salary:'from €9,000 gross (full-time)',
+      must:['Specialist in general medicine','Medical licence (Approbation)','German C1'],nice:['Authorisation to train residents','Ultrasound','Telemedicine experience'],why:'Small team, modern equipment, 4-day week possible, training budget.'},
+  r2:{title:'Medical Assistant (MFA) (m/f/d) full-time',practice:'Practice Düsseldorf-Mitte',spec:'MFA',hours:'Full-time',salary:'€3,000 to €3,400 gross',
+      must:['Completed MFA training','Billing experience'],nice:['Vaccination management','Lab experience','ECG'],why:'Stable teams, predictable hours, practice management course is paid for.'},
+  r3:{title:'Specialist in Cardiology (m/f/d)',practice:'Cardiology practice Neuss',spec:'Cardiology',hours:'Full-time',salary:'by agreement',
+      must:['Specialist in cardiology','Echocardiography'],nice:['Interest in partnership'],why:'Start as an employed doctor with a path to partnership.'}
+};
 RM.seedReplies = function () {
   return [
     {id:'m1',cand:'c11',t:RM.daysAgo(1),text:'Vielen Dank für Ihre Nachricht, das klingt interessant. Können wir nächste Woche kurz telefonieren?'},

@@ -30,6 +30,14 @@ RM.eur = function (n) { return (n || 0).toLocaleString(RM.S.lang === 'de' ? 'de-
 RM.uid = function (p) { return p + Math.random().toString(36).slice(2, 8); };
 RM.fold = function (s) { return String(s || '').toLowerCase().replace(/ß/g, 'ss').replace(/[äàá]/g, 'a').replace(/[öòó]/g, 'o').replace(/[üùú]/g, 'u').replace(/[éèê]/g, 'e').replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u'); };
 RM.cand = function (id) { return RM.S.cands.filter(function (c) { return c.id === id; })[0]; };
+RM.rf = function (r, f) {
+  if (!r) return '';
+  if (RM.S && RM.S.lang === 'en' && RM.ROLE_EN[r.id] && RM.ROLE_EN[r.id][f] !== undefined) {
+    var de = RM.seedRoles().filter(function (x) { return x.id === r.id; })[0];
+    if (de && JSON.stringify(de[f]) === JSON.stringify(r[f])) return RM.ROLE_EN[r.id][f];
+  }
+  return r[f];
+};
 RM.role = function (id) { return RM.S.roles.filter(function (r) { return r.id === id; })[0]; };
 RM.stateLbl = function (st) { return RM.T(RM.STATE_LBL[st] || [st, st]); };
 RM.log = function (de, en) { RM.S.log.unshift({t:RM.now().toISOString(), de:de, en:en}); RM.S.log = RM.S.log.slice(0, 120); };
@@ -338,7 +346,7 @@ RM.addReply = function (candId, text) {
 RM.fill = function (tpl, c, role) {
   var last = RM.normName(c.name).slice(-1)[0] || ''; var an = (/^dr/i.test(c.name) ? 'Dr. ' : '') + last.charAt(0).toUpperCase() + last.slice(1);
   var anrede = c.prof === 'doctor' ? (RM.S.lang === 'de' ? 'Frau/Herr ' + an : an) : c.name.split(' ')[0];
-  return tpl.replace(/{{anrede}}/g, anrede).replace(/{{rolle}}/g, role ? role.title : '').replace(/{{fach}}/g, c.spec).replace(/{{ort}}/g, c.city).replace(/{{warum}}/g, role ? role.why : '');
+  return tpl.replace(/{{anrede}}/g, anrede).replace(/{{rolle}}/g, role ? RM.rf(role, 'title') : '').replace(/{{fach}}/g, c.spec).replace(/{{ort}}/g, c.city).replace(/{{warum}}/g, role ? RM.rf(role, 'why') : '');
 };
 RM.channel = function (c) { if (c.email) return c.ev ? 'email_ok' : 'email'; if (c.phone && c.pt === 'mobile' && c.pv) return 'wa'; if (c.phone && c.pt === 'mobile') return 'wa_unverified'; return 'none'; };
 RM.followDays = function (c) { return c.followDays || RM.S.settings.followDays; };
