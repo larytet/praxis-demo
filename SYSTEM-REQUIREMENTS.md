@@ -746,6 +746,15 @@ periods, who may export, and whether the exported PDF can also be sealed.
   measured (5.10) and remembered (5.11).
 - UI-5 **Saved state survives updates.** Old saved data is migrated so new
   settings and screens never break an old browser state.
+- UI-7 **Tooltips.** Every control that is not self-explanatory has a short
+  tooltip in the chosen language: buttons, drop-downs, tabs, switches, the
+  depth labels in the menu ("deep", "medium", "light"), status tags, key
+  figures and input fields. A tooltip says what the control does and what
+  happens next (for example "sends the message, simulated"), in one or two
+  short sentences. Tooltips are text keys under the i18n rule (NFR-1). A
+  hover tooltip does not work on touch devices, so important explanations are
+  also in the visible help text of the view, and the mock offers the help
+  panel for touch use.
 - UI-6 **Mock honesty.** Anything simulated says so on screen, and the Show me
   and Guide me panels (8.2) cover each scenario.
 
