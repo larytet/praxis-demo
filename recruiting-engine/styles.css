@@ -133,3 +133,5 @@ tr.sel{background:var(--accent-soft)}
 /* fisheye */
 .cl.fish .cr{padding-top:calc(2px + var(--f,0)*9px);padding-bottom:calc(2px + var(--f,0)*9px);font-size:calc(10.5px + var(--f,0)*4px);opacity:calc(.5 + var(--f,0)*.5);transition:none}
 .cl.fish .cr .tag,.cl.fish .cr .score{font-size:inherit}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}

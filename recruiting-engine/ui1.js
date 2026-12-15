@@ -102,14 +102,17 @@ RM.V.roles = function () {
     '<div class="card" id="role-editor"><div class="row" style="justify-content:space-between"><h2>' + h(RM.rf(r,'title') || L('Neue Stelle', 'New role')) + '</h2><div class="row">' + U.btn(L('KI-Entwurf', 'AI draft'), 'roleAI', {id:r.id}) + U.btn(L('Suche für diese Stelle', 'Search for this role'), 'roleSearch', {id:r.id}, 'pri') + '</div></div>' +
     '<div class="grid2">' + titleField(r) + locField(r) + specField(r) +
     '<label class="f"><span>' + L('Art der Stelle', 'Kind of position') + '</span><select data-c="rf" data-f="kind"><option value="employed"' + (r.kind === 'employed' ? ' selected' : '') + '>' + L('Angestellt', 'Employed') + '</option><option value="partner"' + (r.kind === 'partner' ? ' selected' : '') + '>' + L('Partnerschaft', 'Partner position') + '</option></select></label>' +
-    hoursField(r) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + f('salary', L('Gehalt', 'Salary'), RM.rf(r,'salary')) +
+    hoursField(r) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + RM.combo('role|salary', L('Gehalt', 'Salary'), RM.SALARIES, r.salary) +
     '<label class="f"><span>' + L('Status', 'Status') + '</span><select data-c="rf" data-f="state">' + Object.keys(RM.ROLE_STATE).map(function (s) { return '<option value="' + s + '"' + (r.state === s ? ' selected' : '') + '>' + h(RM.T(RM.ROLE_STATE[s])) + '</option>'; }).join('') + '</select></label></div>' +
-    '<div class="grid2">' + ta('must', L('Muss-Kriterien (ein Eintrag pro Zeile, werden harte Filter)', 'Must-haves (one per line, become hard filters)'), RM.rf(r,'must'), 4) + ta('nice', L('Kann-Kriterien (geben Punkte)', 'Nice-to-haves (give points)'), RM.rf(r,'nice'), 4) + '</div>' +
+    '<div class="grid2">' + chips(r, 'must', L('Muss-Kriterien (werden harte Filter)', 'Must-haves (become hard filters)')) + chips(r, 'nice', L('Kann-Kriterien (geben Punkte)', 'Nice-to-haves (give points)')) + '</div>' +
     ta('why', L('Warum zu uns? (kommt in jede Nachricht)', 'Why join us? (goes into every message)'), RM.rf(r,'why'), 3) +
     '<div class="note">' + L('Diese Stelle hat ', 'This role has ') + '<b>' + n + '</b> ' + L('zugeordnete Personen. Wird die Stelle „Besetzt“ oder „Geschlossen“, stoppt die Ansprache und offene Gespräche bekommen eine höfliche Absage zur Prüfung.', 'assigned people. If the role becomes "Filled" or "Closed", outreach stops and open conversations get a polite closing note for review.') + '</div></div></div>' + U.help('roles');
 };
 RM.ACT.roleSel = function (el) { RM.S.ui.roleEdit = el.dataset.id; RM.render(); };
-RM.ACT.roleNew = function () { var r = {id:RM.uid('r'), title:'', practice:'', spec:'', kind:'employed', hours:'', start:RM.in2m(), salary:'', state:'draft', must:[], nice:[], why:'', created:RM.now().toISOString()}; RM.S.roles.unshift(r); RM.S.ui.roleEdit = r.id; RM.log('Neue Stelle als Entwurf angelegt.', 'New role created as a draft.'); RM.render(); };
+RM.ACT.roleNew = function () {
+  var r = {id:RM.uid('r'), title:RM.TITLES[0], practice:RM.LOCATIONS[0].v, spec:RM.SPEC_BASE[0], kind:'employed', hours:RM.HOURS[1], start:RM.in2m(), salary:RM.SALARIES[0], state:'draft', must:['Facharzt Allgemeinmedizin', 'Approbation', 'Deutsch C1'], nice:['Weiterbildungsermächtigung'], why:'Kleines Team, moderne Ausstattung, planbare Zeiten, Fortbildung wird bezahlt.', created:RM.now().toISOString()};
+  RM.S.roles.unshift(r); RM.S.ui.roleEdit = r.id; RM.log('Neue Stelle als Entwurf angelegt, mit Standardwerten.', 'New role created as a draft, with default values.'); RM.render();
+};
 RM.ACT.roleAI = function (el) {
   var r = RM.role(el.dataset.id), t = RM.fold(r.title + ' ' + r.spec), mfa = /mfa|fachangestellte/.test(t), kardio = /kardio/.test(t);
   RM.meter('ai', 'role_draft', 'ok', null, r.id);
@@ -121,6 +124,41 @@ RM.ACT.roleAI = function (el) {
 RM.ACT.roleSearch = function (el) {
   var r = RM.role(el.dataset.id), S = RM.S; S.ui.roleSel = r.id;
   S.ui.q = (/mfa|fachangestellte/i.test(r.title + r.spec) ? 'MFA' : r.spec ? 'Fachärzte ' + r.spec : RM.rf(r,'title')) + ' in ' + (RM.LOCATIONS.filter(function (x) { return x.v === r.practice; })[0] || {city:'Düsseldorf'}).city; S.ui.tab = 'pool'; S.ui.run = true; U.go('search');
+};
+RM.combo = function (id, label, list, cur) {
+  var S = RM.S, p0 = id.split('|'), key = p0[0] === 'offer' ? 'offer.' + p0[2] : 'role.' + p0[1], all = list.slice().concat((S.custom && S.custom[key]) || []);
+  if (cur && all.indexOf(cur) < 0) all.push(cur);
+  var add = S.ui.combo === id ? '<div class="row" style="margin-top:6px"><input type="text" id="cb-in" style="width:200px">' + U.btn(L('Hinzufügen', 'Add'), 'comboAdd', {id:id}, 'sm pri') + U.btn(L('Abbrechen', 'Cancel'), 'comboCancel', null, 'sm') + '</div>' : '';
+  return '<div><label class="f"><span>' + label + '</span><select data-c="combo" data-id="' + h(id) + '"><option value=""' + (cur ? '' : ' selected') + '>–</option>' + all.map(function (x) { return '<option value="' + h(x) + '"' + (x === cur ? ' selected' : '') + '>' + h(RM.tx(x)) + '</option>'; }).join('') + '<option value="__new">' + L('+ Anderer Wert …', '+ Other value …') + '</option></select></label>' + add + '</div>';
+};
+RM.comboSet = function (id, v) {
+  var p = id.split('|'), S = RM.S;
+  if (p[0] === 'role') roleSel()[p[1]] = v;
+  else if (p[0] === 'offer') { var c = RM.cand(p[1]); c.offer = c.offer || {salary:'', hours:'', start:'', expires:'', status:'draft'}; c.offer[p[2]] = v; }
+};
+RM.CHG.combo = function (el) {
+  var id = el.dataset.id;
+  if (el.value === '__new') { RM.S.ui.combo = id; RM.render(); var i = document.getElementById('cb-in'); if (i) i.focus(); return; }
+  RM.comboSet(id, el.value); RM.S.ui.combo = null; RM.save(); RM.render();
+};
+RM.ACT.comboAdd = function (el) {
+  var i = document.getElementById('cb-in'), v = i ? i.value.trim() : ''; if (!v) return;
+  var id = el.dataset.id, S = RM.S, p = id.split('|'), key = p[0] === 'offer' ? 'offer.' + p[2] : 'role.' + p[1];
+  S.custom = S.custom || {}; S.custom[key] = S.custom[key] || []; if (S.custom[key].indexOf(v) < 0) S.custom[key].push(v);
+  RM.comboSet(id, v); S.ui.combo = null; RM.save(); RM.render();
+};
+RM.ACT.comboCancel = function () { RM.S.ui.combo = null; RM.render(); };
+function chips(r, f, label) {
+  var S = RM.S, sel = r[f] || [], all = RM.CRIT.concat((S.custom && S.custom.crit) || []);
+  sel.forEach(function (x) { if (all.indexOf(x) < 0) all.push(x); });
+  return '<div class="f"><span>' + label + '</span><div class="chips">' + all.map(function (x) { var on = sel.indexOf(x) >= 0, other = (r[f === 'must' ? 'nice' : 'must'] || []).indexOf(x) >= 0; return other ? '' : '<button type="button" class="chip' + (on ? ' on' : '') + '" data-a="crit" data-f="' + f + '" data-v="' + h(x) + '" aria-pressed="' + on + '">' + h(RM.tx(x)) + '</button>'; }).join('') + '</div><div class="row" style="margin-top:6px"><input type="text" id="crit-' + f + '" placeholder="' + L('Eigenes Kriterium …', 'Own criterion …') + '" style="width:200px">' + U.btn(L('Hinzufügen', 'Add'), 'critAdd', {f:f}, 'sm') + '</div></div>';
+}
+RM.ACT.crit = function (el) { var r = roleSel(), f = el.dataset.f, v = el.dataset.v; r[f] = r[f] || []; var i = r[f].indexOf(v); if (i >= 0) r[f].splice(i, 1); else r[f].push(v); RM.save(); RM.render(); };
+RM.ACT.critAdd = function (el) {
+  var f = el.dataset.f, i = document.getElementById('crit-' + f), v = i ? i.value.trim() : ''; if (!v) return;
+  var S = RM.S, r = roleSel(); S.custom = S.custom || {}; S.custom.crit = S.custom.crit || [];
+  if (RM.CRIT.concat(S.custom.crit).indexOf(v) < 0) S.custom.crit.push(v);
+  r[f] = r[f] || []; if (r[f].indexOf(v) < 0) r[f].push(v); RM.save(); RM.render();
 };
 function titleField(r) {
   var S = RM.S, cur = r.title || '', list = RM.TITLES.concat(S.titles || []); if (cur && list.indexOf(cur) < 0) list.push(cur);
