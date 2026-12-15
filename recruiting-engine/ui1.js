@@ -100,7 +100,7 @@ RM.V.roles = function () {
   var ta = function (k, lbl, arr, rows) { return '<label class="f"><span>' + lbl + '</span><textarea data-c="rf" data-f="' + k + '" data-list="' + (Array.isArray(arr) ? 1 : 0) + '" rows="' + (rows || 4) + '">' + h(Array.isArray(arr) ? arr.join('\n') : arr) + '</textarea></label>'; };
   return '<h1>' + L('Stellen', 'Roles') + '</h1><div class="grid2" style="grid-template-columns:260px minmax(0,1fr)"><div><div class="card" style="padding:8px">' + S.roles.map(function (x) { return '<div class="cr ' + (x.id === r.id ? 'sel' : '') + '" data-a="roleSel" data-id="' + x.id + '" style="display:block"><b>' + h(RM.rf(x,'title')) + '</b><div class="small muted">' + h(RM.rf(x,'practice')) + '</div><div style="margin-top:3px">' + U.tag(RM.T(RM.ROLE_STATE[x.state]), x.state === 'open' ? 'ok' : x.state === 'hold' ? 'warn' : '') + ' ' + U.tag(S.cands.filter(function (c) { return c.roles.indexOf(x.id) >= 0; }).length + ' ' + L('Personen', 'people')) + '</div></div>'; }).join('') + '</div>' + U.btn(L('Neue Stelle', 'New role'), 'roleNew', null, 'pri') + '</div>' +
     '<div class="card" id="role-editor"><div class="row" style="justify-content:space-between"><h2>' + h(RM.rf(r,'title') || L('Neue Stelle', 'New role')) + '</h2><div class="row">' + U.btn(L('KI-Entwurf', 'AI draft'), 'roleAI', {id:r.id}) + U.btn(L('Suche für diese Stelle', 'Search for this role'), 'roleSearch', {id:r.id}, 'pri') + '</div></div>' +
-    '<div class="grid2">' + f('title', L('Titel', 'Title'), RM.rf(r,'title')) + f('practice', L('Praxis / Standort', 'Practice / location'), RM.rf(r,'practice')) + f('spec', L('Fachgebiet', 'Specialty'), RM.rf(r,'spec')) +
+    '<div class="grid2">' + f('title', L('Titel', 'Title'), RM.rf(r,'title')) + locField(r) + specField(r) +
     '<label class="f"><span>' + L('Art der Stelle', 'Kind of position') + '</span><select data-c="rf" data-f="kind"><option value="employed"' + (r.kind === 'employed' ? ' selected' : '') + '>' + L('Angestellt', 'Employed') + '</option><option value="partner"' + (r.kind === 'partner' ? ' selected' : '') + '>' + L('Partnerschaft', 'Partner position') + '</option></select></label>' +
     f('hours', L('Stunden', 'Hours'), RM.rf(r,'hours')) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + f('salary', L('Gehalt', 'Salary'), RM.rf(r,'salary')) +
     '<label class="f"><span>' + L('Status', 'Status') + '</span><select data-c="rf" data-f="state">' + Object.keys(RM.ROLE_STATE).map(function (s) { return '<option value="' + s + '"' + (r.state === s ? ' selected' : '') + '>' + h(RM.T(RM.ROLE_STATE[s])) + '</option>'; }).join('') + '</select></label></div>' +
@@ -120,7 +120,45 @@ RM.ACT.roleAI = function (el) {
 };
 RM.ACT.roleSearch = function (el) {
   var r = RM.role(el.dataset.id), S = RM.S; S.ui.roleSel = r.id;
-  S.ui.q = (/mfa|fachangestellte/i.test(r.title + r.spec) ? 'MFA' : r.spec ? 'Fachärzte ' + r.spec : RM.rf(r,'title')) + ' in Düsseldorf'; S.ui.tab = 'pool'; S.ui.run = true; U.go('search');
+  S.ui.q = (/mfa|fachangestellte/i.test(r.title + r.spec) ? 'MFA' : r.spec ? 'Fachärzte ' + r.spec : RM.rf(r,'title')) + ' in ' + (RM.LOCATIONS.filter(function (x) { return x.v === r.practice; })[0] || {city:'Düsseldorf'}).city; S.ui.tab = 'pool'; S.ui.run = true; U.go('search');
+};
+function locField(r) {
+  var cur = r.practice || '', list = RM.LOCATIONS.map(function (x) { return x.v; });
+  if (cur && list.indexOf(cur) < 0) list.push(cur);
+  return '<label class="f"><span>' + L('Praxis / Standort', 'Practice / location') + '</span><select data-c="rf" data-f="practice"><option value=""' + (cur ? '' : ' selected') + '>–</option>' + list.map(function (x) { return '<option value="' + h(x) + '"' + (x === cur ? ' selected' : '') + '>' + h(RM.tx(x)) + '</option>'; }).join('') + '</select></label>';
+}
+function specList(r) {
+  var out = RM.SPEC_BASE.concat(RM.S.specs || []), cur = RM.rf(r, 'spec'), seen = {};
+  if (r.spec && out.indexOf(r.spec) < 0) out.push(r.spec);
+  return out.filter(function (x) { if (seen[x]) return false; seen[x] = 1; return true; });
+}
+function specField(r) {
+  var S = RM.S, cur = r.spec || '', list = specList(r), custom = S.specs || [];
+  var opts = '<option value=""' + (cur ? '' : ' selected') + '>–</option>' + list.map(function (x) { return '<option value="' + h(x) + '"' + (x === cur ? ' selected' : '') + '>' + h(RM.tx(x)) + '</option>'; }).join('') + '<option value="__new">' + L('+ Neues Fachgebiet …', '+ New specialty …') + '</option>';
+  var add = S.ui.specNew ? '<div class="row" style="margin-top:6px"><input type="text" id="specnew" placeholder="' + L('z. B. Urologie', 'e.g. Urology') + '" style="width:160px">' + U.btn(L('Hinzufügen', 'Add'), 'specAdd', null, 'sm pri') + U.btn(L('Abbrechen', 'Cancel'), 'specCancel', null, 'sm') + '</div>' : '';
+  var mng = custom.length ? '<details style="margin-top:6px"><summary class="small muted">' + L('Meine Fachgebiete bearbeiten', 'Edit my specialties') + ' (' + custom.length + ')</summary>' + custom.map(function (x, i) { return '<div class="row" style="margin-top:4px"><input type="text" data-c="specRename" data-i0="' + i + '" value="' + h(x) + '" style="width:160px">' + U.btn(L('Löschen', 'Delete'), 'specDel', {i:i}, 'sm danger') + '</div>'; }).join('') + '</details>' : '';
+  return '<label class="f"><span>' + L('Fachgebiet', 'Specialty') + '</span><select data-c="rspec">' + opts + '</select></label>' + add + mng;
+}
+RM.CHG.rspec = function (el) {
+  var r = roleSel();
+  if (el.value === '__new') { RM.S.ui.specNew = true; RM.render(); var i = document.getElementById('specnew'); if (i) i.focus(); return; }
+  r.spec = el.value; RM.S.ui.specNew = false; RM.save(); RM.render();
+};
+RM.ACT.specAdd = function () {
+  var i = document.getElementById('specnew'), v = i ? i.value.trim() : ''; if (!v) return;
+  var S = RM.S; S.specs = S.specs || [];
+  var all = RM.SPEC_BASE.concat(S.specs), ex = all.filter(function (x) { return RM.fold(x) === RM.fold(v); })[0];
+  if (!ex) { S.specs.push(v); RM.log('Neues Fachgebiet angelegt: ' + v, 'New specialty added: ' + v); }
+  roleSel().spec = ex || v; S.ui.specNew = false; RM.save(); RM.render();
+};
+RM.ACT.specCancel = function () { RM.S.ui.specNew = false; RM.render(); };
+RM.CHG.specRename = function (el) {
+  var S = RM.S, i = +el.dataset.i0, old = S.specs[i], v = el.value.trim(); if (!v || v === old) { RM.render(); return; }
+  S.specs[i] = v; S.roles.forEach(function (r) { if (r.spec === old) r.spec = v; }); RM.log('Fachgebiet umbenannt: ' + old + ' → ' + v, 'Specialty renamed: ' + old + ' → ' + v); RM.save(); RM.render();
+};
+RM.ACT.specDel = function (el) {
+  var S = RM.S, i = +el.dataset.i, old = S.specs[i]; S.specs.splice(i, 1);
+  S.roles.forEach(function (r) { if (r.spec === old) r.spec = ''; }); RM.log('Fachgebiet gelöscht: ' + old + ' (Stellen ohne Fachgebiet markiert).', 'Specialty deleted: ' + old + ' (roles left without a specialty).'); RM.save(); RM.render();
 };
 RM.CHG.rf = function (el) {
   var r = roleSel(), f = el.dataset.f, v = el.value; r[f] = el.dataset.list === '1' ? v.split('\n').map(function (x) { return x.trim(); }).filter(Boolean) : v;
