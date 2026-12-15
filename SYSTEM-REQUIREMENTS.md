@@ -4,10 +4,17 @@ Status: draft. Not yet confirmed with Dr. Vladimir Miasnikov.
 
 ## 1. Purpose
 
-Help the practice owner find doctors and MFAs (medical assistants), contact
-them, follow up automatically, and book interviews. The engine covers the
-whole hiring flow. It is deliberately smaller than Enginy, the reference
-product, which has many functions that are not needed here.
+Help the practice owner and staff find doctors and MFAs (medical assistants),
+contact them, follow up, and book interviews. The engine covers the whole
+hiring flow.
+
+**A person stays in the loop for every action by default.** The engine
+prepares the work (drafts, proposals, reminders). A person confirms. A
+background process remembers how the staff decide and, where a pattern is
+clear, suggests that a step could run automatically (section 4.5).
+
+The engine is deliberately smaller than Enginy, the reference product, which
+has many functions that are not needed here.
 
 ## 2. Sources of these requirements
 
@@ -16,7 +23,7 @@ product, which has many functions that are not needed here.
 - Feedback from Vladimir (German email, Dec 2026): find doctors and MFAs,
   contact them automatically, select the right ones for a personal contact.
 - Product ideas from Arkady (engine design, integrations, follow-up rules,
-  metrics).
+  metrics, human in the loop by default, learning from staff decisions).
 - UI ideas from an internal "Notification Center" mock (section 8.3).
 - Items marked **[added]** are our own additions and are not confirmed.
 - **[P1]** = needed from day one. **[P2]** = later.
@@ -32,6 +39,8 @@ hiring pipeline of the clinic.
   follow-up, replies, screening call, scheduling, decision and offer, after
   the decision, metrics.
 - It uses fictional candidates. Nothing is really sent.
+- It includes the decision memory and the suggestions inbox (section 4.5), with
+  a simulated learning process.
 - It has a **Show me** panel and a **Guide me** tour (section 8).
 - German is the default language, English is available.
 
@@ -46,7 +55,7 @@ Draft, Open, On hold, Filled, Closed.
 |---|---|---|
 | Search and match | Found, Matched (scored), Verified (optional), Rejected by filter | Alert when a search finds new matches. |
 | Contact | Approved for contact, Queued, Sent, Delivered | Daily sending limit. Quiet hours (no sends at night or on holidays). |
-| Follow-up | Awaiting reply, Reminder due, Second attempt, Needs verification | **Reminder after 2 business days** (system default, changeable per candidate). If no reply, the candidate moves to the "second attempt or verify contact" inbox. |
+| Follow-up | Awaiting reply, Follow-up due, Second attempt, Needs verification | **Follow-up task after 2 business days** (system default, changeable per candidate). The engine drafts the follow-up and a person approves it. If no reply, the candidate moves to the "second attempt or verify contact" inbox. |
 | Reply | Interested, Not relevant for me, Not looking, Asked to call later, Wrong contact | Alert for every positive reply. "Call later" sets its own reminder date. |
 | Invalid contact | No such person, Email does not exist, Phone only (no WhatsApp), Fax not phone, Left the practice | Goes to the verification inbox. |
 | Screening call | Call proposed, Call booked, Call done, No-show | Reminders to the candidate (24 h and 1 h before). Alert if no-show. |
@@ -56,6 +65,9 @@ Draft, Open, On hold, Filled, Closed.
 | Parked | Talent pool, Do not contact | Re-contact date (default 6 months). Data deletion date. |
 
 ### 4.3 Timers (system defaults, all changeable)
+
+A timer never sends anything by itself. It creates a task with a prepared draft
+for a person to approve, unless an approved automation rule exists (4.5).
 
 - Reminder after contact: 2 business days. Per candidate override.
 - Second attempt: 2 more business days, then "park".
@@ -74,6 +86,43 @@ Draft, Open, On hold, Filled, Closed.
 - Toast for time-critical items (positive reply, no-show, offer expiring).
 - Optional daily digest email to the owner.
 - Alert settings per type (on or off, minimum urgency).
+
+### 4.5 Human in the loop and learned automation
+
+**Principle.** By default nothing leaves the system and no candidate changes
+state without a person's action. The engine prepares, a person decides.
+
+**Decision memory.** A background process records every human decision:
+- what the engine proposed
+- what the person did: accepted, edited (with the change), rejected, or
+  postponed
+- the context: role, candidate type (doctor or MFA), channel, stage, time, who
+  decided
+
+**Suggestions.** When the same decision repeats in a similar context, the
+engine suggests a rule. Example: "You approved the 2-day follow-up for MFA
+candidates 8 times out of 8. Run it automatically?" A suggestion shows the
+evidence (the examples), the scope, and what would happen.
+
+**Autonomy levels** per rule:
+1. Manual (default).
+2. Suggested: the draft is ready, one click to send.
+3. Pre-approved batch: many items, one click.
+4. Automatic, with a notification and a short undo window before sending.
+
+**Eligible for automation (examples):** follow-up reminders, clear replies such
+as out-of-office, moving an invalid contact to the verification inbox, call and
+interview reminders, confirming a slot the candidate chose.
+
+**Never automatic by default:** the first message to a new person, offers,
+rejections, deletion of data, and anything with legal or financial effect.
+Each practice can tighten this list. Loosening it needs the owner.
+
+**Safeguards:** the do-not-contact list, sending limits and quiet hours are
+checked in code before every automatic action. Every automatic action is
+logged and can be undone where possible. Every rule has a scope, an owner, a
+pause switch and a review date. If staff often override an automatic action,
+the engine suggests switching that rule off.
 
 ## 5. Functional requirements
 
@@ -142,21 +191,24 @@ Draft, Open, On hold, Filled, Closed.
 - CON-2 Custom cold-lead templates per role and language.
 - CON-3 Edit the message by hand. Optional automatic AI adjustment per
   candidate (name, specialty, publication, current employer).
-- CON-4 **Approval:** the user accepts a message before it is sent. After
-  acceptance the engine sends it and, where relevant, marks it as sent
-  ("Zugestellt" or "delivered"). An optional auto-send mode is off by default.
-- CON-5 Follow-up reminder after 2 business days (4.3), editable per
-  candidate. No reply moves the candidate to the second-attempt or
-  verification inbox.
+- CON-4 **Approval (the default for everything):** the engine prepares the
+  message, a person reviews and accepts it, then the engine sends it and marks
+  it as sent or delivered where the channel reports it. Automatic sending
+  exists only through an approved automation rule (HIL-5).
+- CON-5 Follow-up task after 2 business days (4.3), editable per candidate.
+  The engine drafts the follow-up. No reply moves the candidate to the
+  second-attempt or verification inbox, where a person decides.
 - CON-6 A second message uses its own template.
 - CON-7 Daily sending limits per channel and sender.
 - CON-8 Do-not-contact list checked before every send.
 
 ### 5.5 Reply handling [P1]
-- RSP-1 The engine reads replies and classifies them (AI plus rules).
+- RSP-1 The engine reads replies and proposes a class (AI plus rules). A
+  person confirms with one click. Clear cases can later become automatic
+  through a rule (HIL-5).
 - RSP-2 Edge cases: "there is no such person", "this email does not exist",
-  "only phone, not WhatsApp", "this is a fax, not a phone". These set the
-  state "Invalid contact" and put the candidate in the verification inbox.
+  "only phone, not WhatsApp", "this is a fax, not a phone". These propose the
+  state "Invalid contact" and the verification inbox.
 - RSP-3 "The role is not relevant for me" and "I am not looking for a job"
   mark the candidate and stop follow-ups. Optional: move to the talent pool
   with consent.
@@ -207,6 +259,27 @@ Collected per integration and per candidate:
 Also: funnel per role, time to hire, source quality. A source with poor
 accuracy raises an alert and can be paused.
 
+### 5.11 Decision memory and suggestions [P1 recording, P2 rules]
+- HIL-1 Record every proposal and the human response (accepted, edited,
+  rejected, postponed) with the context in 4.5.
+- HIL-2 A "Decisions" view where staff see what was recorded and can delete
+  entries.
+- HIL-3 Detect repeated decisions. Start with simple counts, for example at
+  least 5 similar decisions with at least 90 percent agreement. The thresholds
+  are settings. AI may phrase the suggestion but does not hide the evidence.
+- HIL-4 A "Suggestions" inbox. Each suggestion shows the evidence, the scope
+  and a preview. Choices: accept as automatic, accept as one-click batch, edit
+  the scope, not now, never suggest this.
+- HIL-5 Automation rules with autonomy level (4.5), scope, owner, pause switch,
+  review date and an undo window.
+- HIL-6 Only the owner or a named admin approves an automatic rule. Staff may
+  propose one.
+- HIL-7 Show the effect of each rule: items handled, overrides, errors, time
+  saved. Suggest turning off a rule that staff override often.
+- HIL-8 Learn from edits too. If staff always rewrite the same sentence in a
+  template, suggest changing the template.
+- HIL-9 A global kill switch that returns everything to manual.
+
 ## 6. Non-functional requirements
 
 - NFR-1 German and English interface. German is the default.
@@ -219,6 +292,11 @@ accuracy raises an alert and can be paused.
 - NFR-8 API keys are encrypted and never displayed in full.
 - NFR-9 AI scoring must not use protected traits (age, gender, origin).
 - NFR-10 Works on a phone (the owner uses an iPhone).
+- NFR-11 Every automatic action is traceable: which rule, which evidence, who
+  approved the rule.
+- NFR-12 Decision memory stores only what is needed for the rules. It holds no
+  free-text candidate data beyond the context fields.
+- NFR-13 Rules and decisions can be exported and deleted.
 
 ## 7. Legal notes (to be checked with a lawyer)
 
@@ -233,6 +311,9 @@ accuracy raises an alert and can be paused.
   duties need checking.
 - Draft EU guidance (May 2026) would require AI agents that contact people to
   say they are AI. Unconfirmed.
+- Fully automated decisions about people may be restricted (DSGVO Art. 22).
+  Human review of every decision about a candidate is the default here. Which
+  routine steps may become automatic needs a legal check.
 
 ## 8. Mock requirements
 
@@ -250,6 +331,7 @@ accuracy raises an alert and can be paused.
 | Decision and offer | Low. Scorecard and offer status. |
 | After the decision | Low. Checklist and notice-period timer. |
 | Metrics | Low. One page with the five metrics. |
+| Decision memory and suggestions | Medium. Decisions view, Suggestions inbox, rule editor with evidence. |
 
 ### 8.2 Show me and Guide me
 
@@ -259,6 +341,10 @@ accuracy raises an alert and can be paused.
   how the screen reacts, for example: a doctor replies "interested", an email
   bounces, a reminder becomes due, a candidate says "not looking", the owner
   accepts a message, a burst of 40 new matches arrives, a source goes offline.
+- **Learning scenarios:** the staff approves the same follow-up several times
+  and a suggestion appears in the Suggestions inbox. Accept it and watch the
+  next follow-up run with an undo window. Override an automatic action twice
+  and watch the engine suggest switching the rule off.
 - **Inner works panel:** for each screen, show where the data comes from, which
   integration or AI step is used, and a live event log of what the server did.
 
@@ -313,6 +399,7 @@ German medical practice:
 - a short background brief from the professional literature
 - outreach with approval, timed follow-up and reply classification
 - quality metrics per data source
+- suggestions for automation learned from the staff's own decisions
 
 This is a finding from a limited web search, not proof. It should be rechecked
 before a build decision.
@@ -345,7 +432,9 @@ before a build decision.
 3. Which public registers should be checked, and what do they publish?
 4. How many messages per month, from which sender or mailbox?
 5. Who answers replies, runs screening calls and books interviews?
-6. Full automation, or approval before every message?
+6. Approval before every action is the default. Which routine steps may later
+   run automatically (follow-up reminders, clear replies, call reminders)?
+   Who may approve an automation rule?
 7. Does he need approvals for employing a doctor (statutory insurance)?
 8. Which calendar and video tool does the practice use?
 
