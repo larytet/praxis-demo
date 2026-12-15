@@ -205,7 +205,32 @@ the engine suggests switching that rule off.
   - Each item names the source it came from. Facts found only on the web
     through the Google route are marked as such.
   - A person can remove any item from the brief.
-- SRC-5 Duplicate detection across sources.
+- SRC-5 **Duplicate detection across sources, AI-assisted.** The same person
+  often appears in several sources with different spellings. Name matching
+  alone is not enough, and common names make it dangerous.
+  - **Step 1, find possible pairs cheaply:** normalised names (titles such as
+    Dr. med. removed, umlauts and ß, name order, hyphenated and changed
+    surnames), phonetic matching, and shared identifiers (email, phone, ORCID,
+    register entry).
+  - **Step 2, full-profile comparison by AI:** for each possible pair the AI
+    compares the whole profile: specialty, current and former employers,
+    location, training and licences, languages, publications, and the contact
+    data. It returns a verdict and a written reason that names the fields that
+    agree and the ones that conflict.
+  - **Verdicts:** likely duplicate, possible duplicate, or different people.
+    A pair is declared a likely duplicate only after the full-profile step,
+    never on the name alone.
+  - **A person decides.** Likely and possible duplicates go to a review queue
+    that shows both profiles side by side with the reasons. Nothing is merged
+    automatically by default. The decision memory (4.5) may later suggest a rule
+    for clear cases.
+  - **Merge** works per field, keeps every source record and where each value
+    came from, and can be undone (unmerge).
+  - **Safety:** a duplicate of a do-not-contact or opted-out person inherits
+    that status. A merged person gets one first message only (ROL-7).
+  - The check runs when new results arrive, including results from outside
+    the pool (SRC-13). Each AI comparison is metered (USE-3).
+  - Report the duplicate rate per source in the metrics (5.10).
 - SRC-6 **Sort** by name, by role (job ad), by most recent publication, by
   accuracy of the contact data, by score.
 - SRC-7 **Filter** by role, state, source, register, verified status,
@@ -487,6 +512,10 @@ checked.
   charge for a miss, and a price that differs from the table. The comparison
   flags each one and the engine drafts a dispute for the owner to review. A
   budget reaches 80 percent and then 100 percent.
+- **Duplicate scenario:** the same doctor arrives from a register, a job board
+  and a network under three spellings. The engine shows the full-profile
+  comparison with reasons, one pair is "possible duplicate" and needs a
+  decision, and a merge is undone.
 - **Search scenarios:** type a free-text query and watch it run across the pool
   and the selected sources. One source times out, one returns no support for
   the query, and the rest show partial results. A result is added to the pool,
