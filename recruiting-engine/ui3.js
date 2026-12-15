@@ -204,7 +204,7 @@ RM.ACT.vtab = function (el) { var S = RM.S; S.ui.vt = S.ui.vt || {}; S.ui.vt[el.
 /* ---------- init and events ---------- */
 var baseRender = RM.render;
 RM.render = function () {
-  baseRender(); var g = RM.S.ui.guide;
+  baseRender(); RM.afterRender(); var g = RM.S.ui.guide;
   if (g != null) { var s = GUIDE[g], el = document.querySelector(s.sel); document.querySelectorAll('.hl').forEach(function (x) { x.classList.remove('hl'); }); if (el) { el.classList.add('hl'); try { el.scrollIntoView({block:'center', behavior:'smooth'}); } catch (e) {} } }
 };
 document.addEventListener('click', function (e) {
@@ -225,26 +225,49 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target.id === 'lk') { e.preventDefault(); RM.ACT.lookup({dataset:{c:''}}); }
   if (e.key === 'Escape') { if (S.ui.sel) { S.ui.sel = null; RM.render(); } else if (S.ui.bell) { S.ui.bell = false; RM.render(); } else if (S.ui.guide != null) RM.ACT.gEnd(); }
 });
-/* fisheye: no layout reads or writes while the pointer moves. Row centres are measured once, only transform and opacity change, one update per frame. */
-var FISH = {cl:null, rows:[], cy:[], last:[], y:0, raf:0, n:0};
-function fishMeasure(cl) {
-  var top = cl.getBoundingClientRect().top; FISH.cl = cl; FISH.rows = [].slice.call(cl.children); FISH.n = FISH.rows.length; FISH.last = [];
-  FISH.cy = FISH.rows.map(function (r) { var b = r.getBoundingClientRect(); return b.top - top + b.height / 2; });
-}
+/* fisheye (after the Notification Center mock): rows are small at rest, grow smoothly near the pointer, the nearest row shows the brief as an overlay, a strip shows the whole list. Reads first, then writes, one pass per frame. */
+var FISH = {y:null, raf:0, last:[], cl:null};
 function fishFrame() {
-  FISH.raf = 0; var cl = FISH.cl; if (!cl || !cl.isConnected) return;
-  var y = FISH.y - cl.getBoundingClientRect().top;
-  for (var i = 0; i < FISH.n; i++) {
-    var f = Math.max(0, 1 - Math.abs(FISH.cy[i] - y) / 120); f = Math.round(f * 20) / 20;
-    if (FISH.last[i] !== f) { FISH.last[i] = f; FISH.rows[i].style.setProperty('--f', f); }
+  FISH.raf = 0; var cl = document.getElementById('candlist'); if (!cl || !cl.classList.contains('fish')) return;
+  var rows = cl.children, n = rows.length, cy = [], i, y = FISH.y;
+  if (FISH.cl !== cl) { FISH.cl = cl; FISH.last = []; }
+  for (i = 0; i < n; i++) { var b = rows[i].getBoundingClientRect(); cy[i] = b.top + b.height / 2; }
+  var best = -1, bf = 0.84, fs = [];
+  for (i = 0; i < n; i++) { var f = y == null ? 0 : Math.max(0, 1 - Math.abs(cy[i] - y) / 130); f = Math.round(f * 20) / 20; fs[i] = f; if (f > bf) { bf = f; best = i; } }
+  for (i = 0; i < n; i++) {
+    if (FISH.last[i] !== fs[i]) { FISH.last[i] = fs[i]; rows[i].style.setProperty('--f', fs[i]); }
+    var fo = i === best; if (rows[i].classList.contains('focus') !== fo) rows[i].classList.toggle('focus', fo);
   }
 }
+function fishAsk() { if (!FISH.raf) FISH.raf = requestAnimationFrame(fishFrame); }
+function drawMini() {
+  var cl = document.getElementById('candlist'), box = document.getElementById('mini'), cv = document.getElementById('miniC'); if (!cl || !box || !cv) return;
+  var w = box.clientWidth, h = box.clientHeight, dpr = window.devicePixelRatio || 1; if (!w || !h) return;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  var c = cv.getContext('2d'), cs = getComputedStyle(document.documentElement), col = function (n) { return cs.getPropertyValue(n).trim(); }, ok = col('--ok'), ac = col('--accent'), wa = col('--warn'), mu = col('--muted');
+  c.scale(dpr, dpr); c.clearRect(0, 0, w, h);
+  var sh = cl.scrollHeight || 1, rows = cl.children;
+  for (var i = 0; i < rows.length; i++) { var r = rows[i], s = +r.dataset.sc || 0; c.fillStyle = s >= 90 ? ok : s >= 80 ? ac : s >= 70 ? wa : mu; c.fillRect(1, r.offsetTop / sh * h, w - 2, Math.max(2, r.offsetHeight / sh * h - 1)); }
+  miniWin();
+}
+function miniWin() {
+  var cl = document.getElementById('candlist'), box = document.getElementById('mini'), win = document.getElementById('mwin'); if (!cl || !box || !win) return;
+  var h = box.clientHeight, sh = cl.scrollHeight, ch = cl.clientHeight;
+  if (!h || sh <= ch + 1) { win.style.display = 'none'; box.style.opacity = '.5'; return; }
+  box.style.opacity = '1'; win.style.display = 'block'; var wh = Math.max(10, ch / sh * h); win.style.height = wh + 'px'; win.style.top = Math.min(h - wh, cl.scrollTop / sh * h) + 'px';
+}
+function miniSeek(e) { var cl = document.getElementById('candlist'), r = document.getElementById('mini').getBoundingClientRect(), y = Math.min(Math.max(e.clientY - r.top, 0), r.height); cl.scrollTop = y / r.height * cl.scrollHeight - cl.clientHeight / 2; }
+var miniDrag = false;
 document.addEventListener('pointermove', function (e) {
-  var cl = e.target.closest && e.target.closest('.cl.fish'); if (!cl) return;
-  if (FISH.cl !== cl || FISH.n !== cl.children.length) fishMeasure(cl);
-  FISH.y = e.clientY; if (!FISH.raf) FISH.raf = requestAnimationFrame(fishFrame);
+  if (miniDrag) { miniSeek(e); return; }
+  var cl = e.target.closest && e.target.closest('.cl.fish'); if (!cl) return; FISH.y = e.clientY; fishAsk();
 });
-document.addEventListener('pointerleave', function (e) { var cl = e.target.closest && e.target.closest('.cl.fish'); if (cl && cl === FISH.cl) { FISH.cy = FISH.cy.map(function () { return -1e6; }); fishFrame(); } }, true);
+document.addEventListener('pointerleave', function (e) { var cl = e.target.closest && e.target.closest('.cl.fish'); if (cl) { FISH.y = null; fishAsk(); } }, true);
+document.addEventListener('pointerdown', function (e) { var m = e.target.closest && e.target.closest('#mini'); if (m) { miniDrag = true; try { m.setPointerCapture(e.pointerId); } catch (x) {} miniSeek(e); } });
+document.addEventListener('pointerup', function () { miniDrag = false; });
+document.addEventListener('scroll', function (e) { if (e.target && e.target.id === 'candlist') { miniWin(); if (FISH.y != null) fishAsk(); } }, true);
+window.addEventListener('resize', function () { drawMini(); });
+RM.afterRender = function () { FISH.y = null; FISH.last = []; FISH.cl = null; drawMini(); };
 
 RM.init = function () {
   RM.load(); RM.S.theme = RM.S.theme === 'dark' ? 'dark' : 'light'; RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
