@@ -100,7 +100,7 @@ RM.V.roles = function () {
   var ta = function (k, lbl, arr, rows) { return '<label class="f"><span>' + lbl + '</span><textarea data-c="rf" data-f="' + k + '" data-list="' + (Array.isArray(arr) ? 1 : 0) + '" rows="' + (rows || 4) + '">' + h(Array.isArray(arr) ? arr.join('\n') : arr) + '</textarea></label>'; };
   return '<h1>' + L('Stellen', 'Roles') + '</h1><div class="grid2" style="grid-template-columns:260px minmax(0,1fr)"><div><div class="card" style="padding:8px">' + S.roles.map(function (x) { return '<div class="cr ' + (x.id === r.id ? 'sel' : '') + '" data-a="roleSel" data-id="' + x.id + '" style="display:block"><b>' + h(RM.rf(x,'title')) + '</b><div class="small muted">' + h(RM.rf(x,'practice')) + '</div><div style="margin-top:3px">' + U.tag(RM.T(RM.ROLE_STATE[x.state]), x.state === 'open' ? 'ok' : x.state === 'hold' ? 'warn' : '') + ' ' + U.tag(S.cands.filter(function (c) { return c.roles.indexOf(x.id) >= 0; }).length + ' ' + L('Personen', 'people')) + '</div></div>'; }).join('') + '</div>' + U.btn(L('Neue Stelle', 'New role'), 'roleNew', null, 'pri') + '</div>' +
     '<div class="card" id="role-editor"><div class="row" style="justify-content:space-between"><h2>' + h(RM.rf(r,'title') || L('Neue Stelle', 'New role')) + '</h2><div class="row">' + U.btn(L('KI-Entwurf', 'AI draft'), 'roleAI', {id:r.id}) + U.btn(L('Suche für diese Stelle', 'Search for this role'), 'roleSearch', {id:r.id}, 'pri') + '</div></div>' +
-    '<div class="grid2">' + f('title', L('Titel', 'Title'), RM.rf(r,'title')) + locField(r) + specField(r) +
+    '<div class="grid2">' + titleField(r) + locField(r) + specField(r) +
     '<label class="f"><span>' + L('Art der Stelle', 'Kind of position') + '</span><select data-c="rf" data-f="kind"><option value="employed"' + (r.kind === 'employed' ? ' selected' : '') + '>' + L('Angestellt', 'Employed') + '</option><option value="partner"' + (r.kind === 'partner' ? ' selected' : '') + '>' + L('Partnerschaft', 'Partner position') + '</option></select></label>' +
     hoursField(r) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + f('salary', L('Gehalt', 'Salary'), RM.rf(r,'salary')) +
     '<label class="f"><span>' + L('Status', 'Status') + '</span><select data-c="rf" data-f="state">' + Object.keys(RM.ROLE_STATE).map(function (s) { return '<option value="' + s + '"' + (r.state === s ? ' selected' : '') + '>' + h(RM.T(RM.ROLE_STATE[s])) + '</option>'; }).join('') + '</select></label></div>' +
@@ -122,6 +122,22 @@ RM.ACT.roleSearch = function (el) {
   var r = RM.role(el.dataset.id), S = RM.S; S.ui.roleSel = r.id;
   S.ui.q = (/mfa|fachangestellte/i.test(r.title + r.spec) ? 'MFA' : r.spec ? 'Fachärzte ' + r.spec : RM.rf(r,'title')) + ' in ' + (RM.LOCATIONS.filter(function (x) { return x.v === r.practice; })[0] || {city:'Düsseldorf'}).city; S.ui.tab = 'pool'; S.ui.run = true; U.go('search');
 };
+function titleField(r) {
+  var S = RM.S, cur = r.title || '', list = RM.TITLES.concat(S.titles || []); if (cur && list.indexOf(cur) < 0) list.push(cur);
+  var add = S.ui.titleNew ? '<div class="row" style="margin-top:6px"><input type="text" id="titlenew" placeholder="' + L('z. B. Physiotherapeut/in (m/w/d)', 'e.g. Physiotherapist (m/f/d)') + '" style="width:220px">' + U.btn(L('Hinzufügen', 'Add'), 'titleAdd', null, 'sm pri') + U.btn(L('Abbrechen', 'Cancel'), 'titleCancel', null, 'sm') + '</div>' : '';
+  return '<div><label class="f"><span>' + L('Titel', 'Title') + '</span><select data-c="rtitle"><option value=""' + (cur ? '' : ' selected') + '>–</option>' + list.map(function (x) { return '<option value="' + h(x) + '"' + (x === cur ? ' selected' : '') + '>' + h(RM.tx(x)) + '</option>'; }).join('') + '<option value="__new">' + L('+ Neuer Titel …', '+ New title …') + '</option></select></label>' + add + '</div>';
+}
+RM.CHG.rtitle = function (el) {
+  if (el.value === '__new') { RM.S.ui.titleNew = true; RM.render(); var i = document.getElementById('titlenew'); if (i) i.focus(); return; }
+  roleSel().title = el.value; RM.S.ui.titleNew = false; RM.save(); RM.render();
+};
+RM.ACT.titleAdd = function () {
+  var i = document.getElementById('titlenew'), v = i ? i.value.trim() : ''; if (!v) return;
+  var S = RM.S; S.titles = S.titles || [];
+  if (RM.TITLES.concat(S.titles).indexOf(v) < 0) { S.titles.push(v); RM.log('Neuer Titel angelegt: ' + v, 'New title added: ' + v); }
+  roleSel().title = v; S.ui.titleNew = false; RM.save(); RM.render();
+};
+RM.ACT.titleCancel = function () { RM.S.ui.titleNew = false; RM.render(); };
 function hoursField(r) {
   var cur = r.hours || '', list = RM.HOURS.slice(); if (cur && list.indexOf(cur) < 0) list.push(cur);
   return '<label class="f"><span>' + L('Arbeitszeit', 'Hours') + '</span><select data-c="rf" data-f="hours"><option value=""' + (cur ? '' : ' selected') + '>–</option>' + list.map(function (x) { return '<option value="' + h(x) + '"' + (x === cur ? ' selected' : '') + '>' + h(RM.tx(x)) + '</option>'; }).join('') + '</select></label>';

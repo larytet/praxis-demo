@@ -36,7 +36,7 @@ RM.rf = function (r, f) {
     var de = RM.seedRoles().filter(function (x) { return x.id === r.id; })[0];
     if (de && JSON.stringify(de[f]) === JSON.stringify(r[f])) return RM.ROLE_EN[r.id][f];
   }
-  return r[f];
+  return typeof r[f] === 'string' ? RM.tx(r[f]) : r[f];
 };
 RM.role = function (id) { return RM.S.roles.filter(function (r) { return r.id === id; })[0]; };
 RM.stateLbl = function (st) { return RM.T(RM.STATE_LBL[st] || [st, st]); };
