@@ -169,6 +169,21 @@ the engine suggests switching that rule off.
   the minimum data quality accepted, and when to stop (like a waterfall).
 - SET-10 Business-day calendar and quiet hours (state, time zone).
 - SET-11 Defaults for all timers (4.3).
+- SET-12 **Publication sources:** a list like the registers (SET-1), each with
+  an on/off switch, key if needed, status and usage. Candidates to offer
+  (availability, limits and terms to be checked): PubMed (NCBI E-utilities),
+  Europe PMC, Crossref, OpenAlex, Semantic Scholar, ORCID (public API), and
+  German or specialty databases. "Add source" accepts a custom API.
+- SET-13 **Google APIs:** one connection (API key or sign-in with the clinic's
+  Google account) with a switch per service:
+  - web search through a programmable search API, for facts that exist only on
+    the web, such as practice pages, clinic staff lists and conference
+    programmes
+  - places or business data, to check a practice's address and phone number
+  - calendar and Meet (5.7), Gmail (5.4), sign-in (SET-5)
+  Google Scholar is listed as "no official API" (to be checked). The engine
+  does not scrape Google result pages. Where something is only available
+  through Google, the Google API route is used, within its terms and limits.
 
 ### 5.3 Search and match [P1]
 - SRC-1 Scan the configured sources for one or more roles.
@@ -179,8 +194,17 @@ the engine suggests switching that rule off.
   search phone directories and the web. Mark each field as verified, corrected
   or unverified. MFAs are not in public registers, so this applies to doctors
   only (to be confirmed). The registers used are the ones selected in SET-1.
-- SRC-4 **Optional background brief:** check the name against professional
-  publications and compile a short brief for the interview. [P2]
+- SRC-4 **Optional background brief:** check the name against the publication
+  sources selected in SET-12 and compile a short brief for the interview. [P2]
+  - Lists publications with title, year, journal and a link, newest first,
+    and the main topics.
+  - **Same-name risk:** match by ORCID where known, otherwise by specialty,
+    city, employer and co-authors. Each publication shows a match confidence.
+    Uncertain ones are marked "may be a different person" and are not used
+    unless a person confirms.
+  - Each item names the source it came from. Facts found only on the web
+    through the Google route are marked as such.
+  - A person can remove any item from the brief.
 - SRC-5 Duplicate detection across sources.
 - SRC-6 **Sort** by name, by role (job ad), by most recent publication, by
   accuracy of the contact data, by score.
@@ -418,6 +442,9 @@ checked.
   outreach (UWG, DSGVO). Email, WhatsApp and phone each have their own rules.
 - A profile or brief about a named person is personal data. It needs a lawful
   basis and an information duty.
+- Google result pages and Google Scholar must not be scraped. Use only the
+  official API routes within their terms and limits. Availability of those
+  routes needs checking.
 - Some data sources forbid scraping. A European provider was fined by the
   French regulator (CNIL) in December 2024 for scraping LinkedIn contacts.
 - LinkedIn and XING restrict automated access. Official access may be needed.
