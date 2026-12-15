@@ -185,6 +185,8 @@ the engine suggests switching that rule off.
   when a change makes text hard to read (contrast below WCAG AA). Optional:
   a logo and a background image for the practice. Texts of the settings follow
   the i18n rule (NFR-1).
+- SET-15 **Search cost approval threshold.** The cost above which a
+  multi-source search needs approval is a setting (mock default 0.10 EUR).
 - SET-5a **Compare models before switching:** AI accuracy (5.10) is stored per
   model, so a new model, also an open-weight or on-premises one, can be
   compared with the current one on real accept, edit and reject rates. Open
@@ -356,6 +358,23 @@ the engine suggests switching that rule off.
   medicine or general medicine, living within 20 km of Mönchengladbach, no
   own practice, ideally employed at a practice or hospital and open to work in
   our practices. The mock has this as a ready role and search.
+- SRC-22 **Publication databases as candidate sources.** Active publication
+  sources (PubMed, OpenAlex) can also be searched for people: authors with
+  specialty and affiliation. They apply to doctors only and are metered like
+  other sources.
+- SRC-23 **"For role" selector.** Adding an external result to the pool
+  assigns the person to the role selected in the search. Without a selection
+  the person has no role.
+- SRC-24 **Search from a role.** Starting a search from a role pre-fills the
+  specialty, the radius, the own-practice flag and, as the centre, the town of
+  the role's practice (the three practice locations each carry a town).
+- SRC-25 **Candidate record.** A profile holds: title, profession (doctor or
+  MFA), specialty, employer, workplace town, languages, list of sources,
+  per-register results, publications, email with a verified flag, phone with a
+  type (mobile, landline, fax) and a verified flag, contact accuracy in percent,
+  own practice (yes, no, unknown), notes, notice-period end date, call-later
+  date, offer, checklist and a do-not-contact flag. Each contact field carries
+  its type, its verified flag and its source.
 
 ### 5.4 Contact and follow-up [P1]
 - CON-1 Sending channels: email when an address exists (marked **verified by a
@@ -374,6 +393,20 @@ the engine suggests switching that rule off.
 - CON-6 A second message uses its own template.
 - CON-7 Daily sending limits per channel and sender.
 - CON-8 Do-not-contact list checked before every send.
+- CON-9 **Channel rule and blocking.** The channel is email (verified first),
+  then mobile for WhatsApp. The list shows a tag for each case: email verified,
+  email unverified, WhatsApp with a verified number, WhatsApp with an
+  unverified mobile, no channel. A person with no usable channel, or on the
+  do-not-contact list, cannot be approved or sent to, in single or bulk
+  actions. The tag and a message say why.
+- CON-10 **Find new contact data.** From the verification inbox a person can
+  run the source waterfall (SET-9: email finder, phone directory, places). A
+  hit updates the contact data, sets the verified flags and returns the person
+  to the matched state. A miss leaves the person in the inbox. Each step is
+  metered (5.12).
+- CON-11 **Recommendation threshold.** Candidates at a score of 80 or more are
+  listed as recommended for approval (setting). The same threshold defines
+  what counts as an AI "accept" suggestion in the AI accuracy metric (5.10).
 
 ### 5.5 Reply handling [P1]
 - RSP-1 **An LLM infers the intent of each reply.** Replies are free text in
@@ -418,6 +451,8 @@ the engine suggests switching that rule off.
 
 ### 5.8 Decision and offer [P2, light]
 - OFR-1 Scorecard per interviewer and a simple shortlist comparison.
+- OFR-1a The scorecard has professional fit, team fit and experience on a
+  1 to 5 scale. The criteria are editable.
 - OFR-2 Document checklist (Approbation, certificates, references). See 5.8.1.
 - OFR-3 Offer record: salary, hours, start date, expiry date, status.
 - OFR-4 Negotiation notes.
@@ -469,6 +504,13 @@ Practice type matters: the first practices serve mainly private patients.
   reference.
 - ELG-10 **Trial day** (Probearbeiten) is a step before the offer, mostly for
   MFAs (see states in 4.2).
+- ELG-11 **Defaults per item.** Residence permit, side job and police clearance
+  start as "not needed" and become "open" when the person's data indicates that
+  they apply: a non-EU person, a current hospital or MVZ employer (employed
+  doctors), or a role that requires clearance.
+- ELG-12 **Practice-type change.** Changing the practice type (5.8.1, ELG-3)
+  recalculates the statutory-approval default for every candidate, without
+  overwriting items already requested or received.
 
 ### 5.9 After the decision [P2, light]
 - AFT-1 Status: contract signed, in notice period, pre-boarding, started.
@@ -727,6 +769,13 @@ periods, who may export, and whether the exported PDF can also be sealed.
 - **Inner works panel:** for each screen, show where the data comes from, which
   integration or AI step is used, and a live event log of what the server did.
 
+- **Permit scenarios:** a foreign-trained doctor whose lead times push the
+  earliest start past the planned start and raise an alert, and a scenario
+  where all documents arrive and clear it.
+- **Clock and reply scenarios:** advance the simulated clock by two business
+  days, a reply "this person no longer works here", and "3 new MFAs contacted"
+  to set up the automatic follow-up under a level-4 rule.
+
 ### 8.2.1 User interface rules (mock and product)
 
 - UI-1 **No long pages.** Users dislike scrolling, especially on phone and
@@ -757,6 +806,16 @@ periods, who may export, and whether the exported PDF can also be sealed.
   panel for touch use.
 - UI-6 **Mock honesty.** Anything simulated says so on screen, and the Show me
   and Guide me panels (8.2) cover each scenario.
+
+### 8.2.2 Home screen and menu
+
+- OVW-1 **Start screen.** Key counts, each linking to its view: open roles,
+  people in the pool, follow-ups due, replies to review, automation
+  suggestions, third-party cost for 30 days. A funnel of candidates per stage
+  (4.2). In the mock also a depth table per step (what is deep, medium or
+  light) and a card on storage and real connections.
+- OVW-2 **Menu badges.** Menu items show a count of open work items: replies
+  to review, follow-ups due, open suggestions, duplicates to review.
 
 ### 8.3 Mock architecture
 
