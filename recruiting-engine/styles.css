@@ -135,3 +135,5 @@ tr.sel{background:var(--accent-soft)}
 .cl.fish .cr .tag,.cl.fish .cr .score{font-size:inherit}
 
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chip{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+
+.vtabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin:0 0 12px;-webkit-overflow-scrolling:touch}.vtabs button{flex:0 0 auto;border:0;background:none;padding:9px 12px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap;cursor:pointer;font-size:13px}.vtabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}.vtabs .cnt{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--panel2);color:var(--text);font-size:11px;text-align:center}
