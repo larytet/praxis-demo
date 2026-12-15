@@ -138,27 +138,27 @@ RM.EXT_DUP_LATER = C({id:'e13',name:'Dr. Aylin Demir',prof:'doctor',spec:'Kardio
 
 RM.seedRoles = function () {
   return [
-    {id:'r1',title:'Fachärztin/Facharzt Allgemeinmedizin (m/w/d)',practice:'Praxis Düsseldorf-Mitte',spec:'Allgemeinmedizin',kind:'employed',hours:'Teilzeit oder Vollzeit',start:'2027-04-01',salary:'ab 9.000 € brutto (Vollzeit)',state:'open',
+    {id:'r1',title:'Fachärztin/Facharzt Allgemeinmedizin (m/w/d)',practice:'Praxis Düsseldorf-Mitte',spec:'Allgemeinmedizin',kind:'employed',hours:'Zweimal pro Woche, 8:00 bis 12:00 Uhr',start:'2027-04-01',salary:'ab 9.000 € brutto (Vollzeit)',state:'open',
       must:['Facharzt Allgemeinmedizin','Approbation','Deutsch C1'],nice:['Weiterbildungsermächtigung','Sonografie','Erfahrung mit Telemedizin'],why:'Kleines Team, moderne Ausstattung, 4-Tage-Woche möglich, Fortbildungsbudget.',created:RM.daysAgo(20)},
-    {id:'r2',title:'Medizinische Fachangestellte (m/w/d) Vollzeit',practice:'Praxis Düsseldorf-Mitte',spec:'MFA',kind:'employed',hours:'Vollzeit',start:'2027-02-01',salary:'3.000 bis 3.400 € brutto',state:'open',
+    {id:'r2',title:'Medizinische Fachangestellte (m/w/d) Vollzeit',practice:'Praxis Düsseldorf-Mitte',spec:'MFA',kind:'employed',hours:'Jeden Werktag, 6 Stunden pro Tag',start:'2027-02-01',salary:'3.000 bis 3.400 € brutto',state:'open',
       must:['Abgeschlossene MFA-Ausbildung','Erfahrung mit Abrechnung'],nice:['Impfmanagement','Laborerfahrung','EKG'],why:'Feste Teams, planbare Zeiten, Praxismanagement-Weiterbildung wird bezahlt.',created:RM.daysAgo(18)},
-    {id:'r3',title:'Fachärztin/Facharzt Kardiologie (m/w/d)',practice:'Praxis Köln',spec:'Kardiologie',kind:'partner',hours:'Vollzeit',start:'2027-07-01',salary:'nach Vereinbarung',state:'hold',
+    {id:'r3',title:'Fachärztin/Facharzt Kardiologie (m/w/d)',practice:'Praxis Köln',spec:'Kardiologie',kind:'partner',hours:'Einmal pro Woche, 6 Stunden',start:'2027-07-01',salary:'nach Vereinbarung',state:'hold',
       must:['Facharzt Kardiologie','Echokardiographie'],nice:['Interesse an Partnerschaft'],why:'Einstieg als angestellter Arzt mit Perspektive zur Partnerschaft.',created:RM.daysAgo(10)}
   ];
 };
 
 RM.ROLE_EN = {
-  r1:{title:'Specialist in General Medicine (m/f/d)',practice:'Practice Düsseldorf-Mitte',spec:'General medicine',hours:'Part-time or full-time',salary:'from €9,000 gross (full-time)',
+  r1:{title:'Specialist in General Medicine (m/f/d)',practice:'Practice Düsseldorf-Mitte',spec:'General medicine',salary:'from €9,000 gross (full-time)',
       must:['Specialist in general medicine','Medical licence (Approbation)','German C1'],nice:['Authorisation to train residents','Ultrasound','Telemedicine experience'],why:'Small team, modern equipment, 4-day week possible, training budget.'},
-  r2:{title:'Medical Assistant (MFA) (m/f/d) full-time',practice:'Practice Düsseldorf-Mitte',spec:'MFA',hours:'Full-time',salary:'€3,000 to €3,400 gross',
+  r2:{title:'Medical Assistant (MFA) (m/f/d) full-time',practice:'Practice Düsseldorf-Mitte',spec:'MFA',salary:'€3,000 to €3,400 gross',
       must:['Completed MFA training','Billing experience'],nice:['Vaccination management','Lab experience','ECG'],why:'Stable teams, predictable hours, practice management course is paid for.'},
-  r3:{title:'Specialist in Cardiology (m/f/d)',practice:'Practice Köln',spec:'Cardiology',hours:'Full-time',salary:'by agreement',
+  r3:{title:'Specialist in Cardiology (m/f/d)',practice:'Practice Köln',spec:'Cardiology',salary:'by agreement',
       must:['Specialist in cardiology','Echocardiography'],nice:['Interest in partnership'],why:'Start as an employed doctor with a path to partnership.'}
 };
 
 /* English display text for German sample data (display only; matching still uses the German originals) */
 RM.DICT = {
-  'Allgemeinmedizin':'General medicine','Kardiologie':'Cardiology','MFA (Kardiologie)':'MFA (cardiology)','Hausarzt':'Family doctor','Orthopädie':'Orthopaedics','Innere Medizin':'Internal medicine','Pädiatrie':'Paediatrics','Gynäkologie':'Gynaecology','Neurologie':'Neurology','Dermatologie':'Dermatology','Psychiatrie':'Psychiatry',
+  'Allgemeinmedizin':'General medicine','Kardiologie':'Cardiology','MFA (Kardiologie)':'MFA (cardiology)','Hausarzt':'Family doctor','Orthopädie':'Orthopaedics','Innere Medizin':'Internal medicine','Jeden Werktag, 6 Stunden pro Tag':'Every weekday, 6 hours a day','Zweimal pro Woche, 8:00 bis 12:00 Uhr':'Twice a week, 8:00 am to 12:00 noon','Einmal pro Woche, 6 Stunden':'Once a week, 6 hours','Pädiatrie':'Paediatrics','Gynäkologie':'Gynaecology','Neurologie':'Neurology','Dermatologie':'Dermatology','Psychiatrie':'Psychiatry',
   'Deutsch':'German','Deutsch C1, Russisch, Englisch':'German C1, Russian, English',
   'Facharzt Allgemeinmedizin, Düsseldorf, 9 Jahre Erfahrung, Teilzeit gewünscht.':'Specialist in general medicine, Düsseldorf, 9 years of experience, wants part-time.',
   'Facharzt Allgemeinmedizin, Neuss, Weiterbildungsermächtigung.':'Specialist in general medicine, Neuss, authorised to train residents.',
@@ -194,6 +194,7 @@ RM.DICT = {
   'Beispieldaten aus dem Szenario.':'Sample data from the scenario.','MFA, Beispieldaten.':'MFA, sample data.',
   'Praxis Beispiel':'Sample practice'
 };
+RM.HOURS = ['Jeden Werktag, 6 Stunden pro Tag','Zweimal pro Woche, 8:00 bis 12:00 Uhr','Einmal pro Woche, 6 Stunden'];
 RM.LOCATIONS = [{v:'Praxis Düsseldorf-Mitte',city:'Düsseldorf'},{v:'Praxis Köln',city:'Köln'}];
 RM.SPEC_BASE = ['Allgemeinmedizin','Innere Medizin','Kardiologie','Orthopädie','Pädiatrie','Gynäkologie','Neurologie','Dermatologie','Psychiatrie','MFA'];
 RM.EMP = [[/^Gemeinschaftspraxis /,'Group practice '],[/^Praxis /,'Practice '],[/^Hausarztzentrum /,'Family doctor centre '],[/^Hausarztpraxis /,'Family practice '],[/^Herzzentrum /,'Heart centre '],[/^Klinikum /,'Hospital '],[/^Orthopädie /,'Orthopaedics '],[/^Kardiologie /,'Cardiology ']];

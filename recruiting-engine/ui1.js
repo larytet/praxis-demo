@@ -102,7 +102,7 @@ RM.V.roles = function () {
     '<div class="card" id="role-editor"><div class="row" style="justify-content:space-between"><h2>' + h(RM.rf(r,'title') || L('Neue Stelle', 'New role')) + '</h2><div class="row">' + U.btn(L('KI-Entwurf', 'AI draft'), 'roleAI', {id:r.id}) + U.btn(L('Suche für diese Stelle', 'Search for this role'), 'roleSearch', {id:r.id}, 'pri') + '</div></div>' +
     '<div class="grid2">' + f('title', L('Titel', 'Title'), RM.rf(r,'title')) + locField(r) + specField(r) +
     '<label class="f"><span>' + L('Art der Stelle', 'Kind of position') + '</span><select data-c="rf" data-f="kind"><option value="employed"' + (r.kind === 'employed' ? ' selected' : '') + '>' + L('Angestellt', 'Employed') + '</option><option value="partner"' + (r.kind === 'partner' ? ' selected' : '') + '>' + L('Partnerschaft', 'Partner position') + '</option></select></label>' +
-    f('hours', L('Stunden', 'Hours'), RM.rf(r,'hours')) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + f('salary', L('Gehalt', 'Salary'), RM.rf(r,'salary')) +
+    hoursField(r) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + f('salary', L('Gehalt', 'Salary'), RM.rf(r,'salary')) +
     '<label class="f"><span>' + L('Status', 'Status') + '</span><select data-c="rf" data-f="state">' + Object.keys(RM.ROLE_STATE).map(function (s) { return '<option value="' + s + '"' + (r.state === s ? ' selected' : '') + '>' + h(RM.T(RM.ROLE_STATE[s])) + '</option>'; }).join('') + '</select></label></div>' +
     '<div class="grid2">' + ta('must', L('Muss-Kriterien (ein Eintrag pro Zeile, werden harte Filter)', 'Must-haves (one per line, become hard filters)'), RM.rf(r,'must'), 4) + ta('nice', L('Kann-Kriterien (geben Punkte)', 'Nice-to-haves (give points)'), RM.rf(r,'nice'), 4) + '</div>' +
     ta('why', L('Warum zu uns? (kommt in jede Nachricht)', 'Why join us? (goes into every message)'), RM.rf(r,'why'), 3) +
@@ -122,6 +122,10 @@ RM.ACT.roleSearch = function (el) {
   var r = RM.role(el.dataset.id), S = RM.S; S.ui.roleSel = r.id;
   S.ui.q = (/mfa|fachangestellte/i.test(r.title + r.spec) ? 'MFA' : r.spec ? 'Fachärzte ' + r.spec : RM.rf(r,'title')) + ' in ' + (RM.LOCATIONS.filter(function (x) { return x.v === r.practice; })[0] || {city:'Düsseldorf'}).city; S.ui.tab = 'pool'; S.ui.run = true; U.go('search');
 };
+function hoursField(r) {
+  var cur = r.hours || '', list = RM.HOURS.slice(); if (cur && list.indexOf(cur) < 0) list.push(cur);
+  return '<label class="f"><span>' + L('Arbeitszeit', 'Hours') + '</span><select data-c="rf" data-f="hours"><option value=""' + (cur ? '' : ' selected') + '>–</option>' + list.map(function (x) { return '<option value="' + h(x) + '"' + (x === cur ? ' selected' : '') + '>' + h(RM.tx(x)) + '</option>'; }).join('') + '</select></label>';
+}
 function locField(r) {
   var cur = r.practice || '', list = RM.LOCATIONS.map(function (x) { return x.v; });
   if (cur && list.indexOf(cur) < 0) list.push(cur);
