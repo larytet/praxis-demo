@@ -225,11 +225,26 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target.id === 'lk') { e.preventDefault(); RM.ACT.lookup({dataset:{c:''}}); }
   if (e.key === 'Escape') { if (S.ui.sel) { S.ui.sel = null; RM.render(); } else if (S.ui.bell) { S.ui.bell = false; RM.render(); } else if (S.ui.guide != null) RM.ACT.gEnd(); }
 });
+/* fisheye: no layout reads or writes while the pointer moves. Row centres are measured once, only transform and opacity change, one update per frame. */
+var FISH = {cl:null, rows:[], cy:[], last:[], y:0, raf:0, n:0};
+function fishMeasure(cl) {
+  var top = cl.getBoundingClientRect().top; FISH.cl = cl; FISH.rows = [].slice.call(cl.children); FISH.n = FISH.rows.length; FISH.last = [];
+  FISH.cy = FISH.rows.map(function (r) { var b = r.getBoundingClientRect(); return b.top - top + b.height / 2; });
+}
+function fishFrame() {
+  FISH.raf = 0; var cl = FISH.cl; if (!cl || !cl.isConnected) return;
+  var y = FISH.y - cl.getBoundingClientRect().top;
+  for (var i = 0; i < FISH.n; i++) {
+    var f = Math.max(0, 1 - Math.abs(FISH.cy[i] - y) / 120); f = Math.round(f * 20) / 20;
+    if (FISH.last[i] !== f) { FISH.last[i] = f; FISH.rows[i].style.setProperty('--f', f); }
+  }
+}
 document.addEventListener('pointermove', function (e) {
-  var cl = e.target.closest && e.target.closest('.cl.fish'); if (!cl) return; var rows = cl.children;
-  for (var i = 0; i < rows.length; i++) { var b = rows[i].getBoundingClientRect(), f = Math.max(0, 1 - Math.abs(b.top + b.height / 2 - e.clientY) / 110); rows[i].style.setProperty('--f', f.toFixed(2)); }
+  var cl = e.target.closest && e.target.closest('.cl.fish'); if (!cl) return;
+  if (FISH.cl !== cl || FISH.n !== cl.children.length) fishMeasure(cl);
+  FISH.y = e.clientY; if (!FISH.raf) FISH.raf = requestAnimationFrame(fishFrame);
 });
-document.addEventListener('pointerleave', function (e) { var cl = e.target.closest && e.target.closest('.cl.fish'); if (cl) for (var i = 0; i < cl.children.length; i++) cl.children[i].style.setProperty('--f', 0); }, true);
+document.addEventListener('pointerleave', function (e) { var cl = e.target.closest && e.target.closest('.cl.fish'); if (cl && cl === FISH.cl) { FISH.cy = FISH.cy.map(function () { return -1e6; }); fishFrame(); } }, true);
 
 RM.init = function () {
   RM.load(); RM.S.theme = RM.S.theme === 'dark' ? 'dark' : 'light'; RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
