@@ -163,7 +163,8 @@ the engine suggests switching that rule off.
   the AI provider must be checked. [added]
 - SET-6 **Calendar and meetings:** Google Calendar with Google Meet, Zoom.
 - SET-7 **Messaging:** email (Gmail or SMTP) and WhatsApp Business.
-- SET-8 Per integration: cost per use, daily limit, last error, health check.
+- SET-8 Per integration: price table (USE-2), daily limit, monthly budget,
+  last error, health check, and the usage and cost to date (5.12).
 - SET-9 **Fine-tuning:** per source, set the order in which sources are tried,
   the minimum data quality accepted, and when to stop (like a waterfall).
 - SET-10 Business-day calendar and quiet hours (state, time zone).
@@ -301,6 +302,53 @@ accuracy raises an alert and can be paused.
   template, suggest changing the template.
 - HIL-9 A global kill switch that returns everything to manual.
 
+### 5.12 Usage metering and billing validation [P1 metering, P2 validation]
+
+Third parties charge for data, AI and messaging. The engine keeps its own
+accurate record of what it used, so costs are visible and invoices can be
+checked.
+
+- USE-1 **Meter every billable call** to a third party before the result is
+  used. One record per call: integration, operation, time, role, candidate,
+  who or which rule triggered it, units used (calls, credits, tokens,
+  messages), the unit price in force at that time, and the outcome (hit, miss,
+  error, duplicate, retry).
+- USE-2 **Price table per integration:** unit prices, free allowance, tiers,
+  and whether a miss is charged (some tools charge only on a hit). Versioned
+  with effective dates, so old usage is priced at the old price.
+- USE-3 **AI usage:** record input and output tokens for every AI call from
+  the usage data the provider returns, with the model name and the price.
+- USE-4 **Cost views:** by integration, role, practice, candidate, day and
+  month. Cost per hire and cost per verified correct contact (spend divided by
+  results that turned out accurate, linked to the accuracy metric in 5.10).
+- USE-5 **Budgets:** monthly budget per integration and in total. A warning at
+  a set share (default 80 percent). At the limit the engine stops that source
+  and asks a person before continuing.
+- USE-6 **Own counter versus provider counter:** where a provider offers a
+  usage or credits endpoint, compare it with our meter daily and flag drift.
+- USE-7 **Append-only log:** usage records are never edited. Corrections are
+  new records. Keep them for the period the accountant requires (to be
+  confirmed).
+- USE-8 **Optional billing validation:** import a vendor invoice or usage
+  statement (CSV, PDF or API). Compare it with our records per period and per
+  line. Classify each difference:
+  - matched
+  - vendor charged more or less than our count
+  - price differs from the price table
+  - charge for a miss, an error or a retry that should be free
+  - duplicate charge
+  - item we have no record of
+  A small tolerance (default 2 percent) avoids noise.
+- USE-9 Where a vendor gives totals only, compare the total and flag
+  differences. The detail is marked "not verifiable".
+- USE-10 **Dispute draft:** for a difference, the engine prepares a message
+  to the vendor with the evidence (the list of calls). A person reviews and
+  sends it. Status per dispute: draft, sent, credited, rejected.
+- USE-11 **Alerts:** usage spike, calls after a source was paused, a source
+  that charges for misses, a budget reached, an invoice that does not match.
+- USE-12 Export for the accountant (CSV) and a period close that locks the
+  month.
+
 ## 6. Non-functional requirements
 
 - NFR-1 German and English interface. German is the default.
@@ -318,6 +366,9 @@ accuracy raises an alert and can be paused.
 - NFR-12 Decision memory stores only what is needed for the rules. It holds no
   free-text candidate data beyond the context fields.
 - NFR-13 Rules and decisions can be exported and deleted.
+- NFR-14 Usage metering must not lose records. If metering fails, the call is
+  not made (billing accuracy comes before speed).
+- NFR-15 Usage records hold no candidate text. They hold identifiers only.
 
 ## 7. Legal notes (to be checked with a lawyer)
 
@@ -352,6 +403,7 @@ accuracy raises an alert and can be paused.
 | Decision and offer | Low. Scorecard and offer status. |
 | After the decision | Low. Checklist and notice-period timer. |
 | Metrics | Low. One page with the five metrics. |
+| Usage and billing | Medium. Cost per integration, budgets, an invoice-versus-usage comparison with sample differences. |
 | Decision memory and suggestions | Medium. Decisions view, Suggestions inbox, rule editor with evidence. |
 
 ### 8.2 Show me and Guide me
@@ -362,6 +414,10 @@ accuracy raises an alert and can be paused.
   how the screen reacts, for example: a doctor replies "interested", an email
   bounces, a reminder becomes due, a candidate says "not looking", the owner
   accepts a message, a burst of 40 new matches arrives, a source goes offline.
+- **Billing scenarios:** a vendor invoice arrives with a duplicate charge, a
+  charge for a miss, and a price that differs from the table. The comparison
+  flags each one and the engine drafts a dispute for the owner to review. A
+  budget reaches 80 percent and then 100 percent.
 - **Learning scenarios:** the staff approves the same follow-up several times
   and a suggestion appears in the Suggestions inbox. Accept it and watch the
   next follow-up run with an undo window. Override an automatic action twice
@@ -433,6 +489,8 @@ before a build decision.
    Who may approve an automation rule?
 7. Does he need approvals for employing a doctor (statutory insurance)?
 8. Which calendar and video tool does the practice use?
+9. What monthly budget for third-party data and AI? Who receives the invoices
+   and checks them?
 
 ## 11. Related
 
