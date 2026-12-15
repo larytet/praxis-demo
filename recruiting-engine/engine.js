@@ -135,6 +135,40 @@ RM.filterSort = function (list) {
   return out;
 };
 
+/* ---------- eligibility, permits, salary reference ---------- */
+RM.eligOf = function (c) {
+  c.elig = c.elig || {}; var pay = RM.S.settings.payer, list = [];
+  RM.ELIG.forEach(function (it) {
+    if (it.who === 'doctor' && c.prof !== 'doctor') return;
+    if (!c.elig[it.k]) {
+      var st = 'open';
+      if (it.k === 'permit') st = 'na';
+      if (it.k === 'kv') st = pay === 'statutory' ? 'open' : 'na';
+      if (it.k === 'sidejob') st = (c.own === false && /klinik|mvz/i.test(c.employer || '')) ? 'open' : 'na';
+      if (it.k === 'clearance') st = 'na';
+      c.elig[it.k] = {st:st, date:null};
+    }
+    list.push({it:it, v:c.elig[it.k]});
+  });
+  return list;
+};
+RM.eligSummary = function (c) { var l = RM.eligOf(c).filter(function (x) { return x.v.st !== 'na'; }); return {done:l.filter(function (x) { return x.v.st === 'received'; }).length, total:l.length}; };
+RM.criticalOpen = function (c) { return RM.eligOf(c).filter(function (x) { return x.it.crit && x.v.st !== 'received' && x.v.st !== 'na'; }); };
+RM.earliestStart = function (c) {
+  var lead = RM.S.settings.lead, now = RM.now(), best = null, why = [];
+  RM.eligOf(c).forEach(function (x) {
+    if (!x.it.lead || x.v.st === 'received' || x.v.st === 'na') return;
+    var base = x.v.st === 'requested' && x.v.date ? new Date(x.v.date) : now, d = new Date(base.getTime() + (lead[x.it.lead] || 6) * 7 * 864e5);
+    why.push({k:x.it.k, d:d}); if (!best || d > best) best = d;
+  });
+  return {date:best, why:why};
+};
+RM.euro = function (str) { var m = String(str || '').replace(/\./g, '').match(/\d{4,6}/); return m ? +m[0] : null; };
+RM.salaryNote = function (prof, str) {
+  var ref = RM.S.settings.salaryRef[prof === 'mfa' ? 'mfa' : 'doctor'], v = RM.euro(str), low = v !== null && v < ref[0];
+  return {ref:ref, low:low, v:v};
+};
+
 /* ---------- metering and budgets ---------- */
 RM.spend = function (int) { var t = 0; RM.S.usage.forEach(function (u) { if (!int || u.int === int) t += u.cost; }); return t; };
 RM.pct = function (int) { var b = int ? RM.S.settings.budgets[int] : RM.S.settings.budgets._total; return b ? RM.spend(int) / b * 100 : 0; };

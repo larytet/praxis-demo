@@ -312,7 +312,10 @@ the engine suggests switching that rule off.
   (Niederlassung) can be excluded or included. Values: no (employed), yes,
   unknown. Sources that cannot tell (job networks, boards) give "unknown",
   and those people are kept with a visible "unknown" tag, not dropped. The
-  statutory insurance register is the best source for this value. A role can
+  statutory insurance register is the best source for this value, but it
+  lists only doctors with statutory approval. Doctors who work only with
+  private patients are missing there, so the chamber register is also needed.
+  A role can
   set "only doctors without own practice" as its default. [P1]
 - SRC-20 **Several specialties in one search:** "Innere Medizin oder
   Allgemeinmedizin" matches either. Each specialty is a chip. [P1]
@@ -372,11 +375,57 @@ the engine suggests switching that rule off.
 
 ### 5.8 Decision and offer [P2, light]
 - OFR-1 Scorecard per interviewer and a simple shortlist comparison.
-- OFR-2 Document checklist (Approbation, certificates, references).
+- OFR-2 Document checklist (Approbation, certificates, references). See 5.8.1.
 - OFR-3 Offer record: salary, hours, start date, expiry date, status.
 - OFR-4 Negotiation notes.
 - OFR-5 Rejection messages with polite templates.
 - OFR-6 Closing the role when filled (ROL-6).
+
+### 5.8.1 Eligibility, permits and pay reference [P1]
+Between the interview and the offer, and often long before the start date,
+each hire needs checks that decide *whether* and *when* the person can start.
+Practice type matters: the first practices serve mainly private patients.
+
+- ELG-1 **Checklist per candidate** with a status for each item: open,
+  requested, received, not needed, plus a date. Items for doctors: medical
+  licence (Approbation, or only a temporary permit), specialist title
+  recognised, language level or medical language exam, residence and work
+  permit (non-EU), statutory insurance association approval, side job or
+  hours at the current employer, vaccination proof (measles, hepatitis B),
+  certificates (ultrasound, X-ray, emergency medicine), police clearance if
+  the role needs it. Items for MFAs: vaccination proof, permit, clearance.
+- ELG-2 **Items needed for an offer:** licence, specialist title and language
+  for doctors. The offer card shows what is still open. A person can still
+  decide to send, with the warning visible.
+- ELG-3 **Practice type setting:** private patients only, mainly private, or
+  many statutory patients. For private-only and mainly private practices the
+  statutory insurance association approval defaults to "not needed" (a person
+  can switch it on per candidate). For statutory practices it defaults to
+  "open". Whether a doctor in a private practice still needs any approval
+  must be confirmed with the chamber and the association.
+- ELG-4 **Lead times:** each item that takes time has a configurable lead
+  time in weeks (defaults: recognition 12, residence permit 8, statutory
+  approval 6). The date of the request plus the lead time gives the
+  **earliest possible start**. If it is later than the planned start, the
+  candidate and the role show a warning and an alert goes to the owner.
+- ELG-5 **Current employer:** side-job approval and reduced hours for doctors
+  who stay part-time in a hospital. Linked to the notice period (AFT-2).
+- ELG-6 **Region:** the competent chamber and association depend on the
+  practice location (Düsseldorf, Köln, Mönchengladbach are likely in the
+  Nordrhein area). The checklist names the body. To be confirmed.
+- ELG-7 **Documents** are listed with status only. The mock stores no files.
+  A real system keeps them in a protected store with deletion dates.
+- ELG-8 **Pay reference:** the role and the offer show an example reference
+  range for MFAs (collective agreement with the MFA association) and for
+  hospital doctors (TV-Ärzte). A soft warning appears when the offered salary
+  is below the range. The values are editable, are not binding for private
+  practices, and must be replaced with the current tables. They are examples
+  in the mock.
+- ELG-9 **Union membership is never stored** (special category of personal
+  data, DSGVO Art. 9). Collective agreements are used only as a pay
+  reference.
+- ELG-10 **Trial day** (Probearbeiten) is a step before the offer, mostly for
+  MFAs (see states in 4.2).
 
 ### 5.9 After the decision [P2, light]
 - AFT-1 Status: contract signed, in notice period, pre-boarding, started.
@@ -501,6 +550,14 @@ checked.
   duties need checking.
 - Draft EU guidance (May 2026) would require AI agents that contact people to
   say they are AI. Unconfirmed.
+- Employing foreign-trained doctors can need recognition of the licence, a
+  language exam and a residence permit. Rules and times change. Check with the
+  chamber and the immigration office.
+- Whether employing a doctor in a private-patient practice needs any approval
+  from the statutory insurance association must be confirmed (ELG-3).
+- Union membership is special-category data. Do not record it (ELG-9).
+- Equal treatment law (AGG) applies to the role text and to rejection
+  messages. Use a lawyer-checked template.
 - Fully automated decisions about people may be restricted (DSGVO Art. 22).
   Human review of every decision about a candidate is the default here. Which
   routine steps may become automatic needs a legal check.
@@ -516,6 +573,7 @@ checked.
 | Search and match | **High.** Scan, scores, verification, brief with register presence, free-text search in the pool and across sources, sort, filter, views. |
 | Contact and follow-up | Medium. Templates, approval, reminder timer. |
 | Replies | Medium. Classification and edge cases. |
+| Eligibility and permits | Medium. Checklist per candidate, lead times with earliest possible start, practice type setting, pay reference (example values). |
 | Screening call | Low. One card with a checklist. |
 | Scheduling | Low. Slot picker and a calendar link. |
 | Decision and offer | Low. Scorecard and offer status. |
@@ -681,6 +739,13 @@ before a build decision.
 11. What counts as "own practice": a registered Niederlassung, a share in a
     group practice, or both? Are doctors with a part-time own practice and a
     part-time employment in or out?
+12. Practice type: private patients only, or also some statutory patients?
+    (Decides whether the association approval matters.)
+13. Does he employ or plan to employ foreign-trained or non-EU doctors? Who
+    handles recognition and permits today?
+14. Which pay tables should be the reference: MFA collective agreement,
+    TV-Ärzte, or his own scale?
+15. Is a trial day normal for MFAs and doctors?
 
 ## 11. Related
 
