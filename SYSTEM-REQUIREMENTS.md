@@ -158,9 +158,27 @@ the engine suggests switching that rule off.
   verification services). Keys are stored in Settings, never shown in full.
 - SET-4 **MCP servers:** list the available MCP servers, connect or disconnect
   them, and show which tools each provides.
-- SET-5 **AI provider:** Claude through an API key in Settings. Optionally
-  sign in through the clinic's Google account (SSO). How Google SSO relates to
-  the AI provider must be checked. [added]
+- SET-5 **AI provider and model:** a drop-down list of supported providers,
+  in three groups: (a) hosted models through an API (Claude is the default;
+  others such as GPT, Gemini, Mistral), (b) open-weight models (for example
+  Llama, Mistral open models, Qwen, gpt-oss, Gemma, DeepSeek) through a hosting
+  provider, with preference for German and EU hosts, (c) open-weight models on
+  the owner's own hardware (on-premises) through a local server such as Ollama,
+  vLLM, llama.cpp or NVIDIA NIM, or any OpenAI-compatible endpoint with a
+  configurable address. Then a model list for the chosen provider. Optionally a
+  different model per task (understand a query, matching and brief, email
+  draft, reply classification), because a small cheap model may be enough for
+  classifying. The screen shows where the data goes (own hardware, EU, or
+  outside the EU) and warns when candidate personal data would leave the EU: a
+  data processing agreement and a lawful basis for transfer are needed. The
+  provider list is an example. Availability, regions, prices and terms must be
+  checked. Optionally sign in through the clinic's Google account (SSO); how
+  Google SSO relates to the AI provider must be checked. [added]
+- SET-5a **Compare models before switching:** AI accuracy (5.10) is stored per
+  model, so a new model, also an open-weight or on-premises one, can be
+  compared with the current one on real accept, edit and reject rates. Open
+  models differ strongly in quality and German ability. A model switch is
+  approved by the owner.
 - SET-6 **Calendar and meetings:** Google Calendar with Google Meet, Zoom.
 - SET-7 **Messaging:** email (Gmail or SMTP) and WhatsApp Business.
 - SET-8 Per integration: price table (USE-2), daily limit, monthly budget,

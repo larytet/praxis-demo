@@ -221,9 +221,36 @@ RM.OFFER_SAL = ['3.000 € brutto', '3.250 € brutto', '3.500 € brutto', '9.0
 RM.CRIT = ['Facharzt Allgemeinmedizin', 'Facharzt Kardiologie', 'Facharzt', 'Approbation', 'Deutsch B2', 'Deutsch C1', 'Weiterbildungsermächtigung', 'Sonografie', 'Echokardiographie', 'Notfallmedizin', 'Palliativmedizin', 'Erfahrung mit Telemedizin', 'Interesse an Partnerschaft', 'Abgeschlossene MFA-Ausbildung', 'Erfahrung mit Abrechnung', 'Erfahrung in der Abrechnung', 'Impfmanagement', 'Laborerfahrung', 'EKG', 'Praxis-EDV-Kenntnisse', 'Teamfähigkeit', 'Führerschein'];
 RM.seedAiLog = function () {
   var spec = {draft:{same:14, minor:9, major:4, rejected:2}, candidate:{same:22, minor:0, major:5, rejected:6}, reply:{same:27, minor:0, major:3, rejected:0}}, out = [], i = 0;
-  Object.keys(spec).forEach(function (k) { Object.keys(spec[k]).forEach(function (o) { for (var n = 0; n < spec[k][o]; n++) { out.push({t:RM.daysAgo(2 + (i++ % 40)), kind:k, out:o, sample:true}); } }); });
+  Object.keys(spec).forEach(function (k) { Object.keys(spec[k]).forEach(function (o) { for (var n = 0; n < spec[k][o]; n++) { out.push({t:RM.daysAgo(2 + (i++ % 40)), kind:k, out:o, sample:true, model:'claude-sonnet-5-5'}); } }); });
   return out;
 };
+/* AI providers and models: examples. Availability, regions, prices and terms must be checked before use. */
+RM.AI_GROUPS = {api:['Gehostete Modelle (API)', 'Hosted models (API)'], open:['Offene Modelle über einen Hosting-Anbieter', 'Open-weight models through a hosting provider'], onprem:['Auf eigener Hardware (On-Premises)', 'On your own hardware (on-premises)']};
+var OPEN_FAM = [['llama', 'Llama (Meta)'], ['mistral-open', 'Mistral (open models)'], ['qwen', 'Qwen (Alibaba)'], ['gpt-oss', 'gpt-oss (OpenAI, open weights)'], ['gemma', 'Gemma (Google)'], ['deepseek', 'DeepSeek']];
+var LS = [['large', 'Large model (best quality)'], ['small', 'Small model (fast, cheap)']];
+RM.AI_PROVIDERS = [
+  {id:'anthropic', g:'api', n:'Anthropic (Claude)', loc:'us_eu', models:[['claude-fable-5-2', 'Claude Fable 5.2 (most capable)'], ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (balanced)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (fast, cheap)']]},
+  {id:'openai', g:'api', n:'OpenAI (GPT)', loc:'us_eu', models:LS},
+  {id:'google', g:'api', n:'Google (Gemini)', loc:'us_eu', models:LS},
+  {id:'mistral', g:'api', n:'Mistral AI (France)', loc:'eu', models:LS},
+  {id:'ionos', g:'open', n:'IONOS AI Model Hub (Germany)', loc:'eu', models:OPEN_FAM},
+  {id:'stackit', g:'open', n:'STACKIT AI Model Serving (Germany)', loc:'eu', models:OPEN_FAM},
+  {id:'ovh', g:'open', n:'OVHcloud AI Endpoints (EU)', loc:'eu', models:OPEN_FAM},
+  {id:'scaleway', g:'open', n:'Scaleway Generative APIs (EU)', loc:'eu', models:OPEN_FAM},
+  {id:'bedrock', g:'open', n:'Amazon Bedrock (EU regions)', loc:'eu', models:OPEN_FAM},
+  {id:'azure', g:'open', n:'Azure AI Foundry (EU regions)', loc:'eu', models:OPEN_FAM},
+  {id:'vertex', g:'open', n:'Google Vertex AI Model Garden', loc:'eu', models:OPEN_FAM},
+  {id:'hf', g:'open', n:'Hugging Face Inference Endpoints', loc:'us_eu', models:OPEN_FAM},
+  {id:'together', g:'open', n:'Together AI', loc:'us', models:OPEN_FAM},
+  {id:'fireworks', g:'open', n:'Fireworks AI', loc:'us', models:OPEN_FAM},
+  {id:'groq', g:'open', n:'Groq', loc:'us', models:OPEN_FAM},
+  {id:'ollama', g:'onprem', n:'Ollama (local server)', loc:'own', models:OPEN_FAM, ep:'http://localhost:11434'},
+  {id:'vllm', g:'onprem', n:'vLLM server', loc:'own', models:OPEN_FAM, ep:'http://gpu-server:8000/v1'},
+  {id:'llamacpp', g:'onprem', n:'llama.cpp / LM Studio', loc:'own', models:OPEN_FAM, ep:'http://localhost:1234/v1'},
+  {id:'nim', g:'onprem', n:'NVIDIA NIM', loc:'own', models:OPEN_FAM, ep:'http://nim-server:8000/v1'},
+  {id:'custom', g:'onprem', n:'Other OpenAI-compatible endpoint', loc:'own', models:OPEN_FAM, ep:'https://'}
+];
+RM.AI_TASKS = [['parse', 'Suchanfrage verstehen', 'Understand a search query'], ['match', 'Passung und Brief', 'Matching and brief'], ['draft', 'E-Mail-Entwurf', 'Email draft'], ['classify', 'Antworten einordnen', 'Classify replies']];
 RM.HOURS = ['Jeden Werktag, 6 Stunden pro Tag','Zweimal pro Woche, 8:00 bis 12:00 Uhr','Einmal pro Woche, 6 Stunden'];
 RM.LOCATIONS = [{v:'Praxis Düsseldorf-Mitte',city:'Düsseldorf'},{v:'Praxis Köln',city:'Köln'},{v:'Praxis Mönchengladbach',city:'Mönchengladbach'}];
 RM.ELIG = [
@@ -297,7 +324,7 @@ RM.seed = function () {
       nets:RM.NETS.map(function (r) { return {id:r.id,on:r.on}; }),
       mcps:RM.MCPS.map(function (r) { return {id:r.id,on:r.on}; }),
       google:RM.GOOGLE.map(function (r) { return {id:r.id,on:r.on}; }),
-      ai:'claude', followDays:2, state:'NRW', stuckDays:5, openDays:30, offerDays:5, poolMonths:6,
+      ai:'claude', aiProv:'anthropic', aiModel:'claude-sonnet-5-5', aiEndpoint:'', aiTask:{parse:'', match:'', draft:'', classify:''}, followDays:2, state:'NRW', stuckDays:5, openDays:30, offerDays:5, poolMonths:6,
       budgets:JSON.parse(JSON.stringify(RM.BUDGET)), tol:2, order:['email_finder','phone_dir','places'], kill:false,
       thresholds:{n:5, pct:90}, payer:'mainly', lead:{kv:6, permit:8, recog:12}, salaryRef:{mfa:[2800, 3600], doctor:[6500, 9500]}
     },

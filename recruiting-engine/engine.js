@@ -158,7 +158,9 @@ RM.editMag = function (a, b) {
   var ch = 1 - m[x.length][y.length] / Math.max(x.length, y.length);
   return ch === 0 ? 'same' : ch < 0.2 ? 'minor' : 'major';
 };
-RM.aiOut = function (kind, out, detail) { var S = RM.S; S.aiLog = S.aiLog || []; S.aiLog.unshift({t:RM.now().toISOString(), kind:kind, out:out, detail:detail || '', sample:false}); };
+RM.aiOut = function (kind, out, detail) { var S = RM.S; S.aiLog = S.aiLog || []; S.aiLog.unshift({t:RM.now().toISOString(), kind:kind, out:out, detail:detail || '', sample:false, model:S.settings.aiModel}); };
+RM.aiByModel = function () { var m = {}; (RM.S.aiLog || []).forEach(function (e) { var k = e.model || 'claude-sonnet-5-5'; m[k] = m[k] || {n:0, ok:0, same:0}; m[k].n++; if (e.out === 'same' || e.out === 'minor') m[k].ok++; if (e.out === 'same') m[k].same++; }); return m; };
+RM.aiModelName = function (id) { var n = id; RM.AI_PROVIDERS.forEach(function (p) { p.models.forEach(function (m) { if (m[0] === id) n = m[1]; }); }); return n; };
 RM.aiCandidate = function (c, newState) {
   if (c.state !== 'matched' && c.state !== 'found') return;
   var rec = c.score >= 80;
