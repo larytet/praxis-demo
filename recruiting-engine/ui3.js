@@ -270,7 +270,7 @@ window.addEventListener('resize', function () { drawMini(); });
 RM.afterRender = function () { FISH.y = null; FISH.last = []; FISH.cl = null; drawMini(); };
 
 RM.init = function () {
-  RM.load(); if (!RM.THEMES.some(function (x) { return x[0] === RM.S.theme; })) RM.S.theme = 'light'; RM.S.themeLight = RM.S.themeLight || 'light'; RM.S.themeDark = RM.S.themeDark || 'dark'; RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
+  RM.load(); if (!RM.THEMES.some(function (x) { return x[0] === RM.S.theme; })) RM.S.theme = 'light'; RM.S.themeCustom = RM.S.themeCustom || {}; RM.S.themeLight = RM.S.themeLight || 'light'; RM.S.themeDark = RM.S.themeDark || 'dark'; RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
   var run = RM.S.ui.run; RM.S.ui.run = false; RM.scanTimers(); RM.render(); if (run) RM.ACT.run();
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', RM.init); else RM.init();

@@ -178,6 +178,13 @@ the engine suggests switching that rule off.
   themes (default Light). The top-bar button switches between the chosen light
   and the chosen dark theme. All themes must keep text contrast readable
   (WCAG AA), including the status colours. The choice is stored per user.
+  **Easy fine-tuning:** every theme can be adjusted in Settings with colour
+  pickers (page background, cards, secondary areas, text, secondary text,
+  borders, accent). The change applies live, is stored per theme and per
+  user, and can be reset to the original theme in one click. The screen warns
+  when a change makes text hard to read (contrast below WCAG AA). Optional:
+  a logo and a background image for the practice. Texts of the settings follow
+  the i18n rule (NFR-1).
 - SET-5a **Compare models before switching:** AI accuracy (5.10) is stored per
   model, so a new model, also an open-weight or on-premises one, can be
   compared with the current one on real accept, edit and reject rates. Open
@@ -560,7 +567,7 @@ checked.
 
 ## 6. Non-functional requirements
 
-- NFR-1 German and English interface. German is the default.
+- NFR-1 German and English interface. German is the default. **Internationalisation (i18n):** no text is fixed in the code. Every screen text, message, email template, list value (titles, hours, specialties, reasons) and date, number and currency format comes from translation files per language (key plus text), so a new language is added by adding a file, without code changes. Both languages are kept in step, with a check for missing keys. The language is chosen per user, and message templates exist per language (CON-2). Texts that a language model generates follow the language of the candidate. (The mock keeps both texts next to each other in the code. The product uses translation files.)
 - NFR-2 Data stored in the EU.
 - NFR-3 Every message has an easy opt-out, honoured immediately.
 - NFR-4 Do-not-contact list. Deletion on request.
