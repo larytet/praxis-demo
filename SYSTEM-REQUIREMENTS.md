@@ -24,7 +24,6 @@ has many functions that are not needed here.
   contact them automatically, select the right ones for a personal contact.
 - Product ideas from Arkady (engine design, integrations, follow-up rules,
   metrics, human in the loop by default, learning from staff decisions).
-- UI ideas from an internal "Notification Center" mock (section 8.3).
 - Items marked **[added]** are our own additions and are not confirmed.
 - **[P1]** = needed from day one. **[P2]** = later.
 
@@ -179,8 +178,9 @@ the engine suggests switching that rule off.
 - SRC-6 **Sort** by name, by role (job ad), by most recent publication, by
   accuracy of the contact data, by score.
 - SRC-7 **Filter** by role, state, source, verified status, location, score.
-- SRC-8 **Views** (section 8.3): one line, compact, full, and name plus contact
-  details only. Fisheye magnification for long lists.
+- SRC-8 **Views:** one line, compact, full, and name plus contact details
+  only. Fisheye magnification (the row under the pointer is enlarged) for long
+  lists.
 - SRC-9 Bulk actions: approve for contact, park, reject.
 - SRC-10 Credit or cost counter per search.
 
@@ -347,31 +347,6 @@ accuracy raises an alert and can be paused.
   and watch the engine suggest switching the rule off.
 - **Inner works panel:** for each screen, show where the data comes from, which
   integration or AI step is used, and a live event log of what the server did.
-
-### 8.3 UI ideas taken from the Notification Center mock
-
-Source: an internal artifact (an alert panel for a trading product). Only the
-interaction patterns are reused, not its content or branding.
-
-- **Density toggle** for lists: one line, compact, full. Added here: a fourth
-  view with name and contact details only.
-- **Fisheye:** the row under the pointer is magnified, the others shrink, for
-  scanning long candidate lists.
-- **Scroll strip (minimap)** beside the list, coloured by score or state, with
-  a window showing the current position. Click or drag to jump.
-- **Filter chips with counts** (by state, score, source) and a "Showing" line
-  with removable filters. Click a tag in a row to filter by it.
-- **Sort control** as a segmented button.
-- **Unread and read** states for replies, with a bell and a badge for
-  "follow-ups due". Opening a row does not mark it as read.
-- **Toasts** for time-critical events and a sound option.
-- **Expand in place** with fields, quick actions and a small history log.
-- **Resizable and detachable panel** (optional).
-- **Preferences page** with switches for alert types and minimum urgency.
-- **Show me panel** with scenarios and an event log, as in 8.2.
-- **Offline and conflict states** (a source is offline, two people changed the
-  same candidate).
-- **Theme switch** (light and dark).
 
 ## 9. Competitive space
 
