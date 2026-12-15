@@ -7,8 +7,18 @@ RM.rerender = function () {};
 RM.tmp = { ext: null, lookup: null };
 
 /* ---------- persistence ---------- */
+RM.migrate = function (s) {
+  var f = RM.seed();
+  function fill(a, b) { for (var k in b) { if (a[k] === undefined) a[k] = JSON.parse(JSON.stringify(b[k])); else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') fill(a[k], b[k]); } }
+  fill(s.settings = s.settings || {}, f.settings); fill(s.ui = s.ui || {}, f.ui);
+  ['theme', 'lang', 'view'].forEach(function (k) { if (s[k] === undefined) s[k] = f[k]; });
+  f.roles.forEach(function (r) { var o = s.roles.filter(function (x) { return x.id === r.id; })[0]; if (!o) s.roles.push(r); else fill(o, {radius:r.radius, noOwn:r.noOwn}); });
+  f.cands.forEach(function (c) { if (!s.cands.some(function (x) { return x.id === c.id; })) s.cands.push(c); });
+  s.cands.forEach(function (c) { if (c.own === undefined) c.own = null; if (c.elig === undefined) c.elig = null; });
+  return s;
+};
 RM.load = function () {
-  try { var raw = localStorage.getItem(KEY); if (raw) { var s = JSON.parse(raw); if (s && s.v === 1) { RM.S = s; return; } } } catch (e) {}
+  try { var raw = localStorage.getItem(KEY); if (raw) { var s = JSON.parse(raw); if (s && s.v === 1) { RM.S = RM.migrate(s); return; } } } catch (e) {}
   RM.S = RM.seed();
 };
 RM.save = function () { try { localStorage.setItem(KEY, JSON.stringify(RM.S)); } catch (e) {} };
