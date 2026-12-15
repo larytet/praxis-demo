@@ -296,7 +296,7 @@ RM.seed = function () {
       budgets:JSON.parse(JSON.stringify(RM.BUDGET)), tol:2, order:['email_finder','phone_dir','places'], kill:false,
       thresholds:{n:5, pct:90}, payer:'mainly', lead:{kv:6, permit:8, recog:12}, salaryRef:{mfa:[2800, 3600], doctor:[6500, 9500]}
     },
-    ui:{q:'',scope:'pool',scopeIds:[],roleSel:'',filters:{},sort:'score',density:'compact',fish:false,sel:null,tab:'pool',pub:null,thread:null,pipeSel:null,
+    ui:{q:'',scope:'all',srcInit:true,scopeIds:[],roleSel:'',filters:{},sort:'score',density:'compact',fish:false,sel:null,tab:'pool',pub:null,thread:null,pipeSel:null,
         slow:null, offline:null, closedBell:true}
   };
 };

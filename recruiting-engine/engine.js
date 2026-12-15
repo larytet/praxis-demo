@@ -15,6 +15,7 @@ RM.migrate = function (s) {
   f.roles.forEach(function (r) { var o = s.roles.filter(function (x) { return x.id === r.id; })[0]; if (!o) s.roles.push(r); else fill(o, {radius:r.radius, noOwn:r.noOwn}); });
   f.cands.forEach(function (c) { if (!s.cands.some(function (x) { return x.id === c.id; })) s.cands.push(c); });
   var oldH = {'Teilzeit oder Vollzeit':RM.HOURS[1], 'Vollzeit':RM.HOURS[0]}; s.roles.forEach(function (r) { if (oldH[r.hours]) r.hours = oldH[r.hours]; });
+  if (!s.ui.srcInit) { s.ui.scope = 'all'; s.ui.scopeIds = []; s.ui.srcInit = true; }
   s.cands.forEach(function (c) { if (c.own === undefined) c.own = null; if (c.elig === undefined) c.elig = null; });
   return s;
 };
