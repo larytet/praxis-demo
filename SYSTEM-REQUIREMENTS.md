@@ -142,9 +142,15 @@ the engine suggests switching that rule off.
 - ROL-8 Publish the role to job forums through an integration. [P2]
 
 ### 5.2 Settings and integrations [P1]
-- SET-1 **Registers:** configure which public registers and directories are
-  scanned (for example regional doctor directories). Availability and terms of
-  each source must be checked.
+- SET-1 **Registers:** a drop-down list of registers and directories to scan,
+  with a check box per entry, so several can be active. Each entry shows its
+  coverage (doctors, MFAs, region), its access type (public search page, API,
+  file) and a connection status. The list ships with example entries, such as
+  regional doctor directories of the statutory insurance associations and the
+  regional medical chambers, plus national doctor search pages. Which registers
+  exist, what they publish and the terms of use must be checked before they
+  are listed as real. "Add register" accepts a custom entry (name, URL or API,
+  fields it provides). In the mock the entries are fictional.
 - SET-2 **Job forums and networks:** LinkedIn, XING (the German-language
   alternative), and job boards. Each has an on/off switch, a connection status
   and a test button.
@@ -171,18 +177,33 @@ the engine suggests switching that rule off.
   doctor registers. Where available, correct address and phone number. Also
   search phone directories and the web. Mark each field as verified, corrected
   or unverified. MFAs are not in public registers, so this applies to doctors
-  only (to be confirmed).
+  only (to be confirmed). The registers used are the ones selected in SET-1.
 - SRC-4 **Optional background brief:** check the name against professional
   publications and compile a short brief for the interview. [P2]
 - SRC-5 Duplicate detection across sources.
 - SRC-6 **Sort** by name, by role (job ad), by most recent publication, by
   accuracy of the contact data, by score.
-- SRC-7 **Filter** by role, state, source, verified status, location, score.
+- SRC-7 **Filter** by role, state, source, register, verified status,
+  location, score.
 - SRC-8 **Views:** one line, compact, full, and name plus contact details
   only. Fisheye magnification (the row under the pointer is enlarged) for long
   lists.
 - SRC-9 Bulk actions: approve for contact, park, reject.
 - SRC-10 Credit or cost counter per search.
+- SRC-11 **Register presence in the candidate brief.** The brief has a
+  "Registers" block that states clearly, for every active register, whether
+  the candidate appears in it:
+  - Found, Not found, Not checked yet, or Check failed (source offline)
+  - the register name, the date checked and a link to the entry
+  - which fields matched (name, specialty, address, phone) and a match
+    confidence, with a note if the entry may be a different person with the
+    same name
+  - which contact details came from that register and whether they differ
+    from the profile (and were corrected or left as they were)
+  Short badges for the registers where the candidate was found also appear in
+  the list views (SRC-8), and the list can be filtered by register (SRC-7).
+  Candidates who appear in no register stay usable and are marked
+  "unverified".
 
 ### 5.4 Contact and follow-up [P1]
 - CON-1 Sending channels: email when an address exists (marked **verified by a
@@ -323,7 +344,7 @@ accuracy raises an alert and can be paused.
 |---|---|
 | Roles | **High.** Full editor, requirement lists, AI help, several roles. |
 | Settings and integrations | **High.** Sources, keys, MCPs, AI, calendar, messaging, tuning, health. |
-| Search and match | **High.** Scan, scores, verification, brief, sort, filter, views. |
+| Search and match | **High.** Scan, scores, verification, brief with register presence, sort, filter, views. |
 | Contact and follow-up | Medium. Templates, approval, reminder timer. |
 | Replies | Medium. Classification and edge cases. |
 | Screening call | Low. One card with a checklist. |
