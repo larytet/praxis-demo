@@ -75,11 +75,11 @@ RM.GOOGLE = [
 ];
 
 RM.SPECS = [ /* synonym groups for free-text search */
-  {k:'allg',w:['allgemeinmedizin','allgemeinmediziner','allgemeinmedizinerin','hausarzt','hausärztin','hausaerztin','allgemeinarzt','general practitioner','gp','family doctor']},
+  {k:'allg',w:['allgemeinmedizin','allgemeinmediziner','allgemeinmedizinerin','hausarzt','hausärztin','hausaerztin','allgemeinarzt','general practitioner','gp','family doctor','general medicine','general practice']},
   {k:'kardio',w:['kardiologie','kardiologe','kardiologin','herz','cardiology','cardiologist']},
   {k:'inn',w:['innere medizin','internist','internistin']}
 ];
-RM.PROFS = {doctor:['arzt','ärztin','aerztin','ärzte','aerzte','facharzt','fachärztin','doctor','doctors','physician','md'],mfa:['mfa','zfa','arzthelferin','fachangestellte','medizinische fachangestellte','medical assistant','assistant']};
+RM.PROFS = {doctor:['arzt','ärztin','aerztin','ärzte','aerzte','facharzt','fachärztin','doctor','doctors','physician','specialist','specialists','md'],mfa:['mfa','zfa','arzthelferin','fachangestellte','medizinische fachangestellte','medical assistant','medical assistants']};
 RM.CITIES = ['düsseldorf','duesseldorf','neuss','köln','koeln','krefeld','duisburg','essen','ratingen','meerbusch','mettmann','hamburg','berlin','münchen'];
 
 var _now = Date.now();
@@ -154,6 +154,52 @@ RM.ROLE_EN = {
       must:['Completed MFA training','Billing experience'],nice:['Vaccination management','Lab experience','ECG'],why:'Stable teams, predictable hours, practice management course is paid for.'},
   r3:{title:'Specialist in Cardiology (m/f/d)',practice:'Cardiology practice Neuss',spec:'Cardiology',hours:'Full-time',salary:'by agreement',
       must:['Specialist in cardiology','Echocardiography'],nice:['Interest in partnership'],why:'Start as an employed doctor with a path to partnership.'}
+};
+
+/* English display text for German sample data (display only; matching still uses the German originals) */
+RM.DICT = {
+  'Allgemeinmedizin':'General medicine','Kardiologie':'Cardiology','MFA (Kardiologie)':'MFA (cardiology)','Hausarzt':'Family doctor','Orthopädie':'Orthopaedics','Innere Medizin':'Internal medicine',
+  'Deutsch':'German','Deutsch C1, Russisch, Englisch':'German C1, Russian, English',
+  'Facharzt Allgemeinmedizin, Düsseldorf, 9 Jahre Erfahrung, Teilzeit gewünscht.':'Specialist in general medicine, Düsseldorf, 9 years of experience, wants part-time.',
+  'Facharzt Allgemeinmedizin, Neuss, Weiterbildungsermächtigung.':'Specialist in general medicine, Neuss, authorised to train residents.',
+  'Kardiologin, Echokardiographie, sucht Wechsel in die Niederlassung.':'Cardiologist, echocardiography, looking to move into private practice.',
+  'Kardiologin mit Praxiserfahrung, Düsseldorf.':'Cardiologist with practice experience, Düsseldorf.',
+  'Hausarzt, Duisburg, möchte Pendelzeit verkürzen.':'Family doctor, Duisburg, wants a shorter commute.',
+  'Hausärztin, Essen.':'Family doctor, Essen.',
+  'Approbation anerkannt, Sprachniveau C1, Hausarzt-Weiterbildung abgeschlossen.':'Licence recognised, language level C1, family-medicine training completed.',
+  'MFA, 6 Jahre, Abrechnung und Labor, Vollzeit.':'MFA, 6 years, billing and lab, full-time.',
+  'MFA, 3 Jahre, Impfmanagement, Teilzeit.':'MFA, 3 years, vaccination management, part-time.',
+  'MFA mit Kardiologie-Erfahrung (EKG, Langzeit-RR).':'MFA with cardiology experience (ECG, 24-hour blood pressure).',
+  'MFA, 4 Jahre, Praxisorganisation.':'MFA, 4 years, practice organisation.',
+  'MFA, 5 Jahre.':'MFA, 5 years.','MFA, 2 Jahre.':'MFA, 2 years.',
+  'MFA, 7 Jahre, Russisch und Deutsch, Empfang und Abrechnung.':'MFA, 7 years, Russian and German, front desk and billing.',
+  'MFA, 8 Jahre, Praxismanagement-Weiterbildung.':'MFA, 8 years, practice management course.',
+  'MFA, 3 Jahre, Empfang.':'MFA, 3 years, front desk.','MFA, 4 Jahre, Labor.':'MFA, 4 years, lab.',
+  'Zusage, Kündigungsfrist 3 Monate.':'Accepted, 3 months notice period.',
+  'Beispiel-Journal Allgemeinmedizin':'Sample Journal of General Medicine','Beispiel-Journal Kardiologie':'Sample Journal of Cardiology',
+  'Hypertonie in der hausärztlichen Versorgung':'Hypertension in primary care','Telemedizin im Praxisalltag':'Telemedicine in everyday practice',
+  'Diabetes-Versorgung in Hausarztpraxen':'Diabetes care in family practices','Strain-Echokardiographie in der Praxis':'Strain echocardiography in practice',
+  'Vorhofflimmern: Screening im ambulanten Bereich':'Atrial fibrillation: screening in outpatient care','Ambulante Herzinsuffizienz-Versorgung':'Outpatient heart failure care',
+  'Versorgung chronisch Kranker im ländlichen Raum':'Care for chronically ill patients in rural areas','Impfquoten in der Hausarztpraxis':'Vaccination rates in the family practice',
+  'Herzrhythmusstörungen bei jungen Erwachsenen':'Heart rhythm disorders in young adults',
+  '3.250 € brutto':'€3,250 gross','39 h':'39 h',
+  'Vielen Dank für Ihre Nachricht, das klingt interessant. Können wir nächste Woche kurz telefonieren?':'Thank you for your message, that sounds interesting. Can we have a short call next week?',
+  'Ich suche aktuell keine neue Stelle, danke für die Anfrage.':'I am not looking for a new job at the moment, thank you for asking.',
+  'Die Stelle passt leider nicht zu meinem Profil, ich möchte nicht in Vollzeit arbeiten.':'Unfortunately the role does not fit my profile, I do not want to work full-time.',
+  'Bitte melden Sie sich im März noch einmal bei mir.':'Please get back to me again in March.',
+  'Unter dieser Nummer erreichen Sie nur unser Fax.':'This number only reaches our fax.',
+  'Mailer-Daemon: Die E-Mail-Adresse existiert nicht (550 user unknown).':'Mailer-Daemon: The email address does not exist (550 user unknown).',
+  'Vielen Dank, das klingt sehr interessant. Ich rufe Sie gerne zurück.':'Thank you, that sounds very interesting. I would be happy to call you back.',
+  'Diese Person arbeitet nicht mehr bei uns.':'This person no longer works with us.',
+  'Beispieldaten aus dem Szenario.':'Sample data from the scenario.','MFA, Beispieldaten.':'MFA, sample data.',
+  'Praxis Beispiel':'Sample practice'
+};
+RM.EMP = [[/^Gemeinschaftspraxis /,'Group practice '],[/^Praxis /,'Practice '],[/^Hausarztzentrum /,'Family doctor centre '],[/^Hausarztpraxis /,'Family practice '],[/^Herzzentrum /,'Heart centre '],[/^Klinikum /,'Hospital '],[/^Orthopädie /,'Orthopaedics '],[/^Kardiologie /,'Cardiology ']];
+RM.tx = function (s) {
+  if (!s || !RM.S || RM.S.lang !== 'en') return s;
+  if (RM.DICT[s] !== undefined) return RM.DICT[s];
+  for (var i = 0; i < RM.EMP.length; i++) if (RM.EMP[i][0].test(s)) return s.replace(RM.EMP[i][0], RM.EMP[i][1]);
+  return s;
 };
 RM.seedReplies = function () {
   return [

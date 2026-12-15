@@ -48,7 +48,7 @@ RM.srcName = function (id) {
   return id;
 };
 RM.hl = function (text, terms) {
-  var t = RM.esc(text); if (!terms || !terms.length) return t;
+  var t = RM.esc(RM.tx(text)); if (!terms || !terms.length) return t;
   terms.forEach(function (w) { if (w.length < 2) return; var re = new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'); t = t.replace(re, '<mark>$1</mark>'); });
   return t;
 };
@@ -65,12 +65,12 @@ var STOP = ['in','mit','und','fur','erfahrung','suche','finde','such','the','and
 RM.parseQuery = function (text) {
   var f = RM.fold(text), out = {prof:null, spec:null, city:null, terms:[], chips:[]};
   var toks = f.split(/[^a-z0-9]+/).filter(Boolean), used = {};
-  RM.PROFS.mfa.concat(['mfas']).forEach(function (w) { if (toks.indexOf(RM.fold(w)) >= 0 || f.indexOf('medizinische fachangestellte') >= 0) out.prof = 'mfa'; });
+  RM.PROFS.mfa.concat(['mfas']).forEach(function (w) { if (toks.indexOf(RM.fold(w)) >= 0 || f.indexOf('medizinische fachangestellte') >= 0 || f.indexOf('medical assistant') >= 0) out.prof = 'mfa'; });
   if (!out.prof) RM.PROFS.doctor.forEach(function (w) { if (toks.indexOf(RM.fold(w)) >= 0) out.prof = 'doctor'; });
   if (!out.prof && toks.some(function (t) { return /^(fach|haus)?(arzt|aerzt)|^arztin/.test(t); })) out.prof = 'doctor';
   RM.SPECS.forEach(function (g) { g.w.forEach(function (w) { var fw = RM.fold(w); if (!out.spec && (toks.indexOf(fw) >= 0 || (fw.indexOf(' ') > 0 && f.indexOf(fw) >= 0))) { out.spec = g.k; fw.split(' ').forEach(function (p) { used[p] = 1; }); } }); });
   RM.CITIES.forEach(function (c) { var fc = RM.fold(c); if (!out.city && toks.indexOf(fc) >= 0) { out.city = fc; used[fc] = 1; } });
-  var skip = {}; RM.PROFS.mfa.concat(RM.PROFS.doctor).forEach(function (w) { skip[RM.fold(w)] = 1; });
+  var skip = {}; RM.PROFS.mfa.concat(RM.PROFS.doctor).forEach(function (w) { RM.fold(w).split(' ').forEach(function (x) { if (RM.fold(w).indexOf(' ') > 0) skip[x] = 1; }); skip[RM.fold(w)] = 1; });
   toks.forEach(function (t) { if (t.length > 2 && STOP.indexOf(t) < 0 && !used[t] && !skip[t] && !/^(fach|haus)?(arzt|aerzt)|^arztin/.test(t)) out.terms.push(t); });
   if (out.prof) out.chips.push({k:'prof', label:out.prof === 'mfa' ? 'MFA' : RM.L('Arzt/Ärztin', 'Doctor')});
   if (out.spec) out.chips.push({k:'spec', label:RM.SPECS.filter(function (g) { return g.k === out.spec; })[0].w[0]});
@@ -80,7 +80,7 @@ RM.parseQuery = function (text) {
 };
 RM.hay = function (c) {
   var rp = RM.S.replies.filter(function (r) { return r.cand === c.id; }).map(function (r) { return r.text; }).join(' ');
-  return RM.fold([c.name, c.spec, c.employer, c.city, c.reason, c.notes, c.langs, c.pubs.map(function (p) { return p.t; }).join(' '), RM.stateLbl(c.state), rp].join(' '));
+  return RM.fold([c.name, c.spec, RM.DICT[c.spec] || '', c.employer, c.city, c.reason, RM.DICT[c.reason] || '', c.notes, c.langs, c.pubs.map(function (p) { return p.t; }).join(' '), RM.stateLbl(c.state), rp].join(' '));
 };
 RM.matchItem = function (c, p) {
   if (p.prof && c.prof !== p.prof) return null;
