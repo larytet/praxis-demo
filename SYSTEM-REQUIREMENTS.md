@@ -1,141 +1,323 @@
-# System requirements: recruiting outreach tool
+# System requirements: recruiting engine for the practices
 
 Status: draft. Not yet confirmed with Dr. Vladimir Miasnikov.
 
 ## 1. Purpose
 
-Find doctors and MFAs (medical assistants) for the practices, contact them
-automatically, and select the right ones for a personal contact.
-
-This is recruiting, not sales. Enginy (the reference product) has many
-functions that are probably not needed. Only the parts below are in scope.
+Help the practice owner find doctors and MFAs (medical assistants), contact
+them, follow up automatically, and book interviews. The engine covers the
+whole hiring flow. It is deliberately smaller than Enginy, the reference
+product, which has many functions that are not needed here.
 
 ## 2. Sources of these requirements
 
 - Walkthrough of the public Enginy product tour (AI Finder, Lead Enrichment,
-  Campaigns, Smart Inbox, Analytics). The AI Finder results are blurred behind
-  "Book demo", so that part is not fully observed.
-- Feedback from Vladimir (German email, Dec 2026).
-- Items marked **[added]** are not in the Enginy tour. They are our own
-  additions for recruiting and are not confirmed.
+  Campaigns, Smart Inbox, Analytics).
+- Feedback from Vladimir (German email, Dec 2026): find doctors and MFAs,
+  contact them automatically, select the right ones for a personal contact.
+- Product ideas from Arkady (engine design, integrations, follow-up rules,
+  metrics).
+- UI ideas from an internal "Notification Center" mock (section 8.3).
+- Items marked **[added]** are our own additions and are not confirmed.
+- **[P1]** = needed from day one. **[P2]** = later.
 
-## 3. Scope
+## 3. Deliverable for now: an interactive mock
 
-In scope: find, enrich and score, first message and follow-ups, inbox,
-simple reporting.
+The next step is a mock, like the existing Enginy walkthrough, but for the
+hiring pipeline of the clinic.
 
-Out of scope for now: CRM sync, Slack alerts, ROI calculator, team
-administration, domain warm-up (needed only for bulk email).
+- **Main focus (deep):** role descriptions, search and match, integrations
+  and tuning (settings, sources, AI, verification).
+- **All other phases also appear, but with less detail:** contact and
+  follow-up, replies, screening call, scheduling, decision and offer, after
+  the decision, metrics.
+- It uses fictional candidates. Nothing is really sent.
+- It has a **Show me** panel and a **Guide me** tour (section 8).
+- German is the default language, English is available.
 
-## 4. Functional requirements
+## 4. Hiring pipeline: stages, states, timers
 
-### 4.1 Find candidates
-- FR-1 One free-text search box, for example "Fachärzte und MFA in Düsseldorf".
-- FR-2 Example queries the user can click.
-- FR-3 The text is turned into visible filters that the user can edit.
-- FR-4 Results table with name, profession, fit score, email, phone, employer,
-  location, and source.
-- FR-5 **[added]** Candidate fields: profession (Facharzt, MFA), specialty,
-  current employer, location, languages, availability, licence status.
-- FR-6 Each lookup uses credits. A credit counter is always visible.
+### 4.1 Position states
+Draft, Open, On hold, Filled, Closed.
 
-### 4.2 Enrich and score
-- FR-7 Saved lists of candidates.
-- FR-8 Enrichment finds email and phone from several providers in order and
-  charges only on a hit. A verification step checks the address.
-- FR-9 Each candidate gets a score (High, Medium, Low) with a short reason.
-- FR-10 **[added]** Scoring is against a job profile (practice, role, location),
-  not an ideal customer.
-- FR-11 A personalised first line per candidate, written by AI.
+### 4.2 Candidate states (per position)
 
-### 4.3 Outreach campaigns
-- FR-12 A visual flow of steps: send message, wait N days, condition
-  (replied / opened), send follow-up.
-- FR-13 Message editor with personalisation fields, AI draft, and preview.
-- FR-14 Status "Draft" and a "Launch" button.
-- FR-15 Sender identities (which mailbox or profile sends).
-- FR-16 **[added]** Daily sending limits per sender.
-- FR-17 **[added]** Human approval before anything is sent (review mode).
-  Fully automatic sending is optional and off by default.
-- FR-18 **[added]** Messages and interface in German.
+| Stage | States | Timer or alert |
+|---|---|---|
+| Search and match | Found, Matched (scored), Verified (optional), Rejected by filter | Alert when a search finds new matches. |
+| Contact | Approved for contact, Queued, Sent, Delivered | Daily sending limit. Quiet hours (no sends at night or on holidays). |
+| Follow-up | Awaiting reply, Reminder due, Second attempt, Needs verification | **Reminder after 2 business days** (system default, changeable per candidate). If no reply, the candidate moves to the "second attempt or verify contact" inbox. |
+| Reply | Interested, Not relevant for me, Not looking, Asked to call later, Wrong contact | Alert for every positive reply. "Call later" sets its own reminder date. |
+| Invalid contact | No such person, Email does not exist, Phone only (no WhatsApp), Fax not phone, Left the practice | Goes to the verification inbox. |
+| Screening call | Call proposed, Call booked, Call done, No-show | Reminders to the candidate (24 h and 1 h before). Alert if no-show. |
+| Interview | Interview proposed, Booked, Done, Trial day booked, Trial day done | Reminders to candidate and interviewers. Alert if no scorecard 2 business days after the interview. |
+| Decision and offer | Shortlisted, Offer prepared, Offer sent, Negotiating, Accepted, Declined, Rejected | **Offer expiry date** with a nudge before it. Alert if no answer. |
+| After the decision | Contract signed, In notice period, Pre-boarding, Started | Contact every month during the notice period. Start date countdown. |
+| Parked | Talent pool, Do not contact | Re-contact date (default 6 months). Data deletion date. |
 
-### 4.4 Inbox
-- FR-19 One inbox for all replies.
-- FR-20 Folders: All, Drafts, Unread, Scheduled, Sent.
-- FR-21 AI tags: Interested, Meeting booked, Referred, Not interested,
-  Bad timing.
-- FR-22 A thread shows the whole outreach history above the reply.
-- FR-23 AI-drafted answer that the user can edit, with a calendar link.
-- FR-24 **[added]** Hand-over: a candidate marked "Interested" is assigned to
-  Vladimir or the practice manager for the personal contact.
+### 4.3 Timers (system defaults, all changeable)
 
-### 4.5 Reporting
-- FR-25 Funnel: audience, contacted, replied, positive.
-- FR-26 Table per campaign, with a date range.
-- FR-27 **[added]** Filter by role and by practice.
+- Reminder after contact: 2 business days. Per candidate override.
+- Second attempt: 2 more business days, then "park".
+- Business days exclude weekends and public holidays of the chosen German state
+  (default NRW).
+- Stuck in a stage: alert after N days without any activity (default 5).
+- Position open too long: alert after N days (default 30).
+- Offer expiry: default 5 business days.
+- Talent pool re-contact: default 6 months.
+- Data retention: delete rejected candidates after a fixed period. The period
+  is to be set with a lawyer (placeholder 6 months).
 
-## 5. Non-functional requirements
+### 4.4 Alerts
+
+- In-app bell with an unread count, and a "Follow-ups due" list.
+- Toast for time-critical items (positive reply, no-show, offer expiring).
+- Optional daily digest email to the owner.
+- Alert settings per type (on or off, minimum urgency).
+
+## 5. Functional requirements
+
+### 5.1 Roles (job descriptions) [P1]
+- ROL-1 Create a role: title, specialty, practice or location, hours (full or
+  part time), employed or partner position, start date, salary range.
+- ROL-2 Requirements: must-have and nice-to-have lists (Approbation, Facharzt,
+  language level, experience, licences). Must-haves become filters. Nice-to-
+  haves become score points.
+- ROL-3 "Why join" text per practice (team, equipment, hours, training).
+- ROL-4 AI helps write the description from a few lines or an old ad. The user
+  edits it.
+- ROL-5 Several open roles at the same time, in several practices.
+- ROL-6 Role states (4.1). Closing a role stops outreach and sends a polite
+  note to open conversations.
+- ROL-7 One candidate can match several roles. The engine never sends two
+  separate first messages to the same person.
+- ROL-8 Publish the role to job forums through an integration. [P2]
+
+### 5.2 Settings and integrations [P1]
+- SET-1 **Registers:** configure which public registers and directories are
+  scanned (for example regional doctor directories). Availability and terms of
+  each source must be checked.
+- SET-2 **Job forums and networks:** LinkedIn, XING (the German-language
+  alternative), and job boards. Each has an on/off switch, a connection status
+  and a test button.
+- SET-3 **Source tools:** API keys for third-party data tools (email finders,
+  verification services). Keys are stored in Settings, never shown in full.
+- SET-4 **MCP servers:** list the available MCP servers, connect or disconnect
+  them, and show which tools each provides.
+- SET-5 **AI provider:** Claude through an API key in Settings. Optionally
+  sign in through the clinic's Google account (SSO). How Google SSO relates to
+  the AI provider must be checked. [added]
+- SET-6 **Calendar and meetings:** Google Calendar with Google Meet, Zoom.
+- SET-7 **Messaging:** email (Gmail or SMTP) and WhatsApp Business.
+- SET-8 Per integration: cost per use, daily limit, last error, health check.
+- SET-9 **Fine-tuning:** per source, set the order in which sources are tried,
+  the minimum data quality accepted, and when to stop (like a waterfall).
+- SET-10 Business-day calendar and quiet hours (state, time zone).
+- SET-11 Defaults for all timers (4.3).
+
+### 5.3 Search and match [P1]
+- SRC-1 Scan the configured sources for one or more roles.
+- SRC-2 Match: AI compares each profile with the role description and gives a
+  score with a short reason. Only must-haves are hard filters.
+- SRC-3 **Optional verification:** check each candidate against the public
+  doctor registers. Where available, correct address and phone number. Also
+  search phone directories and the web. Mark each field as verified, corrected
+  or unverified. MFAs are not in public registers, so this applies to doctors
+  only (to be confirmed).
+- SRC-4 **Optional background brief:** check the name against professional
+  publications and compile a short brief for the interview. [P2]
+- SRC-5 Duplicate detection across sources.
+- SRC-6 **Sort** by name, by role (job ad), by most recent publication, by
+  accuracy of the contact data, by score.
+- SRC-7 **Filter** by role, state, source, verified status, location, score.
+- SRC-8 **Views** (section 8.3): one line, compact, full, and name plus contact
+  details only. Fisheye magnification for long lists.
+- SRC-9 Bulk actions: approve for contact, park, reject.
+- SRC-10 Credit or cost counter per search.
+
+### 5.4 Contact and follow-up [P1]
+- CON-1 Sending channels: email when an address exists (marked **verified by a
+  third party** or not), WhatsApp when a verified or plausible mobile number
+  exists. Never fax.
+- CON-2 Custom cold-lead templates per role and language.
+- CON-3 Edit the message by hand. Optional automatic AI adjustment per
+  candidate (name, specialty, publication, current employer).
+- CON-4 **Approval:** the user accepts a message before it is sent. After
+  acceptance the engine sends it and, where relevant, marks it as sent
+  ("Zugestellt" or "delivered"). An optional auto-send mode is off by default.
+- CON-5 Follow-up reminder after 2 business days (4.3), editable per
+  candidate. No reply moves the candidate to the second-attempt or
+  verification inbox.
+- CON-6 A second message uses its own template.
+- CON-7 Daily sending limits per channel and sender.
+- CON-8 Do-not-contact list checked before every send.
+
+### 5.5 Reply handling [P1]
+- RSP-1 The engine reads replies and classifies them (AI plus rules).
+- RSP-2 Edge cases: "there is no such person", "this email does not exist",
+  "only phone, not WhatsApp", "this is a fax, not a phone". These set the
+  state "Invalid contact" and put the candidate in the verification inbox.
+- RSP-3 "The role is not relevant for me" and "I am not looking for a job"
+  mark the candidate and stop follow-ups. Optional: move to the talent pool
+  with consent.
+- RSP-4 "Call me later" or "try again in March" sets a reminder.
+- RSP-5 Positive replies raise an alert and propose next steps (screening
+  call).
+- RSP-6 AI drafts an answer. The user edits and sends.
+- RSP-7 One inbox for all replies, with the state tags of section 4.
+
+### 5.6 Screening call [P1, light]
+- SCR-1 Propose a short first call with a booking link.
+- SCR-2 Call checklist: availability, notice period, salary expectation, hours,
+  language, Approbation or specialty confirmation.
+- SCR-3 Notes and outcome (continue, park, reject). The result moves the
+  candidate to the next state.
+
+### 5.7 Scheduling [P1, light]
+- SCH-1 Book interviews and trial days (Probearbeiten, Hospitation) through
+  Google Calendar with Google Meet, or Zoom, or in person at a practice.
+- SCH-2 Offer time slots from the owner's calendar. The candidate picks one.
+- SCH-3 Confirmation and reminders to candidate and interviewers (4.2).
+- SCH-4 Reschedule and cancel. No-show handling.
+- SCH-5 Send the meeting link by email or WhatsApp.
+
+### 5.8 Decision and offer [P2, light]
+- OFR-1 Scorecard per interviewer and a simple shortlist comparison.
+- OFR-2 Document checklist (Approbation, certificates, references).
+- OFR-3 Offer record: salary, hours, start date, expiry date, status.
+- OFR-4 Negotiation notes.
+- OFR-5 Rejection messages with polite templates.
+- OFR-6 Closing the role when filled (ROL-6).
+
+### 5.9 After the decision [P2, light]
+- AFT-1 Status: contract signed, in notice period, pre-boarding, started.
+- AFT-2 Notice-period contact reminders so the person does not drop out.
+- AFT-3 Onboarding checklist.
+- AFT-4 Talent pool for the runner-ups, only with consent and a time limit.
+
+### 5.10 Metrics [P2]
+Collected per integration and per candidate:
+- response time
+- weekday of the response
+- average length of a response
+- data accuracy of each third-party source (how often an address or number is
+  correct)
+- response rate
+
+Also: funnel per role, time to hire, source quality. A source with poor
+accuracy raises an alert and can be paused.
+
+## 6. Non-functional requirements
 
 - NFR-1 German and English interface. German is the default.
 - NFR-2 Data stored in the EU.
-- NFR-3 Every message has an easy opt-out. Opt-outs are honoured immediately.
-- NFR-4 A do-not-contact list that is checked before every send.
-- NFR-5 Deletion of a person's data on request.
-- NFR-6 Store only the data the role needs. Record the source of each contact.
-- NFR-7 A log of every message sent and every decision the AI made.
-- NFR-8 Access only for named users (Vladimir, practice manager).
+- NFR-3 Every message has an easy opt-out, honoured immediately.
+- NFR-4 Do-not-contact list. Deletion on request.
+- NFR-5 Record the source of every contact. Store only what the role needs.
+- NFR-6 Log every message sent and every decision the AI made.
+- NFR-7 Access only for named users (owner, practice manager).
+- NFR-8 API keys are encrypted and never displayed in full.
+- NFR-9 AI scoring must not use protected traits (age, gender, origin).
+- NFR-10 Works on a phone (the owner uses an iPhone).
 
-## 6. Legal notes (to be checked with a lawyer)
+## 7. Legal notes (to be checked with a lawyer)
 
 - Unsolicited contact with candidates in Germany is stricter than B2B sales
-  outreach (UWG, DSGVO). A lawful basis and clear information about where the
-  data came from are needed.
-- Some data sources forbid scraping. One European provider was fined by the
+  outreach (UWG, DSGVO). Email, WhatsApp and phone each have their own rules.
+- A profile or brief about a named person is personal data. It needs a lawful
+  basis and an information duty.
+- Some data sources forbid scraping. A European provider was fined by the
   French regulator (CNIL) in December 2024 for scraping LinkedIn contacts.
-- Enginy states GDPR compliance and ISO 27001, but says nothing about the German
-  rules for contacting job candidates.
+- LinkedIn and XING restrict automated access. Official access may be needed.
+- AI in recruiting is treated as high risk under the EU AI Act. Dates and
+  duties need checking.
+- Draft EU guidance (May 2026) would require AI agents that contact people to
+  say they are AI. Unconfirmed.
 
-## 7. Open questions for Vladimir
+## 8. Mock requirements
 
-1. Which roles first: doctors or MFAs?
-2. Which regions: only Düsseldorf, or more?
-3. Which data sources are acceptable (LinkedIn, XING, job boards, own
-   applicants)?
-4. How many messages per month, and from which sender?
-5. Who answers replies and books the calls?
-6. Is full automation wanted, or approval before every message?
+### 8.1 Depth per phase
 
-## 8. Competitive space
+| Phase | Depth in the mock |
+|---|---|
+| Roles | **High.** Full editor, requirement lists, AI help, several roles. |
+| Settings and integrations | **High.** Sources, keys, MCPs, AI, calendar, messaging, tuning, health. |
+| Search and match | **High.** Scan, scores, verification, brief, sort, filter, views. |
+| Contact and follow-up | Medium. Templates, approval, reminder timer. |
+| Replies | Medium. Classification and edge cases. |
+| Screening call | Low. One card with a checklist. |
+| Scheduling | Low. Slot picker and a calendar link. |
+| Decision and offer | Low. Scorecard and offer status. |
+| After the decision | Low. Checklist and notice-period timer. |
+| Metrics | Low. One page with the five metrics. |
+
+### 8.2 Show me and Guide me
+
+- **Guide me:** a step-by-step tour with a short explanation of each step. It
+  highlights the control and can "do it for me". It follows the pipeline order.
+- **Show me:** a side panel with scenario buttons that simulate events and show
+  how the screen reacts, for example: a doctor replies "interested", an email
+  bounces, a reminder becomes due, a candidate says "not looking", the owner
+  accepts a message, a burst of 40 new matches arrives, a source goes offline.
+- **Inner works panel:** for each screen, show where the data comes from, which
+  integration or AI step is used, and a live event log of what the server did.
+
+### 8.3 UI ideas taken from the Notification Center mock
+
+Source: an internal artifact (an alert panel for a trading product). Only the
+interaction patterns are reused, not its content or branding.
+
+- **Density toggle** for lists: one line, compact, full. Added here: a fourth
+  view with name and contact details only.
+- **Fisheye:** the row under the pointer is magnified, the others shrink, for
+  scanning long candidate lists.
+- **Scroll strip (minimap)** beside the list, coloured by score or state, with
+  a window showing the current position. Click or drag to jump.
+- **Filter chips with counts** (by state, score, source) and a "Showing" line
+  with removable filters. Click a tag in a row to filter by it.
+- **Sort control** as a segmented button.
+- **Unread and read** states for replies, with a bell and a badge for
+  "follow-ups due". Opening a row does not mark it as read.
+- **Toasts** for time-critical events and a sound option.
+- **Expand in place** with fields, quick actions and a small history log.
+- **Resizable and detachable panel** (optional).
+- **Preferences page** with switches for alert types and minimum urgency.
+- **Show me panel** with scenarios and an event log, as in 8.2.
+- **Offline and conflict states** (a source is offline, two people changed the
+  same candidate).
+- **Theme switch** (light and dark).
+
+## 9. Competitive space
 
 Research date: 15 Dec 2026. Web search only. Most sources are vendor blogs and
 agency ads, so claims are unverified. No prices were found. Items marked
 (own knowledge) were not covered by the search.
 
-### 8.1 Categories
+### 9.1 Categories
 
-| Category | Examples | What they do | Gap against section 4 |
+| Category | Examples | What they do | Gap against section 5 |
 |---|---|---|---|
-| Sales-outreach platforms (the reference) | Enginy; Apollo, Clay, Lemlist, Amplemarket (see the Competition tab of the mock) | Find companies and people, enrich contacts, run multi-channel sequences, sort replies | Built for buyers, not candidates. No doctor or MFA data, no job profile, no check against professional registers. |
+| Sales-outreach platforms (the reference) | Enginy; Apollo, Clay, Lemlist, Amplemarket (see the Competition tab of the Enginy mock) | Find companies and people, enrich contacts, run multi-channel sequences, sort replies | Built for buyers, not candidates. No doctor or MFA data, no job profile, no check against professional registers. |
 | General AI sourcing tools (US) | hireEZ, Juicebox (PeopleGPT), SeekOut | Search large profile databases in natural language, rank candidates, send outreach | Not specific to German doctors or MFAs. One comparison says they process data on US infrastructure, which is a GDPR concern (competitor's view, not an audit). |
 | AI sourcing and recruiting tools (EU, DACH) | HeyJobs, Talentwunder, XING TalentManager, Instaffo, Cooper | Active sourcing and candidate search with German data and local compliance | General purpose. Medical roles and register checks are not mentioned in what was found. |
 | Recruiting services for practices | DocRelations, Lippe-Personal, Heylead, Schneider Studios | Social-media recruiting, active sourcing, screening, applicant management, run for the practice | Closest to "ready to go". Less control over data and messages, recurring cost, results are vendor claims. |
 | Job boards and ad tools | PraktischArzt (doctors); MFA mal anders (MFAs, AI-written ads, one-off booking); Medwing, DocCheck, Ärzteblatt job market (own knowledge) | Passive: publish the job and wait for applicants | Do not contact candidates, no scoring, no reply handling. |
 | Applicant tracking systems | Personio, Softgarden, Rexx, Recruitee (own knowledge) | Manage applicants after they apply | No sourcing, no outreach. |
 
-### 8.2 What the market does not seem to offer
+### 9.2 What the market does not seem to offer
 
 No ready-made, AI-driven software was found that combines all of these for a
 German medical practice:
 - search by job position across job forums and professional networks
 - verification of doctors against public registers, with corrected contact data
 - a short background brief from the professional literature
-- outreach with approval, reminders and reply classification
+- outreach with approval, timed follow-up and reply classification
 - quality metrics per data source
 
 This is a finding from a limited web search, not proof. It should be rechecked
 before a build decision.
 
-### 8.3 Buy or build
+### 9.3 Buy or build
 
 - Buy a service if the goal is hires soon and Vladimir does not want to run a
   tool.
@@ -144,7 +326,7 @@ before a build decision.
 - A hybrid is possible: use job boards for passive reach and build only the
   selection and reply handling.
 
-### 8.4 Sources
+### 9.4 Sources
 
 - [Recruiting - Arbeitgeber-Magazin (PraktischArzt)](https://www.praktischarzt.de/arbeitgeber-magazin/recruiting/)
 - [Lippe-Personal](https://lippe-personal.de/mitarbeitergewinnung-arztpraxis)
@@ -156,7 +338,18 @@ before a build decision.
 - [AI Sourcing Tools for Recruiters in 2026](https://theprincipalrecruiter.com/blog/ai-sourcing-tools-for-recruiters-in-2026)
 - [Best AI sourcing tools for recruiters in 2026 - TalentRiver](https://www.talentriver.ai/resources/best-ai-sourcing-tools-for-recruiters-2026)
 
-## 9. Related
+## 10. Open questions for Vladimir
+
+1. Which roles first: doctors or MFAs? Which regions?
+2. Which sources are acceptable (LinkedIn, XING, job boards, own applicants)?
+3. Which public registers should be checked, and what do they publish?
+4. How many messages per month, from which sender or mailbox?
+5. Who answers replies, runs screening calls and books interviews?
+6. Full automation, or approval before every message?
+7. Does he need approvals for employing a doctor (statutory insurance)?
+8. Which calendar and video tool does the practice use?
+
+## 11. Related
 
 - Interactive mock of the Enginy flow: `outbound-engine/index.html`
   (https://larytet.github.io/praxis-demo/outbound-engine/).
