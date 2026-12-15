@@ -206,6 +206,48 @@ the engine suggests switching that rule off.
   Candidates who appear in no register stay usable and are marked
   "unverified".
 
+- SRC-12 **Free-text search in the candidate pool.** One search box over
+  everything stored about candidates: name, specialty, employer, location,
+  profile and CV text, brief, notes, messages and replies, tags.
+  - Natural language works, for example "MFA mit Erfahrung in der Kardiologie
+    in Düsseldorf". The engine turns it into filters that are shown and can be
+    edited.
+  - Tolerant matching: typos, umlauts and ß, and synonyms (Hausarzt and
+    Allgemeinmediziner, MFA and ZFA, and similar).
+  - Matches are highlighted. Filters, sort and views (SRC-6 to SRC-8) work on
+    the results.
+  - Saved searches, with an alert when a new candidate matches.
+  - Do-not-contact and opt-out candidates are shown as such and cannot be
+    selected for contact.
+- SRC-13 **Free-text search across all integrated sources.** The same box can
+  search outside the pool: registers, job boards, LinkedIn and XING, source
+  tools and MCP tools, as selected in Settings.
+  - **Scope selector:** this pool only, all sources, or a chosen list of
+    sources.
+  - The engine translates the query for each source and runs them in parallel.
+    Sources that do not support a kind of query are shown as "not supported",
+    not hidden.
+  - **Per-source progress:** searching, number of results, error, timeout.
+    Results appear as they arrive. One slow or failed source does not block
+    the rest.
+  - Results are merged and de-duplicated (SRC-5). Each result carries badges
+    for the sources and registers it was found in.
+  - **Cost preview** before the run, from the price tables (USE-2). A search
+    above a set cost needs a person's approval. Every source call is metered
+    (USE-1).
+  - Results from outside are **not saved** until a person adds them to the
+    pool. Saving starts the data protection clock (information duty, section
+    7).
+- SRC-14 **Job boards, two uses.** Candidate search where a board offers a
+  candidate or CV database. Job-ad search where it does not: it shows what
+  competing practices offer (salary, hours, requirements) as market context
+  for the role description. Which boards offer a candidate database must be
+  checked.
+- SRC-15 Search history per user. Searches that are repeated often are
+  suggested as saved searches or as a new role (links to 4.5).
+- SRC-16 **Search to role:** turn a search into a role description, or start a
+  search from a role.
+
 ### 5.4 Contact and follow-up [P1]
 - CON-1 Sending channels: email when an address exists (marked **verified by a
   third party** or not), WhatsApp when a verified or plausible mobile number
@@ -395,7 +437,7 @@ checked.
 |---|---|
 | Roles | **High.** Full editor, requirement lists, AI help, several roles. |
 | Settings and integrations | **High.** Sources, keys, MCPs, AI, calendar, messaging, tuning, health. |
-| Search and match | **High.** Scan, scores, verification, brief with register presence, sort, filter, views. |
+| Search and match | **High.** Scan, scores, verification, brief with register presence, free-text search in the pool and across sources, sort, filter, views. |
 | Contact and follow-up | Medium. Templates, approval, reminder timer. |
 | Replies | Medium. Classification and edge cases. |
 | Screening call | Low. One card with a checklist. |
@@ -418,6 +460,10 @@ checked.
   charge for a miss, and a price that differs from the table. The comparison
   flags each one and the engine drafts a dispute for the owner to review. A
   budget reaches 80 percent and then 100 percent.
+- **Search scenarios:** type a free-text query and watch it run across the pool
+  and the selected sources. One source times out, one returns no support for
+  the query, and the rest show partial results. A result is added to the pool,
+  and a cost preview asks for approval on an expensive search.
 - **Learning scenarios:** the staff approves the same follow-up several times
   and a suggestion appears in the Suggestions inbox. Accept it and watch the
   next follow-up run with an undo window. Override an automatic action twice
