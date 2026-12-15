@@ -105,7 +105,58 @@ administration, domain warm-up (needed only for bulk email).
 5. Who answers replies and books the calls?
 6. Is full automation wanted, or approval before every message?
 
-## 8. Related
+## 8. Competitive space
+
+Research date: 15 Dec 2026. Web search only. Most sources are vendor blogs and
+agency ads, so claims are unverified. No prices were found. Items marked
+(own knowledge) were not covered by the search.
+
+### 8.1 Categories
+
+| Category | Examples | What they do | Gap against section 4 |
+|---|---|---|---|
+| Sales-outreach platforms (the reference) | Enginy; Apollo, Clay, Lemlist, Amplemarket (see the Competition tab of the mock) | Find companies and people, enrich contacts, run multi-channel sequences, sort replies | Built for buyers, not candidates. No doctor or MFA data, no job profile, no check against professional registers. |
+| General AI sourcing tools (US) | hireEZ, Juicebox (PeopleGPT), SeekOut | Search large profile databases in natural language, rank candidates, send outreach | Not specific to German doctors or MFAs. One comparison says they process data on US infrastructure, which is a GDPR concern (competitor's view, not an audit). |
+| AI sourcing and recruiting tools (EU, DACH) | HeyJobs, Talentwunder, XING TalentManager, Instaffo, Cooper | Active sourcing and candidate search with German data and local compliance | General purpose. Medical roles and register checks are not mentioned in what was found. |
+| Recruiting services for practices | DocRelations, Lippe-Personal, Heylead, Schneider Studios | Social-media recruiting, active sourcing, screening, applicant management, run for the practice | Closest to "ready to go". Less control over data and messages, recurring cost, results are vendor claims. |
+| Job boards and ad tools | PraktischArzt (doctors); MFA mal anders (MFAs, AI-written ads, one-off booking); Medwing, DocCheck, Ärzteblatt job market (own knowledge) | Passive: publish the job and wait for applicants | Do not contact candidates, no scoring, no reply handling. |
+| Applicant tracking systems | Personio, Softgarden, Rexx, Recruitee (own knowledge) | Manage applicants after they apply | No sourcing, no outreach. |
+
+### 8.2 What the market does not seem to offer
+
+No ready-made, AI-driven software was found that combines all of these for a
+German medical practice:
+- search by job position across job forums and professional networks
+- verification of doctors against public registers, with corrected contact data
+- a short background brief from the professional literature
+- outreach with approval, reminders and reply classification
+- quality metrics per data source
+
+This is a finding from a limited web search, not proof. It should be rechecked
+before a build decision.
+
+### 8.3 Buy or build
+
+- Buy a service if the goal is hires soon and Vladimir does not want to run a
+  tool.
+- Build only if control over messages and data, or the register checks, matter
+  enough to him.
+- A hybrid is possible: use job boards for passive reach and build only the
+  selection and reply handling.
+
+### 8.4 Sources
+
+- [Recruiting - Arbeitgeber-Magazin (PraktischArzt)](https://www.praktischarzt.de/arbeitgeber-magazin/recruiting/)
+- [Lippe-Personal](https://lippe-personal.de/mitarbeitergewinnung-arztpraxis)
+- [DocRelations](https://www.docrelations.de/zfa-und-mfa-finden/)
+- [Heylead](https://www.heylead.de/branchen/medizinische-fachangestellte)
+- [Schneider Studios](https://schneiderstudios.de/mitarbeitergewinnung/arztpraxis)
+- [MFA mal anders](https://www.mfa-mal-anders.de/fuer-arbeitgeber)
+- [Best AI Candidate Sourcing Tools in Germany](https://www.cooperhire.io/recruiting-in-europe/ai-candidate-sourcing-tools-germany)
+- [AI Sourcing Tools for Recruiters in 2026](https://theprincipalrecruiter.com/blog/ai-sourcing-tools-for-recruiters-in-2026)
+- [Best AI sourcing tools for recruiters in 2026 - TalentRiver](https://www.talentriver.ai/resources/best-ai-sourcing-tools-for-recruiters-2026)
+
+## 9. Related
 
 - Interactive mock of the Enginy flow: `outbound-engine/index.html`
   (https://larytet.github.io/praxis-demo/outbound-engine/).
