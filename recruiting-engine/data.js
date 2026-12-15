@@ -136,13 +136,14 @@ RM.EXT = [
 ];
 RM.EXT_DUP_LATER = C({id:'e13',name:'Dr. Aylin Demir',prof:'doctor',spec:'Kardiologie',employer:'Herzzentrum Rheinbogen',city:'Köln',src:['net_linkedin'],email:'',phone:'+49 221 5550103',pt:'mobile',acc:58,ext:true});
 
+RM.in2m = function () { var x = new Date(); x.setMonth(x.getMonth() + 2); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); };
 RM.seedRoles = function () {
   return [
-    {id:'r1',title:'Fachärztin/Facharzt Allgemeinmedizin (m/w/d)',practice:'Praxis Düsseldorf-Mitte',spec:'Allgemeinmedizin',kind:'employed',hours:'Zweimal pro Woche, 8:00 bis 12:00 Uhr',start:'2027-04-01',salary:'ab 9.000 € brutto (Vollzeit)',state:'open',
+    {id:'r1',title:'Fachärztin/Facharzt Allgemeinmedizin (m/w/d)',practice:'Praxis Düsseldorf-Mitte',spec:'Allgemeinmedizin',kind:'employed',hours:'Zweimal pro Woche, 8:00 bis 12:00 Uhr',start:RM.in2m(),salary:'ab 9.000 € brutto (Vollzeit)',state:'open',
       must:['Facharzt Allgemeinmedizin','Approbation','Deutsch C1'],nice:['Weiterbildungsermächtigung','Sonografie','Erfahrung mit Telemedizin'],why:'Kleines Team, moderne Ausstattung, 4-Tage-Woche möglich, Fortbildungsbudget.',created:RM.daysAgo(20)},
-    {id:'r2',title:'Medizinische Fachangestellte (m/w/d) Vollzeit',practice:'Praxis Düsseldorf-Mitte',spec:'MFA',kind:'employed',hours:'Jeden Werktag, 6 Stunden pro Tag',start:'2027-02-01',salary:'3.000 bis 3.400 € brutto',state:'open',
+    {id:'r2',title:'Medizinische Fachangestellte (m/w/d) Vollzeit',practice:'Praxis Düsseldorf-Mitte',spec:'MFA',kind:'employed',hours:'Jeden Werktag, 6 Stunden pro Tag',start:RM.in2m(),salary:'3.000 bis 3.400 € brutto',state:'open',
       must:['Abgeschlossene MFA-Ausbildung','Erfahrung mit Abrechnung'],nice:['Impfmanagement','Laborerfahrung','EKG'],why:'Feste Teams, planbare Zeiten, Praxismanagement-Weiterbildung wird bezahlt.',created:RM.daysAgo(18)},
-    {id:'r3',title:'Fachärztin/Facharzt Kardiologie (m/w/d)',practice:'Praxis Köln',spec:'Kardiologie',kind:'partner',hours:'Einmal pro Woche, 6 Stunden',start:'2027-07-01',salary:'nach Vereinbarung',state:'hold',
+    {id:'r3',title:'Fachärztin/Facharzt Kardiologie (m/w/d)',practice:'Praxis Köln',spec:'Kardiologie',kind:'partner',hours:'Einmal pro Woche, 6 Stunden',start:RM.in2m(),salary:'nach Vereinbarung',state:'hold',
       must:['Facharzt Kardiologie','Echokardiographie'],nice:['Interesse an Partnerschaft'],why:'Einstieg als angestellter Arzt mit Perspektive zur Partnerschaft.',created:RM.daysAgo(10)}
   ];
 };

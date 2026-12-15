@@ -109,7 +109,7 @@ RM.V.roles = function () {
     '<div class="note">' + L('Diese Stelle hat ', 'This role has ') + '<b>' + n + '</b> ' + L('zugeordnete Personen. Wird die Stelle „Besetzt“ oder „Geschlossen“, stoppt die Ansprache und offene Gespräche bekommen eine höfliche Absage zur Prüfung.', 'assigned people. If the role becomes "Filled" or "Closed", outreach stops and open conversations get a polite closing note for review.') + '</div></div></div>' + U.help('roles');
 };
 RM.ACT.roleSel = function (el) { RM.S.ui.roleEdit = el.dataset.id; RM.render(); };
-RM.ACT.roleNew = function () { var r = {id:RM.uid('r'), title:'', practice:'', spec:'', kind:'employed', hours:'', start:'', salary:'', state:'draft', must:[], nice:[], why:'', created:RM.now().toISOString()}; RM.S.roles.unshift(r); RM.S.ui.roleEdit = r.id; RM.log('Neue Stelle als Entwurf angelegt.', 'New role created as a draft.'); RM.render(); };
+RM.ACT.roleNew = function () { var r = {id:RM.uid('r'), title:'', practice:'', spec:'', kind:'employed', hours:'', start:RM.in2m(), salary:'', state:'draft', must:[], nice:[], why:'', created:RM.now().toISOString()}; RM.S.roles.unshift(r); RM.S.ui.roleEdit = r.id; RM.log('Neue Stelle als Entwurf angelegt.', 'New role created as a draft.'); RM.render(); };
 RM.ACT.roleAI = function (el) {
   var r = RM.role(el.dataset.id), t = RM.fold(r.title + ' ' + r.spec), mfa = /mfa|fachangestellte/.test(t), kardio = /kardio/.test(t);
   RM.meter('ai', 'role_draft', 'ok', null, r.id);
