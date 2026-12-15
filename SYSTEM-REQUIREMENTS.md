@@ -527,6 +527,64 @@ checked.
 - **Inner works panel:** for each screen, show where the data comes from, which
   integration or AI step is used, and a live event log of what the server did.
 
+### 8.3 Mock architecture
+
+The mock is a static site on GitHub Pages (HTML, CSS, JavaScript). It has no
+server. The browser does all the work.
+
+- **Location:** `recruiting-engine/` in this repository.
+  Pages URL: https://larytet.github.io/praxis-demo/recruiting-engine/
+- **Themes:** light and dark. Light is the default. The choice is stored in the
+  browser.
+- **Language:** German default, English available.
+- **Storage:** browser storage (localStorage). State survives a reload on the
+  same browser and device. A "Reset demo data" button restores the seed. JSON
+  export and import move the state between browsers. Nothing is shared between
+  users.
+- **Data in the repository:** fictional candidates only. No real candidate
+  data, no keys, no tokens are ever committed. The repository and the site are
+  public.
+- **Real names:** the user can type a name into a "look up a name" box. The
+  browser fetches public publication records live and keeps the result only in
+  its own storage.
+
+#### Real integrations that need no backend
+
+Header check on 15 Dec 2026 (the APIs answered with
+`access-control-allow-origin: *` to a request from the Pages origin). Rate
+limits and terms of use were not checked.
+
+| Integration | Use in the mock |
+|---|---|
+| PubMed (NCBI E-utilities) | Live publication list for a name. |
+| OpenAlex | Live author candidates with affiliation and ORCID, which shows the same-name risk. |
+| Europe PMC, Crossref, ORCID public API | Same check passed. Listed in Settings, wired later. |
+| WhatsApp link (`wa.me`) | Opens a chat with a prefilled message. The person sends it. |
+| Email link (`mailto:`) | Opens the mail program with a draft. |
+| Calendar link (Google Calendar template URL) | Opens a prefilled event. The person saves it. |
+
+These links also match the human-in-the-loop default: the engine prepares and
+a person sends.
+
+#### Not possible from a static page
+
+- Registers, phone directories and Google Scholar (CORS and terms not
+  confirmed, so they are simulated with fictional data).
+- Secret keys: email finders, email verification, a shared AI key.
+- The WhatsApp Business API, Zoom, and the official LinkedIn and XING APIs.
+- Anything that must run when no page is open: follow-up timers, reply
+  reading, scheduled searches, learning from decisions. The mock simulates
+  these with a clock the user can advance.
+
+#### When a backend becomes necessary
+
+Secrets, timers while nobody is online, inbound replies (webhooks or inbox
+polling), shared storage for several users, and tamper-proof usage metering.
+Options: a Cloudflare Worker with cron triggers, Supabase (EU region),
+a small server in Germany, or scheduled GitHub Actions (batch jobs only, no
+personal data). Real candidate data additionally needs EU hosting, a data
+processing agreement and access control.
+
 ## 9. Competitive space
 
 Research date: 15 Dec 2026. Web search only. Most sources are vendor blogs and
