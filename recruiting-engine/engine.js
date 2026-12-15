@@ -362,8 +362,9 @@ RM.dismissSuggestion = function (id) { var s = RM.S.suggestions.filter(function 
 RM.ruleFor = function (type, ctx) { var S = RM.S; if (S.settings.kill) return null; return S.rules.filter(function (r) { return r.on && r.type === type && r.ctx === ctx; })[0] || null; };
 
 /* ---------- reply classification ---------- */
+/* Simulated. In the product an LLM reads the whole reply (and the thread) and returns intent, confidence and a short reason. */
 RM.classify = function (text) {
-  var f = RM.fold(text), why = '';
+  var f = RM.fold(text);
   var R = [
     ['emaildead', /mailer-daemon|existiert nicht|user unknown|undeliverable|nicht zustellbar|does not exist|doesn.?t exist|550 /],
     ['faxnotphone', /\bfax\b/],
@@ -374,8 +375,18 @@ RM.classify = function (text) {
     ['notrel', /passt (leider )?nicht|nicht relevant|not relevant|not a fit|nicht in vollzeit|andere stelle|kein profil/],
     ['interested', /interess|gerne|gern |klingt gut|telefon|gesprach|call|sounds (good|interesting)|\bja\b|\byes\b|termin/]
   ];
-  for (var i = 0; i < R.length; i++) { var m = f.match(R[i][1]); if (m) return {cls:R[i][0], why:RM.L('Erkannt an: „' + m[0].trim() + '“', 'Matched on: "' + m[0].trim() + '"')}; }
-  return {cls:'other', why:RM.L('Kein eindeutiges Muster. Bitte selbst entscheiden.', 'No clear pattern. Please decide yourself.')};
+  var RS = {
+    emaildead:['Die Nachricht ist eine Zustellfehlermeldung: Die E-Mail-Adresse ist ungültig.', 'The message is a delivery failure: the email address is not valid.'],
+    faxnotphone:['Die angegebene Nummer ist ein Faxanschluss, kein Telefon.', 'The number given is a fax line, not a phone.'],
+    phoneonly:['Die Person ist nur telefonisch erreichbar, nicht über WhatsApp.', 'The person can only be reached by phone, not on WhatsApp.'],
+    noperson:['Die Person arbeitet dort nicht mehr oder es gibt sie dort nicht.', 'The person no longer works there or does not exist there.'],
+    later:['Die Person möchte später noch einmal angesprochen werden.', 'The person wants to be contacted again later.'],
+    notlooking:['Die Person sucht aktuell keine neue Stelle.', 'The person is not looking for a new job right now.'],
+    notrel:['Die Stelle passt nicht zum Profil oder zu den Wünschen der Person.', 'The role does not fit the person\'s profile or wishes.'],
+    interested:['Die Person zeigt Interesse und ist offen für ein Gespräch.', 'The person shows interest and is open to a conversation.']
+  };
+  for (var i = 0; i < R.length; i++) { if (R[i][1].test(f)) return {cls:R[i][0], conf:R[i][0] === 'interested' ? 88 : 94, why:RM.L(RS[R[i][0]][0], RS[R[i][0]][1])}; }
+  return {cls:'other', conf:35, why:RM.L('Die Absicht ist nicht eindeutig. Bitte selbst entscheiden.', 'The intent is not clear. Please decide yourself.')};
 };
 RM.CLS = {
   interested:{st:'interested',de:'Interessiert',en:'Interested',tone:'ok'}, notrel:{st:'notrel',de:'Stelle nicht relevant',en:'Role not relevant',tone:''},

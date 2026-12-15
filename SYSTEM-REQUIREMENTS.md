@@ -343,9 +343,17 @@ the engine suggests switching that rule off.
 - CON-8 Do-not-contact list checked before every send.
 
 ### 5.5 Reply handling [P1]
-- RSP-1 The engine reads replies and proposes a class (AI plus rules). A
-  person confirms with one click. Clear cases can later become automatic
-  through a rule (HIL-5).
+- RSP-1 **An LLM infers the intent of each reply.** Replies are free text in
+  any wording, length or language, often indirect, polite or mixed ("not now,
+  but maybe in spring", "call my colleague", "interesting, what is the
+  pay?"). Keyword or pattern matching cannot handle this and is not the
+  method. The model gets the reply, the thread and the label set, and returns
+  structured output: class, confidence, a short reason in plain words, and
+  extracted facts (a date, a new phone number, a named colleague). Low
+  confidence gives "Unclear" and a person decides. Fixed rules are used only as
+  a safety net for bounces and automatic mails. A person confirms with one
+  click. Clear cases can later become automatic through a rule (HIL-5). The
+  mock simulates the model with fixed rules and says so on screen.
 - RSP-2 Edge cases: "there is no such person", "this email does not exist",
   "only phone, not WhatsApp", "this is a fax, not a phone". These propose the
   state "Invalid contact" and the verification inbox.
