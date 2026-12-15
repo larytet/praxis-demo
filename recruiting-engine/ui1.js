@@ -1,0 +1,181 @@
+/* UI part 1: shell, helpers, overview, roles, settings, bell, toasts */
+(function () {
+var h = RM.esc, L = function (a, b) { return RM.L(a, b); };
+var U = RM.U = {};
+RM.V = {}; RM.ACT = {}; RM.CHG = {}; RM.INNER = {}; RM.HELP = {};
+
+U.tag = function (t, tone) { return '<span class="tag ' + (tone || '') + '">' + h(t) + '</span>'; };
+U.stateTag = function (c) { return U.tag(RM.stateLbl(c.state), RM.STATE_TONE[c.state]); };
+U.btn = function (label, act, data, cls) { var d = ''; for (var k in (data || {})) d += ' data-' + k + '="' + h(data[k]) + '"'; return '<button class="btn ' + (cls || '') + '" data-a="' + act + '"' + d + '>' + label + '</button>'; };
+U.scoreCls = function (s) { return s >= 80 ? 'hi' : s >= 60 ? 'mid' : 'lo'; };
+U.score = function (c) { return c.score ? '<span class="score ' + U.scoreCls(c.score) + '" title="' + h(L('Passung zur Stelle', 'Fit to the role')) + '">' + c.score + '</span>' : '<span class="score" style="background:var(--panel2);color:var(--muted)">–</span>'; };
+U.go = function (v) { RM.S.view = v; RM.S.ui.sel = null; RM.render(); var m = document.getElementById('main'); if (m) m.scrollTop = 0; };
+U.help = function (v) { return RM.HELP[v] ? '<details class="inner" open><summary>' + L('Was passiert hier?', 'What happens here?') + '</summary>' + RM.HELP[v]() + '</details>' : ''; };
+U.row = function (a, b) { return '<tr><th>' + a + '</th><td>' + b + '</td></tr>'; };
+U.regList = function () { return RM.REGISTERS.concat(RM.S.settings.customRegs || []); };
+U.regName = function (id) { var r = U.regList().filter(function (x) { return x.id === id; })[0]; return r ? RM.T(r.n) : RM.srcName(id); };
+U.srcBadge = function (id) { return U.tag(/^reg_/.test(id) ? U.regName(id).split(' (')[0] : RM.srcName(id).split(' (')[0], /^reg_/.test(id) ? 'info' : ''); };
+
+var NAV = [
+  ['overview', ['Übersicht', 'Overview'], ''],
+  ['_g', ['Pipeline', 'Pipeline']],
+  ['roles', ['Stellen', 'Roles'], 'high'], ['search', ['Suche & Passung', 'Search & match'], 'high'],
+  ['contact', ['Ansprache & Nachfassen', 'Contact & follow-up'], 'med'], ['replies', ['Antworten', 'Replies'], 'med'],
+  ['pipeline', ['Gespräch bis Start', 'Interview to start'], 'low'],
+  ['_g', ['Steuerung', 'Control']],
+  ['decisions', ['Entscheidungen & Regeln', 'Decisions & rules'], 'med'], ['usage', ['Nutzung & Rechnungen', 'Usage & billing'], 'med'], ['metrics', ['Kennzahlen', 'Metrics'], 'low'],
+  ['settings', ['Einstellungen', 'Settings'], 'high']
+];
+var DEPTH = {high:['hoch', 'deep'], med:['mittel', 'medium'], low:['leicht', 'light']};
+
+function nav() {
+  var S = RM.S, badge = {replies:S.replies.filter(function (r) { return !r.done; }).length, contact:RM.due().length, decisions:S.suggestions.filter(function (s) { return s.status === 'open'; }).length, search:S.dups.filter(function (d) { return d.status === 'open'; }).length};
+  return '<nav class="nav" aria-label="Navigation">' + NAV.map(function (n) {
+    if (n[0] === '_g') return '<div class="grp">' + h(RM.T(n[1])) + '</div>';
+    return '<button data-a="nav" data-v="' + n[0] + '" class="' + (S.view === n[0] ? 'on' : '') + '"><span>' + h(RM.T(n[1])) + (badge[n[0]] ? ' <span class="tag bad">' + badge[n[0]] + '</span>' : '') + '</span>' + (n[2] ? '<span class="depth" title="' + h(L('Tiefe im Mock', 'Depth in the mock')) + '">' + h(RM.T(DEPTH[n[2]])) + '</span>' : '') + '</button>';
+  }).join('') + '<div class="grp">' + L('Daten', 'Data') + '</div><div class="small muted" style="padding:0 10px">' + L('Alle Personen und Zahlen sind erfunden und liegen nur in diesem Browser.', 'All people and numbers are invented and stay only in this browser.') + '</div></nav>';
+}
+function top() {
+  var S = RM.S, unread = S.alerts.filter(function (a) { return !a.read; }).length;
+  return '<header class="top"><div class="brand">' + L('Recruiting-Engine', 'Recruiting engine') + '<small>' + L('Mock · Beispieldaten', 'Mock · sample data') + '</small></div><div class="spacer"></div>' +
+    '<span class="small muted nowrap" title="' + h(L('Simulierte Uhr. Zeit lässt sich im Show-me-Panel vorstellen.', 'Simulated clock. Advance it in the Show me panel.')) + '">' + L('Simulierte Zeit', 'Simulated time') + ': <b>' + RM.fmtD(RM.now()) + '</b></span>' +
+    '<button class="btn pri" data-a="guide">' + L('Guide me', 'Guide me') + '</button>' +
+    '<button class="btn" data-a="toggleSide" aria-pressed="' + !!S.side + '">' + L('Show me', 'Show me') + '</button>' +
+    '<div class="seg" role="group" aria-label="Language"><button data-a="lang" data-l="de" class="' + (S.lang === 'de' ? 'on' : '') + '">DE</button><button data-a="lang" data-l="en" class="' + (S.lang === 'en' ? 'on' : '') + '">EN</button></div>' +
+    '<button class="btn" data-a="theme" title="' + h(L('Hell / dunkel', 'Light / dark')) + '" aria-label="' + h(L('Farbschema wechseln', 'Switch theme')) + '">' + L(S.theme === 'dark' ? 'Hell' : 'Dunkel', S.theme === 'dark' ? 'Light' : 'Dark') + '</button>' +
+    '<button class="btn icon" data-a="bell" aria-label="' + h(L('Hinweise', 'Alerts')) + '" title="' + h(L('Hinweise und fällige Aufgaben', 'Alerts and due tasks')) + '">🔔' + (unread ? '<span class="badge">' + unread + '</span>' : '') + '</button></header>';
+}
+function bellPanel() {
+  var S = RM.S; if (!S.ui.bell) return '';
+  return '<div class="bellp" role="dialog" aria-label="' + h(L('Hinweise', 'Alerts')) + '"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>' + L('Hinweise', 'Alerts') + '</b><span>' + U.btn(L('Alle gelesen', 'Mark all read'), 'readAll', null, 'sm') + '</span></div>' +
+    (S.alerts.length ? S.alerts.slice(0, 25).map(function (a) { return '<div class="it" data-a="openAlert" data-id="' + a.id + '"><div class="row" style="justify-content:space-between"><span>' + (a.read ? '' : '<b style="color:var(--accent)">● </b>') + h(L(a.de, a.en)) + '</span><span class="small muted nowrap">' + RM.fmtD(a.t) + '</span></div></div>'; }).join('') : '<div class="empty">' + L('Keine Hinweise.', 'No alerts.') + '</div>') + '</div>';
+}
+RM.toast = function (tone, msg, a) {
+  var box = document.getElementById('toasts'); if (!box) return;
+  var el = document.createElement('div'); el.className = 'toast ' + (tone || ''); el.textContent = msg;
+  el.addEventListener('click', function () { if (a && a.view) { RM.S.view = a.view; RM.render(); } el.remove(); });
+  box.insertBefore(el, box.firstChild); while (box.children.length > 4) box.lastChild.remove();
+  setTimeout(function () { el.remove(); }, 5000);
+};
+
+RM.render = function () {
+  var S = RM.S, root = document.getElementById('app'), m = document.getElementById('main'), st = m ? m.scrollTop : 0, prev = RM._lastView;
+  document.documentElement.dataset.theme = S.theme; document.documentElement.lang = S.lang;
+  var view = RM.V[S.view] ? S.view : 'overview';
+  root.innerHTML = top() + '<div class="body' + (S.side ? '' : ' noside') + '">' + nav() + '<main class="main" id="main">' + RM.V[view]() + '</main>' + (S.side ? RM.sidePanel() : '') + '</div>' + bellPanel() + (RM.drawer ? RM.drawer() : '') + (RM.guideHtml ? RM.guideHtml() : '');
+  var m2 = document.getElementById('main'); if (m2 && prev === view) m2.scrollTop = st; RM._lastView = view;
+  RM.save();
+};
+
+/* ---------- overview ---------- */
+RM.HELP.overview = function () { return '<p>' + L('Der Mock zeigt den ganzen Einstellungsweg einer Praxis: Stelle beschreiben, Kandidaten suchen und bewerten, ansprechen, nachfassen, Antworten sortieren, Termine, Angebot, Start. Tief ausgearbeitet sind Stellen, Einstellungen und Suche. Alle anderen Schritte sind leichter.', 'The mock shows the whole hiring path of a practice: describe the role, search and match candidates, contact, follow up, sort replies, schedule, offer, start. Roles, settings and search are worked out in depth. The other steps are lighter.') + '</p>'; };
+RM.V.overview = function () {
+  var S = RM.S, k = function (n, lbl, v) { return '<div class="kpi" ' + (v ? 'data-a="nav" data-v="' + v + '" style="cursor:pointer"' : '') + '><b>' + n + '</b><span class="small muted">' + lbl + '</span></div>'; };
+  var funnel = RM.STAGES.map(function (sg) { var n = S.cands.filter(function (c) { return sg[2].indexOf(c.state) >= 0; }).length; return {k:sg[0], l:RM.T(sg[1]), n:n}; }), mx = Math.max.apply(null, funnel.map(function (f) { return f.n; }).concat([1]));
+  return '<h1>' + L('Übersicht', 'Overview') + '</h1><p class="muted">' + L('Ein Mock für Dr. Miasnikov: Ärztinnen, Ärzte und MFA für die Praxen finden und ansprechen. Alles hier ist simuliert, nichts wird wirklich gesendet.', 'A mock for Dr. Miasnikov: finding and contacting doctors and MFAs for the practices. Everything here is simulated, nothing is really sent.') + '</p>' +
+    '<div class="note ok"><b>' + L('Immer ein Mensch im Spiel.', 'A person is always in the loop.') + '</b> ' + L('Die Engine bereitet vor (Entwürfe, Vorschläge, Erinnerungen). Eine Person bestätigt. Im Hintergrund merkt sich die Engine die Entscheidungen des Praxisteams und schlägt nur dann Automatik vor, wenn ein Muster klar ist.', 'The engine prepares (drafts, proposals, reminders). A person confirms. In the background the engine remembers the practice staff\'s decisions and suggests automation only when a pattern is clear.') + '</div>' +
+    '<div class="grid3" style="margin:12px 0">' + k(S.roles.filter(function (r) { return r.state === 'open'; }).length, L('offene Stellen', 'open roles'), 'roles') + k(S.cands.length, L('Personen im Pool', 'people in the pool'), 'search') + k(RM.due().length, L('Nachfassen fällig', 'follow-ups due'), 'contact') +
+    k(S.replies.filter(function (r) { return !r.done; }).length, L('Antworten zu prüfen', 'replies to review'), 'replies') + k(S.suggestions.filter(function (s) { return s.status === 'open'; }).length, L('Vorschläge zur Automatik', 'automation suggestions'), 'decisions') + k(RM.eur(RM.spend()), L('Kosten Dritter, 30 Tage', 'third-party cost, 30 days'), 'usage') + '</div>' +
+    '<div class="card" id="funnel"><h2>' + L('Wo stehen die Kandidaten?', 'Where are the candidates?') + '</h2>' + funnel.map(function (f) { return '<div class="row" style="margin:5px 0"><span style="width:150px">' + h(f.l) + '</span><div class="pbar" style="flex:1"><i style="width:' + Math.round(f.n / mx * 100) + '%"></i></div><b style="width:28px;text-align:right">' + f.n + '</b></div>'; }).join('') + '</div>' +
+    '<div class="card"><h2>' + L('Wie tief ist welcher Schritt im Mock?', 'How deep is each step in the mock?') + '</h2><table><tbody>' +
+    [['roles', 'Stellen beschreiben', 'Describe roles', 'high', 'Editor, Muss- und Kann-Kriterien, KI-Entwurf, mehrere Stellen', 'Editor, must-haves and nice-to-haves, AI draft, several roles'],
+     ['settings', 'Einstellungen & Integrationen', 'Settings & integrations', 'high', 'Register (Auswahlliste), Publikationsquellen, Google, MCP, Feintuning', 'Registers (drop-down), publication sources, Google, MCP, tuning'],
+     ['search', 'Suche & Passung', 'Search & match', 'high', 'Freitext im Pool und über alle Quellen, Brief mit Registerstatus, Duplikate, echte Publikationsabfrage', 'Free text in the pool and across sources, brief with register status, duplicates, real publication lookup'],
+     ['contact', 'Ansprache & Nachfassen', 'Contact & follow-up', 'med', 'Freigabe, Vorlagen, Frist nach 2 Werktagen', 'Approval, templates, 2-business-day timer'],
+     ['replies', 'Antworten', 'Replies', 'med', 'Einordnung und Sonderfälle', 'Classification and edge cases'],
+     ['decisions', 'Entscheidungsgedächtnis', 'Decision memory', 'med', 'Vorschläge, Regeln, Rückgängig', 'Suggestions, rules, undo'],
+     ['usage', 'Nutzung & Rechnungen', 'Usage & billing', 'med', 'Messung, Budgets, Rechnungsprüfung', 'Metering, budgets, invoice check'],
+     ['pipeline', 'Gespräch, Termin, Angebot, Start', 'Interview, schedule, offer, start', 'low', 'Je eine Karte', 'One card each'],
+     ['metrics', 'Kennzahlen', 'Metrics', 'low', 'Fünf Kennzahlen', 'Five metrics']].map(function (r) { return '<tr><td><a href="#" data-a="nav" data-v="' + r[0] + '">' + L(r[1], r[2]) + '</a></td><td>' + U.tag(RM.T(DEPTH[r[3]]), r[3] === 'high' ? 'acc' : r[3] === 'med' ? 'info' : '') + '</td><td class="small muted">' + L(r[4], r[5]) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+    '<div class="card"><h2>' + L('Speicher und echte Verbindungen', 'Storage and real connections') + '</h2><p class="small">' + L('Der Zustand wird im Browser gespeichert (localStorage) und bleibt nach dem Neuladen erhalten. Echt sind hier nur: die Abfrage öffentlicher Publikationsdaten (PubMed, OpenAlex) und Links für E-Mail, WhatsApp und Kalender. Alles andere ist simuliert.', 'The state is stored in the browser (localStorage) and survives a reload. Only these are real here: the lookup of public publication data (PubMed, OpenAlex) and links for email, WhatsApp and calendar. Everything else is simulated.') + '</p>' +
+    '<div class="row">' + U.btn(L('Demo-Daten zurücksetzen', 'Reset demo data'), 'reset') + U.btn(L('Zustand exportieren (JSON)', 'Export state (JSON)'), 'export') + '<label class="btn">' + L('Importieren', 'Import') + '<input type="file" accept="application/json" data-c="import" hidden></label></div></div>' + U.help('overview');
+};
+
+/* ---------- roles (deep) ---------- */
+RM.HELP.roles = function () { return '<ul class="small"><li>' + L('Muss-Kriterien werden zu harten Filtern. Kann-Kriterien geben Punkte in der Bewertung.', 'Must-haves become hard filters. Nice-to-haves give points in the score.') + '</li><li>' + L('Der KI-Entwurf ist im Mock simuliert (feste Bausteine). Im Produkt würde Claude aus wenigen Zeilen oder einer alten Anzeige einen Entwurf schreiben. Jeder Aufruf wird in „Nutzung“ gezählt.', 'The AI draft is simulated in the mock (fixed building blocks). In the product Claude would write a draft from a few lines or an old ad. Every call is counted in "Usage".') + '</li><li>' + L('Eine Person kann mehrere Stellen passen. Die Engine schickt ihr trotzdem nur eine erste Nachricht.', 'One person can match several roles. The engine still sends only one first message.') + '</li><li>' + L('Schließen oder „Besetzt“ stoppt die Ansprache für diese Stelle.', 'Closing or "Filled" stops outreach for this role.') + '</li></ul>'; };
+function roleSel() { var S = RM.S; return RM.role(S.ui.roleEdit) || S.roles[0]; }
+RM.V.roles = function () {
+  var S = RM.S, r = roleSel(), n = S.cands.filter(function (c) { return c.roles.indexOf(r.id) >= 0; }).length;
+  var f = function (k, lbl, v, ph) { return '<label class="f"><span>' + lbl + '</span><input type="text" data-c="rf" data-f="' + k + '" value="' + h(v || '') + '"' + (ph ? ' placeholder="' + h(ph) + '"' : '') + '></label>'; };
+  var ta = function (k, lbl, arr, rows) { return '<label class="f"><span>' + lbl + '</span><textarea data-c="rf" data-f="' + k + '" data-list="' + (Array.isArray(arr) ? 1 : 0) + '" rows="' + (rows || 4) + '">' + h(Array.isArray(arr) ? arr.join('\n') : arr) + '</textarea></label>'; };
+  return '<h1>' + L('Stellen', 'Roles') + '</h1><div class="grid2" style="grid-template-columns:260px minmax(0,1fr)"><div><div class="card" style="padding:8px">' + S.roles.map(function (x) { return '<div class="cr ' + (x.id === r.id ? 'sel' : '') + '" data-a="roleSel" data-id="' + x.id + '" style="display:block"><b>' + h(x.title) + '</b><div class="small muted">' + h(x.practice) + '</div><div style="margin-top:3px">' + U.tag(RM.T(RM.ROLE_STATE[x.state]), x.state === 'open' ? 'ok' : x.state === 'hold' ? 'warn' : '') + ' ' + U.tag(S.cands.filter(function (c) { return c.roles.indexOf(x.id) >= 0; }).length + ' ' + L('Personen', 'people')) + '</div></div>'; }).join('') + '</div>' + U.btn(L('Neue Stelle', 'New role'), 'roleNew', null, 'pri') + '</div>' +
+    '<div class="card" id="role-editor"><div class="row" style="justify-content:space-between"><h2>' + h(r.title || L('Neue Stelle', 'New role')) + '</h2><div class="row">' + U.btn(L('KI-Entwurf', 'AI draft'), 'roleAI', {id:r.id}) + U.btn(L('Suche für diese Stelle', 'Search for this role'), 'roleSearch', {id:r.id}, 'pri') + '</div></div>' +
+    '<div class="grid2">' + f('title', L('Titel', 'Title'), r.title) + f('practice', L('Praxis / Standort', 'Practice / location'), r.practice) + f('spec', L('Fachgebiet', 'Specialty'), r.spec) +
+    '<label class="f"><span>' + L('Art der Stelle', 'Kind of position') + '</span><select data-c="rf" data-f="kind"><option value="employed"' + (r.kind === 'employed' ? ' selected' : '') + '>' + L('Angestellt', 'Employed') + '</option><option value="partner"' + (r.kind === 'partner' ? ' selected' : '') + '>' + L('Partnerschaft', 'Partner position') + '</option></select></label>' +
+    f('hours', L('Stunden', 'Hours'), r.hours) + '<label class="f"><span>' + L('Start', 'Start date') + '</span><input type="date" data-c="rf" data-f="start" value="' + h(r.start) + '"></label>' + f('salary', L('Gehalt', 'Salary'), r.salary) +
+    '<label class="f"><span>' + L('Status', 'Status') + '</span><select data-c="rf" data-f="state">' + Object.keys(RM.ROLE_STATE).map(function (s) { return '<option value="' + s + '"' + (r.state === s ? ' selected' : '') + '>' + h(RM.T(RM.ROLE_STATE[s])) + '</option>'; }).join('') + '</select></label></div>' +
+    '<div class="grid2">' + ta('must', L('Muss-Kriterien (ein Eintrag pro Zeile, werden harte Filter)', 'Must-haves (one per line, become hard filters)'), r.must, 4) + ta('nice', L('Kann-Kriterien (geben Punkte)', 'Nice-to-haves (give points)'), r.nice, 4) + '</div>' +
+    ta('why', L('Warum zu uns? (kommt in jede Nachricht)', 'Why join us? (goes into every message)'), r.why, 3) +
+    '<div class="note">' + L('Diese Stelle hat ', 'This role has ') + '<b>' + n + '</b> ' + L('zugeordnete Personen. Wird die Stelle „Besetzt“ oder „Geschlossen“, stoppt die Ansprache und offene Gespräche bekommen eine höfliche Absage zur Prüfung.', 'assigned people. If the role becomes "Filled" or "Closed", outreach stops and open conversations get a polite closing note for review.') + '</div></div></div>' + U.help('roles');
+};
+RM.ACT.roleSel = function (el) { RM.S.ui.roleEdit = el.dataset.id; RM.render(); };
+RM.ACT.roleNew = function () { var r = {id:RM.uid('r'), title:'', practice:'', spec:'', kind:'employed', hours:'', start:'', salary:'', state:'draft', must:[], nice:[], why:'', created:RM.now().toISOString()}; RM.S.roles.unshift(r); RM.S.ui.roleEdit = r.id; RM.log('Neue Stelle als Entwurf angelegt.', 'New role created as a draft.'); RM.render(); };
+RM.ACT.roleAI = function (el) {
+  var r = RM.role(el.dataset.id), t = RM.fold(r.title + ' ' + r.spec), mfa = /mfa|fachangestellte/.test(t), kardio = /kardio/.test(t);
+  RM.meter('ai', 'role_draft', 'ok', null, r.id);
+  r.must = r.must.length ? r.must : mfa ? ['Abgeschlossene MFA-Ausbildung', 'Erfahrung in der Abrechnung'] : kardio ? ['Facharzt Kardiologie', 'Echokardiographie'] : ['Facharzt', 'Approbation', 'Deutsch C1'];
+  r.nice = r.nice.length ? r.nice : mfa ? ['Impfmanagement', 'Laborerfahrung', 'EKG'] : ['Weiterbildungsermächtigung', 'Sonografie'];
+  r.why = r.why || L('Kleines Team, moderne Ausstattung, planbare Zeiten, Fortbildung wird bezahlt.', 'Small team, modern equipment, predictable hours, training is paid.');
+  RM.log('KI-Entwurf für die Stelle erzeugt (simuliert). Eine Person prüft und ändert ihn.', 'AI draft created for the role (simulated). A person reviews and edits it.'); RM.render();
+};
+RM.ACT.roleSearch = function (el) {
+  var r = RM.role(el.dataset.id), S = RM.S; S.ui.roleSel = r.id;
+  S.ui.q = (/mfa|fachangestellte/i.test(r.title + r.spec) ? 'MFA' : r.spec ? 'Fachärzte ' + r.spec : r.title) + ' in Düsseldorf'; S.ui.tab = 'pool'; S.ui.run = true; U.go('search');
+};
+RM.CHG.rf = function (el) {
+  var r = roleSel(), f = el.dataset.f, v = el.value; r[f] = el.dataset.list === '1' ? v.split('\n').map(function (x) { return x.trim(); }).filter(Boolean) : v;
+  if (f === 'state' && (v === 'filled' || v === 'closed')) RM.log('Stelle ' + v + ': Ansprache für diese Stelle gestoppt.', 'Role ' + v + ': outreach for this role stopped.');
+  RM.save(); if (f === 'title' || f === 'state') RM.render();
+};
+
+/* ---------- settings (deep) ---------- */
+RM.HELP.settings = function () { return '<ul class="small"><li>' + L('Register: Die Beispiel-Einträge sind erfunden. Welche echten Register es gibt, was sie veröffentlichen und ob ein automatischer Abruf erlaubt ist, muss vorher geprüft werden.', 'Registers: the example entries are invented. Which real registers exist, what they publish and whether automatic lookup is allowed must be checked first.') + '</li><li>' + L('Echt angebunden sind PubMed und OpenAlex (Aufruf direkt aus dem Browser). Alles andere ist simuliert oder nur ein Link.', 'PubMed and OpenAlex are really connected (called directly from the browser). Everything else is simulated or just a link.') + '</li><li>' + L('Schlüssel (API-Keys) gehören im Produkt in einen Server-Speicher. Dieser Mock speichert keine Schlüssel.', 'In the product, keys (API keys) belong in server-side storage. This mock stores no keys.') + '</li></ul>'; };
+function sw(g, id, on, dis) { return '<input type="checkbox" class="switch" data-c="sw" data-g="' + g + '" data-id="' + id + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + ' aria-label="' + h(id) + '">'; }
+function getS(g, id) { return RM.S.settings[g].filter(function (x) { return x.id === id; })[0]; }
+RM.V.settings = function () {
+  var S = RM.S, st = S.settings, regs = U.regList(), active = regs.filter(function (r) { var s = getS('regs', r.id); return s && s.on; });
+  var menu = S.ui.regMenu ? '<div class="menu" id="reg-menu">' + regs.map(function (r) { var s = getS('regs', r.id) || {on:false}; return '<label><input type="checkbox" data-c="sw" data-g="regs" data-id="' + r.id + '"' + (s.on ? ' checked' : '') + '><span><b>' + h(RM.T(r.n)) + '</b><br><span class="small muted">' + h(RM.T(r.cov)) + ' · ' + h(RM.T(r.acc)) + '</span></span></label>'; }).join('') + '<div class="small muted" style="padding:6px">' + L('Beispiel-Einträge, erfunden.', 'Example entries, invented.') + '</div></div>' : '';
+  var sect = function (id, title, body) { return '<div class="card" id="' + id + '"><h2>' + title + '</h2>' + body + '</div>'; };
+  return '<h1>' + L('Einstellungen & Integrationen', 'Settings & integrations') + '</h1>' +
+  sect('set-reg', L('Register', 'Registers'), '<p class="small muted">' + L('Wähle, in welchen Registern die Engine Ärztinnen und Ärzte prüft. Mehrere sind möglich.', 'Choose which registers the engine uses to check doctors. Several can be active.') + '</p>' +
+    '<div class="row"><div class="pop"><button class="btn" data-a="regMenu" aria-haspopup="true" aria-expanded="' + !!S.ui.regMenu + '">' + L('Register auswählen', 'Choose registers') + ' (' + active.length + ') ▾</button>' + menu + '</div></div>' +
+    '<table style="margin-top:10px"><thead><tr><th>' + L('Register', 'Register') + '</th><th>' + L('Abdeckung', 'Coverage') + '</th><th>' + L('Zugang', 'Access') + '</th><th>' + L('Status', 'Status') + '</th><th></th></tr></thead><tbody>' +
+    (active.length ? active.map(function (r) { var s = getS('regs', r.id); return '<tr><td>' + h(RM.T(r.n)) + '</td><td>' + h(RM.T(r.cov)) + '</td><td>' + h(RM.T(r.acc)) + '</td><td>' + U.tag(s.st === 'ok' ? L('verbunden (simuliert)', 'connected (simulated)') : L('Fehler', 'error'), s.st === 'ok' ? 'ok' : 'bad') + '</td><td>' + U.btn(L('Testen', 'Test'), 'test', {id:r.id}, 'sm') + '</td></tr>'; }).join('') : '<tr><td colspan="5" class="muted">' + L('Kein Register aktiv.', 'No register active.') + '</td></tr>') + '</tbody></table>' +
+    '<div class="note warn">' + L('MFA stehen in keinem öffentlichen Register. Die Registerprüfung gilt nur für Ärztinnen und Ärzte (noch zu bestätigen).', 'MFAs are not in a public register. Register verification applies to doctors only (to be confirmed).') + '</div>' +
+    '<div class="row"><input type="text" id="newreg-n" placeholder="' + h(L('Eigenes Register: Name', 'Custom register: name')) + '" style="max-width:240px"><input type="text" id="newreg-u" placeholder="URL / API" style="max-width:240px">' + U.btn(L('Hinzufügen', 'Add'), 'regAdd', null, 'sm') + '</div>') +
+  sect('set-pub', L('Publikationsquellen', 'Publication sources'), '<table><tbody>' + RM.PUBS.map(function (p) { var s = getS('pubs', p.id); return '<tr><td>' + sw('pubs', p.id, s.on) + '</td><td>' + h(p.n) + '</td><td>' + (p.wired ? U.tag(L('live im Mock', 'live in the mock'), 'ok') : U.tag(L('später', 'later'))) + '</td></tr>'; }).join('') + '</tbody></table><p class="small muted">' + L('Die fünf Quellen PubMed, Europe PMC, Crossref, OpenAlex und ORCID haben bei einem Test am 15.12.2026 den Abruf aus dem Browser erlaubt (nur Header geprüft, Limits und Nutzungsbedingungen nicht).', 'PubMed, Europe PMC, Crossref, OpenAlex and ORCID allowed browser calls in a header test on 15 Dec 2026 (headers only; limits and terms of use were not checked).') + '</p>') +
+  sect('set-nets', L('Stellenbörsen und Netzwerke', 'Job boards and networks'), '<table><tbody>' + RM.NETS.map(function (n) { var s = getS('nets', n.id); return '<tr><td>' + sw('nets', n.id, s.on) + '</td><td>' + h(RM.T(n.n)) + '</td><td>' + U.tag(RM.T(n.kind)) + '</td><td class="small muted">' + h(RM.T(n.note)) + '</td></tr>'; }).join('') + '</tbody></table>') +
+  sect('set-google', L('Google-Schnittstellen', 'Google APIs'), '<table><tbody>' + RM.GOOGLE.map(function (g) { var s = getS('google', g.id); return '<tr><td>' + sw('google', g.id, s.on) + '</td><td>' + h(RM.T(g.n)) + '</td><td class="small muted">' + (g.note ? h(RM.T(g.note)) : L('nicht im Mock', 'not in the mock')) + '</td></tr>'; }).join('') + '</tbody></table><p class="small muted">' + L('Google Scholar: keine offizielle Schnittstelle (noch zu prüfen). Die Engine ruft keine Google-Ergebnisseiten ab.', 'Google Scholar: no official API (to be checked). The engine does not scrape Google result pages.') + '</p>') +
+  sect('set-mcp', L('MCP-Server', 'MCP servers'), '<table><tbody>' + RM.MCPS.map(function (m) { var s = getS('mcps', m.id); return '<tr><td>' + sw('mcps', m.id, s.on) + '</td><td><code>' + h(m.n) + '</code></td><td class="small muted">' + m.tools.join(', ') + '</td><td>' + U.tag(s.on ? L('verbunden (simuliert)', 'connected (simulated)') : L('aus', 'off'), s.on ? 'ok' : '') + '</td></tr>'; }).join('') + '</tbody></table>') +
+  sect('set-ai', L('KI-Anbieter', 'AI provider'), '<div class="grid2"><label class="f"><span>' + L('Anbieter', 'Provider') + '</span><select data-c="cfg" data-f="ai"><option value="claude"' + (st.ai === 'claude' ? ' selected' : '') + '>Claude (API-Schlüssel)</option><option value="google"' + (st.ai === 'google' ? ' selected' : '') + '>' + L('Über das Google-Konto der Praxis (zu prüfen)', 'Through the practice Google account (to be checked)') + '</option></select></label><label class="f"><span>' + L('API-Schlüssel', 'API key') + '</span><input type="text" disabled value="sk-••••••••••••" aria-label="API key"></label></div><p class="small muted">' + L('Im Mock ist die KI simuliert. Es wird kein Schlüssel gespeichert.', 'In the mock the AI is simulated. No key is stored.') + '</p>') +
+  sect('set-tune', L('Feintuning der Quellen', 'Source tuning'), '<p class="small muted">' + L('Reihenfolge, in der Datenquellen für Kontaktdaten befragt werden (Wasserfall). Es wird nur bei einem Treffer bezahlt, wenn die Preistabelle das vorsieht.', 'The order in which data sources are asked for contact details (waterfall). You pay only on a hit where the price table says so.') + '</p><table><tbody>' + st.order.map(function (id, i) { return '<tr><td>' + (i + 1) + '</td><td>' + h(RM.T(RM.INT[id])) + '</td><td class="small muted">' + RM.eur(RM.INT[id][4]) + ' / ' + h(RM.T([RM.INT[id][2], RM.INT[id][3]])) + '</td><td>' + U.btn('↑', 'ord', {i:i, d:-1}, 'sm') + ' ' + U.btn('↓', 'ord', {i:i, d:1}, 'sm') + '</td></tr>'; }).join('') + '</tbody></table>' +
+    '<div class="grid3"><label class="f"><span>' + L('Mindest-Datenqualität (%)', 'Minimum data quality (%)') + '</span><input type="number" data-c="cfg" data-f="minq" value="' + (st.minq == null ? 60 : st.minq) + '" min="0" max="100"></label><label class="f"><span>' + L('Stopp, wenn Treffer gefunden', 'Stop when found') + '</span><select data-c="cfg" data-f="stopHit"><option value="1"' + (st.stopHit !== '0' ? ' selected' : '') + '>' + L('ja', 'yes') + '</option><option value="0"' + (st.stopHit === '0' ? ' selected' : '') + '>' + L('nein', 'no') + '</option></select></label></div>') +
+  sect('set-timers', L('Fristen, Kalender, Grenzen', 'Timers, calendar, limits'), '<div class="grid3"><label class="f"><span>' + L('Nachfassen nach (Werktage)', 'Follow-up after (business days)') + '</span><input type="number" data-c="cfg" data-f="followDays" value="' + st.followDays + '" min="1" max="10"></label>' +
+    '<label class="f"><span>' + L('Bundesland (Feiertage)', 'State (public holidays)') + '</span><select data-c="cfg" data-f="state"><option>NRW</option></select></label><label class="f"><span>' + L('Festgefahren nach (Tage)', 'Stuck after (days)') + '</span><input type="number" data-c="cfg" data-f="stuckDays" value="' + st.stuckDays + '"></label>' +
+    '<label class="f"><span>' + L('Stelle zu lange offen (Tage)', 'Role open too long (days)') + '</span><input type="number" data-c="cfg" data-f="openDays" value="' + st.openDays + '"></label><label class="f"><span>' + L('Angebot gültig (Werktage)', 'Offer valid (business days)') + '</span><input type="number" data-c="cfg" data-f="offerDays" value="' + st.offerDays + '"></label><label class="f"><span>' + L('Talentpool erneut melden (Monate)', 'Talent pool re-contact (months)') + '</span><input type="number" data-c="cfg" data-f="poolMonths" value="' + st.poolMonths + '"></label></div>' +
+    '<p class="small muted">' + L('Ruhezeiten: keine Nachrichten nachts und an Feiertagen. Ein Timer sendet nie selbst, er legt eine Aufgabe mit Entwurf an (außer eine freigegebene Regel gilt).', 'Quiet hours: no messages at night or on holidays. A timer never sends by itself, it creates a task with a draft (unless an approved rule applies).') + '</p>') +
+  U.help('settings');
+};
+RM.ACT.regMenu = function () { RM.S.ui.regMenu = !RM.S.ui.regMenu; RM.render(); };
+RM.ACT.regAdd = function () {
+  var n = document.getElementById('newreg-n').value.trim(); if (!n) return; var S = RM.S; S.settings.customRegs = S.settings.customRegs || [];
+  var id = 'reg_' + RM.uid('c'); S.settings.customRegs.push({id:id, n:[n, n], cov:['Eigene Angabe', 'Custom'], acc:['Eigene Quelle', 'Custom source']}); S.settings.regs.push({id:id, on:true, st:'ok'});
+  RM.log('Eigenes Register hinzugefügt: ' + n + ' (Zugang und Bedingungen noch zu prüfen).', 'Custom register added: ' + n + ' (access and terms still to be checked).'); RM.render();
+};
+RM.ACT.test = function (el) { RM.log('Verbindungstest ' + el.dataset.id + ': ok (simuliert).', 'Connection test ' + el.dataset.id + ': ok (simulated).'); RM.toast('ok', L('Test ok (simuliert)', 'Test ok (simulated)')); RM.render(); };
+RM.ACT.ord = function (el) { var o = RM.S.settings.order, i = +el.dataset.i, j = i + +el.dataset.d; if (j < 0 || j >= o.length) return; var t = o[i]; o[i] = o[j]; o[j] = t; RM.log('Reihenfolge der Quellen geändert.', 'Source order changed.'); RM.render(); };
+RM.CHG.sw = function (el) { var s = getS(el.dataset.g, el.dataset.id); if (s) { s.on = el.checked; RM.log(el.dataset.id + (el.checked ? ' eingeschaltet' : ' ausgeschaltet') + '.', el.dataset.id + (el.checked ? ' switched on' : ' switched off') + '.'); } RM.render(); };
+RM.CHG.cfg = function (el) { var v = el.type === 'number' ? +el.value : el.value; RM.S.settings[el.dataset.f] = v; RM.log('Einstellung ' + el.dataset.f + ' = ' + v, 'Setting ' + el.dataset.f + ' = ' + v); RM.render(); };
+RM.CHG['import'] = function (el) { var f = el.files[0]; if (!f) return; var r = new FileReader(); r.onload = function () { try { RM.importJSON(r.result); RM.toast('ok', L('Importiert', 'Imported')); } catch (e) { RM.toast('bad', L('Datei nicht lesbar', 'File not readable')); } RM.render(); }; r.readAsText(f); };
+
+/* ---------- shell actions ---------- */
+RM.ACT.nav = function (el, e) { if (e) e.preventDefault(); RM.S.ui.bell = false; U.go(el.dataset.v); };
+RM.ACT.lang = function (el) { RM.S.lang = el.dataset.l; RM.render(); };
+RM.ACT.theme = function () { RM.S.theme = RM.S.theme === 'dark' ? 'light' : 'dark'; RM.render(); };
+RM.ACT.toggleSide = function () { RM.S.side = !RM.S.side; RM.render(); };
+RM.ACT.bell = function () { RM.S.ui.bell = !RM.S.ui.bell; RM.render(); };
+RM.ACT.readAll = function () { RM.S.alerts.forEach(function (a) { a.read = true; }); RM.render(); };
+RM.ACT.openAlert = function (el) { var a = RM.S.alerts.filter(function (x) { return x.id === el.dataset.id; })[0]; if (a) { a.read = true; RM.S.ui.bell = false; if (a.view) RM.S.view = a.view; } RM.render(); };
+RM.ACT.reset = function () { RM.reset(); RM.toast('ok', L('Demo-Daten zurückgesetzt', 'Demo data reset')); RM.scanTimers(); RM.render(); };
+RM.ACT['export'] = function () { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([RM.exportJSON()], {type:'application/json'})); a.download = 'recruiting-mock-state.json'; a.click(); };
+})();

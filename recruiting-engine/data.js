@@ -1,0 +1,206 @@
+/* Recruiting engine mock: constants and fictional seed data. All people, practices and numbers are invented. */
+var RM = window.RM = window.RM || {};
+
+RM.STATE_LBL = {
+  found:['Gefunden','Found'], matched:['Bewertet','Matched'], approved:['Zur Ansprache freigegeben','Approved for contact'],
+  sent:['Wartet auf Antwort','Awaiting reply'], second:['Zweiter Versuch','Second attempt'], verify:['Kontakt prüfen','Verify contact'],
+  interested:['Interessiert','Interested'], notrel:['Stelle nicht relevant','Role not relevant'], notlooking:['Sucht nicht','Not looking'],
+  later:['Später melden','Call later'], invalid:['Kontakt ungültig','Invalid contact'],
+  screen:['Erstgespräch','Screening call'], interview:['Vorstellungsgespräch','Interview'],
+  shortlist:['Engere Auswahl','Shortlisted'], offer:['Angebot gesendet','Offer sent'], accepted:['Angenommen','Accepted'],
+  declined:['Abgelehnt (von Kandidat)','Declined'], rejected:['Absage (von uns)','Rejected'],
+  notice:['In Kündigungsfrist','In notice period'], started:['Gestartet','Started'], pool:['Talentpool','Talent pool'], dnc:['Nicht kontaktieren','Do not contact']
+};
+RM.STATE_TONE = {found:'',matched:'info',approved:'acc',sent:'warn',second:'warn',verify:'bad',interested:'ok',notrel:'',notlooking:'',later:'info',invalid:'bad',screen:'acc',interview:'acc',shortlist:'acc',offer:'acc',accepted:'ok',declined:'',rejected:'',notice:'ok',started:'ok',pool:'info',dnc:'bad'};
+RM.STAGES = [
+  ['search',['Suche & Bewertung','Search & match'],['found','matched']],
+  ['contact',['Ansprache','Contact'],['approved']],
+  ['follow',['Nachfassen','Follow-up'],['sent','second','verify']],
+  ['reply',['Antworten','Replies'],['interested','notrel','notlooking','later','invalid']],
+  ['screen',['Erstgespräch','Screening'],['screen']],
+  ['interview',['Gespräch','Interview'],['interview']],
+  ['decision',['Entscheidung','Decision'],['shortlist','offer','accepted','declined','rejected']],
+  ['after',['Danach','After'],['notice','started']],
+  ['parked',['Geparkt','Parked'],['pool','dnc']]
+];
+RM.ROLE_STATE = {draft:['Entwurf','Draft'],open:['Offen','Open'],hold:['Pausiert','On hold'],filled:['Besetzt','Filled'],closed:['Geschlossen','Closed']};
+
+RM.INT = { /* metered integrations: [de,en, unit, price EUR per unit, charged on miss?] */
+  email_finder:['E-Mail-Finder','Email finder','Treffer','hit',0.05,false],
+  email_verify:['E-Mail-Prüfung','Email verification','Prüfung','check',0.01,true],
+  phone_dir:['Telefonverzeichnis','Phone directory','Abfrage','query',0.02,true],
+  places:['Google Places','Google Places','Abfrage','query',0.017,true],
+  ai:['KI-Aufrufe (Claude)','AI calls (Claude)','Aufruf','call',0.004,true],
+  whatsapp:['WhatsApp-Nachrichten','WhatsApp messages','Nachricht','message',0.07,true],
+  board_a:['Ärzte-Stellenbörse (Beispiel)','Doctors job board (example)','Suche','search',0.02,true],
+  board_mfa:['MFA-Jobbörse (Beispiel)','MFA job board (example)','Suche','search',0.02,true],
+  net_xing:['XING (Beispiel)','XING (example)','Suche','search',0.04,true],
+  net_linkedin:['LinkedIn (Beispiel)','LinkedIn (example)','Suche','search',0.04,true],
+  pubmed:['PubMed','PubMed','Abfrage','query',0,true],
+  openalex:['OpenAlex','OpenAlex','Abfrage','query',0,true]
+};
+RM.BUDGET = {email_finder:2.5, ai:0.8, whatsapp:1.0, _total:6.0};
+
+/* sources used by search and settings */
+RM.REGISTERS = [
+  {id:'reg_kv',n:['KV-Arztsuche (Beispiel, Region Nordrhein)','Statutory insurance doctor search (example, Nordrhein)'],cov:['Ärzte, Praxen','Doctors, practices'],acc:['Öffentliche Suchseite','Public search page'],on:true,st:'ok'},
+  {id:'reg_aek',n:['Ärztekammer-Verzeichnis (Beispiel)','Medical chamber directory (example)'],cov:['Ärzte (Kammermitglieder)','Doctors (chamber members)'],acc:['Öffentliche Suchseite','Public search page'],on:true,st:'ok'},
+  {id:'reg_116',n:['Bundesweite Arztsuche (Beispiel)','National doctor search (example)'],cov:['Ärzte, bundesweit','Doctors, nationwide'],acc:['API (zu prüfen)','API (to be checked)'],on:false,st:'ok'}
+];
+RM.PUBS = [
+  {id:'pubmed',n:'PubMed (NCBI E-utilities)',wired:true,on:true},
+  {id:'openalex',n:'OpenAlex',wired:true,on:true},
+  {id:'europepmc',n:'Europe PMC',wired:false,on:false},
+  {id:'crossref',n:'Crossref',wired:false,on:false},
+  {id:'orcid',n:'ORCID (public API)',wired:false,on:false},
+  {id:'semantic',n:'Semantic Scholar',wired:false,on:false}
+];
+RM.NETS = [
+  {id:'board_a',n:['Ärzte-Stellenbörse (Beispiel)','Doctors job board (example)'],kind:['Börse','Board'],on:true,note:['Kandidatendatenbank nötig, zu prüfen','Needs a candidate database, to be checked']},
+  {id:'board_mfa',n:['MFA-Jobbörse (Beispiel)','MFA job board (example)'],kind:['Börse','Board'],on:true,note:['Nur Anzeigen, simuliert','Ads only, simulated']},
+  {id:'net_xing',n:['XING','XING'],kind:['Netzwerk','Network'],on:true,note:['Nur Link, keine API im Mock','Link-out only, no API in the mock']},
+  {id:'net_linkedin',n:['LinkedIn','LinkedIn'],kind:['Netzwerk','Network'],on:true,note:['Nur Link, keine API im Mock','Link-out only, no API in the mock']}
+];
+RM.MCPS = [
+  {id:'mcp_cal',n:'calendar-mcp',tools:['list_events','create_event'],on:false},
+  {id:'mcp_verify',n:'email-verify-mcp',tools:['verify_email'],on:false},
+  {id:'mcp_reg',n:'register-lookup-mcp',tools:['search_register'],on:false}
+];
+RM.GOOGLE = [
+  {id:'g_search',n:['Websuche (Programmable Search)','Web search (Programmable Search)'],on:false,real:false},
+  {id:'g_places',n:['Places (Adresse, Telefon der Praxis)','Places (practice address, phone)'],on:false,real:false},
+  {id:'g_cal',n:['Kalender und Meet','Calendar and Meet'],on:true,real:true,note:['Mock: Link zu vorbefülltem Termin','Mock: link to a prefilled event']},
+  {id:'g_mail',n:['Gmail','Gmail'],on:false,real:false},
+  {id:'g_sso',n:['Anmeldung mit Google','Sign in with Google'],on:false,real:false}
+];
+
+RM.SPECS = [ /* synonym groups for free-text search */
+  {k:'allg',w:['allgemeinmedizin','allgemeinmediziner','allgemeinmedizinerin','hausarzt','hausärztin','hausaerztin','allgemeinarzt','general practitioner','gp','family doctor']},
+  {k:'kardio',w:['kardiologie','kardiologe','kardiologin','herz','cardiology','cardiologist']},
+  {k:'inn',w:['innere medizin','internist','internistin']}
+];
+RM.PROFS = {doctor:['arzt','ärztin','aerztin','ärzte','aerzte','facharzt','fachärztin','doctor','doctors','physician','md'],mfa:['mfa','zfa','arzthelferin','fachangestellte','medizinische fachangestellte','medical assistant','assistant']};
+RM.CITIES = ['düsseldorf','duesseldorf','neuss','köln','koeln','krefeld','duisburg','essen','ratingen','meerbusch','mettmann','hamburg','berlin','münchen'];
+
+var _now = Date.now();
+RM.daysAgo = function (n) { return new Date(_now - n * 864e5).toISOString(); };
+
+function C(o) {
+  var d = { id:'', name:'', title:'', prof:'doctor', spec:'', employer:'', city:'', langs:'Deutsch', roles:[], state:'matched', score:70, reason:'',
+    src:[], regs:[], pubs:[], email:'', ev:false, phone:'', pt:'', pv:false, acc:50, notes:'', sentAt:null, dueAt:null, attempts:0, laterDate:null,
+    invalidWhy:'', merged:[], dnc:false, ext:false, notice:'', offer:null, checklist:{}, lastReply:null };
+  for (var k in o) d[k] = o[k];
+  return d;
+}
+function R(id, st, f, c, ago) { return {id:id, st:st, fields:f||[], conf:c||0, date:RM.daysAgo(ago||2)}; }
+function P(t, y, j) { return {t:t, y:y, j:j || 'Beispiel-Journal Allgemeinmedizin'}; }
+
+RM.seedCands = function () {
+  return [
+    C({id:'c1',name:'Dr. med. Katharina Brandt',prof:'doctor',spec:'Allgemeinmedizin',employer:'Praxis Dr. Becker',city:'Düsseldorf',roles:['r1'],state:'matched',score:92,reason:'Facharzt Allgemeinmedizin, Düsseldorf, 9 Jahre Erfahrung, Teilzeit gewünscht.',src:['reg_kv','net_xing'],regs:[R('reg_kv','found',['name','specialty','address'],96,1),R('reg_aek','found',['name','specialty'],91,1)],pubs:[P('Hypertonie in der hausärztlichen Versorgung',2024),P('Telemedizin im Praxisalltag',2022)],email:'k.brandt@praxis-becker.example',ev:true,phone:'+49 211 5550101',pt:'landline',pv:true,acc:94}),
+    C({id:'c2',name:'Dr. med. Jörg Fehling',prof:'doctor',spec:'Allgemeinmedizin',employer:'Praxis Dr. Becker',city:'Neuss',roles:['r1'],state:'matched',score:84,reason:'Facharzt Allgemeinmedizin, Neuss, Weiterbildungsermächtigung.',src:['reg_aek'],regs:[R('reg_aek','found',['name','specialty','address'],93,1),R('reg_kv','notfound',[],0,1)],pubs:[P('Diabetes-Versorgung in Hausarztpraxen',2023)],email:'j.fehling@praxis-becker.example',ev:false,phone:'+49 2131 5550102',pt:'landline',pv:false,acc:72}),
+    C({id:'c3',name:'Dr. med. Aylin Demir',prof:'doctor',spec:'Kardiologie',employer:'Herzzentrum Rheinbogen',city:'Köln',roles:['r3'],state:'matched',score:88,reason:'Kardiologin, Echokardiographie, sucht Wechsel in die Niederlassung.',src:['reg_aek','pubmed'],regs:[R('reg_aek','found',['name','specialty'],94,3)],pubs:[P('Strain-Echokardiographie in der Praxis',2025,'Beispiel-Journal Kardiologie'),P('Vorhofflimmern: Screening im ambulanten Bereich',2023,'Beispiel-Journal Kardiologie')],email:'a.demir@herzzentrum.example',ev:true,phone:'+49 221 5550103',pt:'mobile',pv:true,acc:90}),
+    C({id:'c4',name:'Dr. med. Thomas Lindner',prof:'doctor',spec:'Allgemeinmedizin',employer:'MVZ Rheinufer',city:'Krefeld',roles:['r1'],state:'found',score:0,reason:'',src:['reg_kv'],regs:[R('reg_kv','found',['name','specialty'],88,4)],email:'',phone:'+49 2151 5550104',pt:'fax',pv:false,acc:35}),
+    C({id:'c5',name:'Dr. med. Sabine Kowalczyk',prof:'doctor',spec:'Kardiologie',employer:'Gemeinschaftspraxis am Markt',city:'Düsseldorf',roles:['r3'],state:'sent',score:79,reason:'Kardiologin mit Praxiserfahrung, Düsseldorf.',src:['reg_kv','reg_aek'],regs:[R('reg_kv','found',['name','specialty','address'],95,5),R('reg_aek','found',['name'],90,5)],pubs:[P('Ambulante Herzinsuffizienz-Versorgung',2024,'Beispiel-Journal Kardiologie')],email:'s.kowalczyk@gp-markt.example',ev:true,phone:'+49 211 5550105',pt:'landline',pv:true,acc:90,sentAt:RM.daysAgo(5),attempts:1}),
+    C({id:'c6',name:'Dr. med. Markus Albers',prof:'doctor',spec:'Allgemeinmedizin',employer:'Praxis Albers & Kollegen',city:'Duisburg',roles:['r1'],state:'sent',score:74,reason:'Hausarzt, Duisburg, möchte Pendelzeit verkürzen.',src:['reg_kv'],regs:[R('reg_kv','found',['name','specialty','address'],92,6)],email:'m.albers@praxis-albers.example',ev:true,phone:'+49 203 5550106',pt:'landline',pv:true,acc:86,sentAt:RM.daysAgo(5),attempts:1}),
+    C({id:'c7',name:'Dr. med. Nadine Voss',prof:'doctor',spec:'Allgemeinmedizin',employer:'Hausarztzentrum Ruhr',city:'Essen',roles:['r1'],state:'later',score:71,reason:'Hausärztin, Essen.',src:['reg_aek'],regs:[R('reg_aek','found',['name','specialty'],90,7)],email:'n.voss@hz-ruhr.example',ev:true,phone:'+49 201 5550107',pt:'mobile',pv:true,acc:88,sentAt:RM.daysAgo(8),attempts:1,laterDate:'2027-03-01'}),
+    C({id:'c8',name:'Dr. med. Ivan Petrov',prof:'doctor',spec:'Allgemeinmedizin',employer:'Klinikum Niederrhein',city:'Düsseldorf',langs:'Deutsch C1, Russisch, Englisch',roles:['r1'],state:'screen',score:81,reason:'Approbation anerkannt, Sprachniveau C1, Hausarzt-Weiterbildung abgeschlossen.',src:['reg_aek','net_linkedin'],regs:[R('reg_aek','found',['name','specialty'],89,2)],pubs:[P('Versorgung chronisch Kranker im ländlichen Raum',2021)],email:'i.petrov@klinikum-nr.example',ev:true,phone:'+49 211 5550108',pt:'mobile',pv:true,acc:91,sentAt:RM.daysAgo(12),attempts:1}),
+    C({id:'c9',name:'Julia Hartmann',prof:'mfa',spec:'MFA',employer:'Praxis Dr. Winter',city:'Düsseldorf',roles:['r2'],state:'matched',score:90,reason:'MFA, 6 Jahre, Abrechnung und Labor, Vollzeit.',src:['board_mfa','net_xing'],regs:[],email:'j.hartmann@mail.example',ev:true,phone:'+49 151 5550109',pt:'mobile',pv:true,acc:92}),
+    C({id:'c10',name:'Selin Yilmaz',prof:'mfa',spec:'MFA',employer:'Praxis am Stadtpark',city:'Neuss',roles:['r2'],state:'matched',score:77,reason:'MFA, 3 Jahre, Impfmanagement, Teilzeit.',src:['board_mfa'],regs:[],email:'s.yilmaz@mail.example',ev:false,phone:'+49 152 5550110',pt:'mobile',pv:false,acc:68}),
+    C({id:'c11',name:'Anna Schütz',prof:'mfa',spec:'MFA (Kardiologie)',employer:'Kardiologie Mitte',city:'Düsseldorf',roles:['r2','r3'],state:'sent',score:86,reason:'MFA mit Kardiologie-Erfahrung (EKG, Langzeit-RR).',src:['board_mfa','net_xing'],regs:[],email:'a.schuetz@mail.example',ev:true,phone:'+49 160 5550111',pt:'mobile',pv:true,acc:89,sentAt:RM.daysAgo(5),attempts:1}),
+    C({id:'c12',name:'Lena Krämer',prof:'mfa',spec:'MFA',employer:'Praxis Dr. Lorenz',city:'Ratingen',roles:['r2'],state:'sent',score:72,reason:'MFA, 4 Jahre, Praxisorganisation.',src:['board_mfa'],regs:[],email:'l.kraemer@mail.example',ev:true,phone:'',pt:'',pv:false,acc:78,sentAt:RM.daysAgo(5),attempts:1}),
+    C({id:'c13',name:'Marie Dorn',prof:'mfa',spec:'MFA',employer:'Praxis Dr. Winter',city:'Düsseldorf',roles:['r2'],state:'sent',score:75,reason:'MFA, 5 Jahre.',src:['board_mfa'],regs:[],email:'m.dorn@mail.example',ev:true,phone:'+49 170 5550113',pt:'mobile',pv:true,acc:84,sentAt:RM.daysAgo(5),attempts:1}),
+    C({id:'c14',name:'Tamara Weiß',prof:'mfa',spec:'MFA',employer:'Praxis Dr. Haas',city:'Meerbusch',roles:['r2'],state:'sent',score:70,reason:'MFA, 2 Jahre.',src:['board_mfa'],regs:[],email:'t.weiss@mail.example',ev:true,phone:'+49 171 5550114',pt:'mobile',pv:true,acc:80,sentAt:RM.daysAgo(5),attempts:1}),
+    C({id:'c15',name:'Olga Sidorova',prof:'mfa',spec:'MFA',employer:'Praxis Dr. Haas',city:'Düsseldorf',roles:['r2'],state:'interview',score:83,reason:'MFA, 7 Jahre, Russisch und Deutsch, Empfang und Abrechnung.',src:['net_xing'],regs:[],email:'o.sidorova@mail.example',ev:true,phone:'+49 172 5550115',pt:'mobile',pv:true,acc:90,sentAt:RM.daysAgo(14),attempts:1}),
+    C({id:'c16',name:'Franziska Nolte',prof:'mfa',spec:'MFA',employer:'MVZ Rheinufer',city:'Mettmann',roles:['r2'],state:'offer',score:88,reason:'MFA, 8 Jahre, Praxismanagement-Weiterbildung.',src:['board_mfa'],regs:[],email:'f.nolte@mail.example',ev:true,phone:'+49 173 5550116',pt:'mobile',pv:true,acc:93,sentAt:RM.daysAgo(25),attempts:1,offer:{salary:'3.250 € brutto',hours:'39 h',start:'2027-04-01',expires:RM.daysAgo(-5).slice(0,10),status:'sent'}}),
+    C({id:'c18',name:'Pia Brandl',prof:'mfa',spec:'MFA',employer:'Praxis Dr. Haas',city:'Düsseldorf',roles:['r2'],state:'sent',score:73,reason:'MFA, 3 Jahre, Empfang.',src:['board_mfa'],regs:[],email:'p.brandl@mail.example',ev:true,phone:'+49 174 5550118',pt:'mobile',pv:true,acc:82,sentAt:RM.daysAgo(5),attempts:1}),
+    C({id:'c19',name:'Sofie Wendt',prof:'mfa',spec:'MFA',employer:'Praxis Dr. Lorenz',city:'Neuss',roles:['r2'],state:'sent',score:71,reason:'MFA, 4 Jahre, Labor.',src:['board_mfa'],regs:[],email:'s.wendt@mail.example',ev:true,phone:'',pt:'',pv:false,acc:77,sentAt:RM.daysAgo(5),attempts:1}),
+    C({id:'c17',name:'Dr. med. Henrik Maas',prof:'doctor',spec:'Allgemeinmedizin',employer:'Praxis Dr. Berg',city:'Meerbusch',roles:['r1'],state:'notice',score:90,reason:'Zusage, Kündigungsfrist 3 Monate.',src:['reg_aek'],regs:[R('reg_aek','found',['name','specialty'],92,30)],email:'h.maas@praxis-berg.example',ev:true,phone:'+49 2132 5550117',pt:'landline',pv:true,acc:91,sentAt:RM.daysAgo(40),attempts:1,notice:'2027-03-31'})
+  ];
+};
+
+/* people that the external sources find (fictional). Some are the same person as a pool candidate. */
+RM.EXT = [
+  C({id:'e1',name:'Joerg Fehling',prof:'doctor',spec:'Allgemeinmedizin',employer:'Praxis Dr. Becker',city:'Neuss',src:['board_a'],email:'j.fehling@praxis-becker.example',phone:'+49 2131 5550102',pt:'landline',acc:60,ext:true}),
+  C({id:'e2',name:'J. Fehling',prof:'doctor',spec:'Hausarzt',employer:'Gemeinschaftspraxis am Rhein',city:'Neuss',src:['net_xing'],email:'',phone:'',acc:40,ext:true}),
+  C({id:'e3',name:'Katharina Brandt-Meier',prof:'doctor',spec:'Allgemeinmedizin',employer:'Praxis Dr. Becker',city:'Düsseldorf',src:['net_linkedin'],email:'k.brandt@praxis-becker.example',phone:'',acc:55,ext:true}),
+  C({id:'e4',name:'Thomas Lindner',prof:'doctor',spec:'Orthopädie',employer:'Orthopädie Hafen',city:'Hamburg',src:['board_a'],email:'t.lindner@ortho-hafen.example',phone:'+49 40 5550104',pt:'landline',acc:70,ext:true}),
+  C({id:'e5',name:'Dr. med. Clara Reuter',prof:'doctor',spec:'Allgemeinmedizin',employer:'Praxis Reuter',city:'Düsseldorf',src:['reg_kv','reg_aek'],regs:[R('reg_kv','found',['name','specialty','address'],95,0),R('reg_aek','found',['name'],90,0)],email:'c.reuter@praxis-reuter.example',phone:'+49 211 5550201',pt:'landline',acc:88,ext:true,pubs:[P('Impfquoten in der Hausarztpraxis',2025)]}),
+  C({id:'e6',name:'Dr. med. Paul Henning',prof:'doctor',spec:'Allgemeinmedizin',employer:'Hausarztpraxis Henning',city:'Neuss',src:['reg_kv','net_xing'],regs:[R('reg_kv','found',['name','specialty'],93,0)],email:'p.henning@hausarzt-henning.example',phone:'+49 2131 5550202',pt:'landline',acc:85,ext:true}),
+  C({id:'e7',name:'Dr. med. Mira Okafor',prof:'doctor',spec:'Kardiologie',employer:'Klinikum Rheinbogen',city:'Düsseldorf',src:['pubmed','net_linkedin','reg_aek'],regs:[R('reg_aek','found',['name','specialty'],90,0)],email:'m.okafor@klinikum-rb.example',phone:'',acc:66,ext:true,pubs:[P('Herzrhythmusstörungen bei jungen Erwachsenen',2025,'Beispiel-Journal Kardiologie')]}),
+  C({id:'e8',name:'Dr. med. Lukas Brenner',prof:'doctor',spec:'Allgemeinmedizin',employer:'Praxis Brenner',city:'Ratingen',src:['board_a'],email:'l.brenner@praxis-brenner.example',phone:'+49 2102 5550204',pt:'landline',acc:74,ext:true}),
+  C({id:'e9',name:'Kerstin Vogt',prof:'mfa',spec:'MFA',employer:'Praxis Dr. Lorenz',city:'Düsseldorf',src:['board_mfa','net_xing'],email:'k.vogt@mail.example',phone:'+49 176 5550205',pt:'mobile',acc:81,ext:true}),
+  C({id:'e10',name:'Hatice Arslan',prof:'mfa',spec:'MFA',employer:'Praxis am Stadtpark',city:'Düsseldorf',src:['board_mfa'],email:'h.arslan@mail.example',phone:'',acc:62,ext:true}),
+  C({id:'e11',name:'Nina Lehmann',prof:'mfa',spec:'MFA (Kardiologie)',employer:'Kardiologie Mitte',city:'Neuss',src:['net_xing','net_linkedin'],email:'n.lehmann@mail.example',phone:'+49 177 5550207',pt:'mobile',acc:79,ext:true}),
+  C({id:'e12',name:'Dr. med. Tobias Kern',prof:'doctor',spec:'Innere Medizin',employer:'Praxis Kern',city:'Krefeld',src:['reg_kv','board_a'],regs:[R('reg_kv','found',['name','specialty','address'],94,0)],email:'t.kern@praxis-kern.example',phone:'+49 2151 5550208',pt:'landline',acc:87,ext:true})
+];
+RM.EXT_DUP_LATER = C({id:'e13',name:'Dr. Aylin Demir',prof:'doctor',spec:'Kardiologie',employer:'Herzzentrum Rheinbogen',city:'Köln',src:['net_linkedin'],email:'',phone:'+49 221 5550103',pt:'mobile',acc:58,ext:true});
+
+RM.seedRoles = function () {
+  return [
+    {id:'r1',title:'Fachärztin/Facharzt Allgemeinmedizin (m/w/d)',practice:'Praxis Düsseldorf-Mitte',spec:'Allgemeinmedizin',kind:'employed',hours:'Teilzeit oder Vollzeit',start:'2027-04-01',salary:'ab 9.000 € brutto (Vollzeit)',state:'open',
+      must:['Facharzt Allgemeinmedizin','Approbation','Deutsch C1'],nice:['Weiterbildungsermächtigung','Sonografie','Erfahrung mit Telemedizin'],why:'Kleines Team, moderne Ausstattung, 4-Tage-Woche möglich, Fortbildungsbudget.',created:RM.daysAgo(20)},
+    {id:'r2',title:'Medizinische Fachangestellte (m/w/d) Vollzeit',practice:'Praxis Düsseldorf-Mitte',spec:'MFA',kind:'employed',hours:'Vollzeit',start:'2027-02-01',salary:'3.000 bis 3.400 € brutto',state:'open',
+      must:['Abgeschlossene MFA-Ausbildung','Erfahrung mit Abrechnung'],nice:['Impfmanagement','Laborerfahrung','EKG'],why:'Feste Teams, planbare Zeiten, Praxismanagement-Weiterbildung wird bezahlt.',created:RM.daysAgo(18)},
+    {id:'r3',title:'Fachärztin/Facharzt Kardiologie (m/w/d)',practice:'Kardiologische Schwerpunktpraxis Neuss',spec:'Kardiologie',kind:'partner',hours:'Vollzeit',start:'2027-07-01',salary:'nach Vereinbarung',state:'hold',
+      must:['Facharzt Kardiologie','Echokardiographie'],nice:['Interesse an Partnerschaft'],why:'Einstieg als angestellter Arzt mit Perspektive zur Partnerschaft.',created:RM.daysAgo(10)}
+  ];
+};
+
+RM.seedReplies = function () {
+  return [
+    {id:'m1',cand:'c11',t:RM.daysAgo(1),text:'Vielen Dank für Ihre Nachricht, das klingt interessant. Können wir nächste Woche kurz telefonieren?'},
+    {id:'m2',cand:'c13',t:RM.daysAgo(1),text:'Ich suche aktuell keine neue Stelle, danke für die Anfrage.'},
+    {id:'m3',cand:'c12',t:RM.daysAgo(0),text:'Die Stelle passt leider nicht zu meinem Profil, ich möchte nicht in Vollzeit arbeiten.'},
+    {id:'m4',cand:'c14',t:RM.daysAgo(0),text:'Bitte melden Sie sich im März noch einmal bei mir.'},
+    {id:'m5',cand:'c6',t:RM.daysAgo(0),text:'Unter dieser Nummer erreichen Sie nur unser Fax.'},
+    {id:'m6',cand:'c5',t:RM.daysAgo(0),text:'Mailer-Daemon: Die E-Mail-Adresse existiert nicht (550 user unknown).'}
+  ];
+};
+
+RM.TEMPLATES = {
+  doctor:{de:'Guten Tag {{anrede}},\n\nich leite eine Gruppe von Hausarztpraxen in Düsseldorf und suche aktuell {{rolle}}. Ihr Profil ({{fach}}, {{ort}}) passt sehr gut dazu.\n\nWas wir bieten: {{warum}}\n\nHätten Sie Lust auf ein kurzes, unverbindliches Gespräch von 15 Minuten?\n\nFreundliche Grüße\nDr. Vladimir Miasnikov\n\nWenn Sie keine weiteren Nachrichten möchten, antworten Sie einfach mit „Abmelden“.',
+          en:'Good day {{anrede}},\n\nI run a group of GP practices in Düsseldorf and I am looking for {{rolle}}. Your profile ({{fach}}, {{ort}}) fits very well.\n\nWhat we offer: {{warum}}\n\nWould you like a short, no-obligation 15-minute call?\n\nBest regards\nDr. Vladimir Miasnikov\n\nIf you do not want further messages, just reply "Unsubscribe".'},
+  mfa:{de:'Hallo {{anrede}},\n\nwir suchen für unsere Praxis in Düsseldorf {{rolle}}. Ihre Erfahrung ({{fach}}) klingt genau richtig.\n\nWas wir bieten: {{warum}}\n\nHaben Sie Lust, uns bei einem kurzen Gespräch kennenzulernen?\n\nViele Grüße\nPraxisteam Dr. Miasnikov\n\nKeine weiteren Nachrichten? Antworten Sie einfach mit „Abmelden“.',
+       en:'Hello {{anrede}},\n\nwe are looking for {{rolle}} for our practice in Düsseldorf. Your experience ({{fach}}) sounds just right.\n\nWhat we offer: {{warum}}\n\nWould you like to meet us for a short call?\n\nBest wishes\nPractice team Dr. Miasnikov\n\nNo more messages? Just reply "Unsubscribe".'},
+  follow:{de:'Guten Tag {{anrede}},\n\nich wollte kurz nachfragen, ob Sie meine Nachricht zur Stelle ({{rolle}}) erhalten haben. Ein kurzes Gespräch wäre jederzeit möglich.\n\nFreundliche Grüße\nDr. Vladimir Miasnikov',
+          en:'Good day {{anrede}},\n\nI wanted to check whether you received my message about the position ({{rolle}}). A short call is possible at any time.\n\nBest regards\nDr. Vladimir Miasnikov'}
+};
+
+RM.seedUsage = function () {
+  var out = [], id = 0, sd = 11;
+  function rnd() { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return sd / 0x7fffffff; }
+  function add(int, n, outc, op) {
+    for (var i = 0; i < n; i++) {
+      var days = Math.floor(rnd() * 30), pr = RM.INT[int][4];
+      var charged = outc === 'miss' ? (RM.INT[int][5] ? pr : 0) : pr;
+      out.push({id:'u' + (++id), t:RM.daysAgo(days), int:int, op:op || 'lookup', units:1, price:pr, cost:charged, out:outc, role:'r' + (1 + Math.floor(rnd() * 3)), cand:null});
+    }
+  }
+  add('email_finder', 30, 'hit', 'find_email'); add('email_finder', 10, 'miss', 'find_email');
+  add('email_verify', 36, 'ok', 'verify'); add('phone_dir', 12, 'ok', 'lookup'); add('places', 10, 'ok', 'lookup');
+  add('ai', 50, 'ok', 'match'); add('whatsapp', 5, 'ok', 'send');
+  out.sort(function (a, b) { return a.t < b.t ? 1 : -1; });
+  return out;
+};
+
+RM.HOLIDAYS = ['2026-12-25','2026-12-26','2027-01-01','2027-04-02','2027-04-05','2027-05-01','2027-05-06','2027-05-17','2027-05-27','2027-06-07','2027-10-03','2027-11-01','2027-12-25','2027-12-26'];
+RM.seed = function () {
+  return {
+    v:1, lang:'de', theme:'light', view:'overview', offsetDays:0, side:true, sideTab:'show',
+    roles:RM.seedRoles(), cands:RM.seedCands(), replies:RM.seedReplies(), usage:RM.seedUsage(), invoices:[], disputes:[],
+    decisions:[], suggestions:[], rules:[], autoLog:[], dups:[], merges:[], tasks:[], alerts:[], log:[],
+    settings:{
+      regs:RM.REGISTERS.map(function (r) { return {id:r.id,on:r.on,st:r.st}; }),
+      pubs:RM.PUBS.map(function (r) { return {id:r.id,on:r.on}; }),
+      nets:RM.NETS.map(function (r) { return {id:r.id,on:r.on}; }),
+      mcps:RM.MCPS.map(function (r) { return {id:r.id,on:r.on}; }),
+      google:RM.GOOGLE.map(function (r) { return {id:r.id,on:r.on}; }),
+      ai:'claude', followDays:2, state:'NRW', stuckDays:5, openDays:30, offerDays:5, poolMonths:6,
+      budgets:JSON.parse(JSON.stringify(RM.BUDGET)), tol:2, order:['email_finder','phone_dir','places'], kill:false,
+      thresholds:{n:5, pct:90}
+    },
+    ui:{q:'',scope:'pool',scopeIds:[],roleSel:'',filters:{},sort:'score',density:'compact',fish:false,sel:null,tab:'pool',pub:null,thread:null,pipeSel:null,
+        slow:null, offline:null, closedBell:true}
+  };
+};
