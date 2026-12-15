@@ -263,6 +263,34 @@ RM.THEMES = [
   ['forest', 'dark', 'Wald', 'Forest', '#0e1512', '#16211c', '#5fd0a0']
 ];
 RM.themeMode = function (id) { var t = RM.THEMES.filter(function (x) { return x[0] === id; })[0]; return t ? t[1] : 'light'; };
+/* contract vault: the practice system keeps only references. The documents live in a third-party vault service (timestamped, signed, encrypted, with its own independent audit). Sample data only. */
+RM.hash = function (str) { var h = 0x811c9dc5; for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return ('00000000' + h.toString(16)).slice(-8); };
+RM.OWNER = 'Dr. V. Miasnikov (Inhaber / owner)';
+RM.seedVault = function () {
+  var docs = [
+    {id:'v1', kind:'template', title:['Arbeitsvertrag MFA (Vorlage)', 'Employment contract, MFA (template)'], ver:3, st:'final', t:RM.daysAgo(120), ref:'vlt-tpl-0a41'},
+    {id:'v2', kind:'template', title:['Arbeitsvertrag angestellte Ärztin / angestellter Arzt (Vorlage)', 'Employment contract, employed doctor (template)'], ver:2, st:'final', t:RM.daysAgo(120), ref:'vlt-tpl-0b72'},
+    {id:'v3', kind:'template', title:['Änderungsvereinbarung (Vorlage)', 'Contract modification (template)'], ver:1, st:'final', t:RM.daysAgo(90), ref:'vlt-tpl-0c13'},
+    {id:'v4', kind:'template', title:['Datenschutz- und Verschwiegenheitserklärung (Vorlage)', 'Data protection and confidentiality statement (template)'], ver:4, st:'final', t:RM.daysAgo(200), ref:'vlt-tpl-0d94'},
+    {id:'v8', kind:'template', title:['Mitteilung: Vergütungsanpassung (Vorlage)', 'Notice: compensation adjustment (template)'], ver:2, st:'final', t:RM.daysAgo(100), ref:'vlt-tpl-0e55'},
+    {id:'v9', kind:'template', title:['Bestätigung einer Kündigung (Vorlage)', 'Confirmation of a resignation (template)'], ver:1, st:'final', t:RM.daysAgo(100), ref:'vlt-tpl-0f66'},
+    {id:'v10', kind:'notice', title:['Mitteilung: Vergütungsanpassung', 'Notice: compensation adjustment'], cand:'c17', from:'v8', parent:'v6', ver:1, st:'sent', t:RM.daysAgo(6), ref:'vlt-doc-5c18-n1', signers:[]},
+    {id:'v11', kind:'notice', title:['Kündigungsschreiben (Eingang)', 'Resignation letter (received)'], cand:'c17', ver:1, st:'received', t:RM.daysAgo(1), ref:'vlt-doc-5c18-n2', signers:[]},
+    {id:'v5', kind:'contract', title:['Arbeitsvertrag MFA', 'Employment contract, MFA'], cand:'c16', from:'v1', ver:1, st:'out', t:RM.daysAgo(2), ref:'vlt-doc-7e20', signers:[]},
+    {id:'v6', kind:'signed', title:['Arbeitsvertrag angestellte Ärztin / angestellter Arzt', 'Employment contract, employed doctor'], cand:'c17', from:'v2', ver:1, st:'signed', t:RM.daysAgo(12), ref:'vlt-doc-5c18', signers:[[RM.OWNER, RM.daysAgo(13)], ['Candidate', RM.daysAgo(12)]]},
+    {id:'v7', kind:'amend', title:['Änderungsvereinbarung: Arbeitszeit', 'Modification: working hours'], cand:'c17', from:'v3', parent:'v6', ver:2, st:'signed', t:RM.daysAgo(3), ref:'vlt-doc-5c18-a1', signers:[[RM.OWNER, RM.daysAgo(4)], ['Candidate', RM.daysAgo(3)]]}
+  ];
+  docs.forEach(function (x) { x.sha = RM.hash(x.ref + x.t); });
+  var v = {docs:docs, audit:[], vaudit:[], exp:0, n:12};
+  [['create','v6',RM.daysAgo(14),'Practice owner'], ['signed','v6',RM.daysAgo(12),'Vault service'], ['send','v10',RM.daysAgo(6),'Practice owner'], ['modify','v7',RM.daysAgo(5),'Practice owner'], ['signed','v7',RM.daysAgo(3),'Vault service'], ['create','v5',RM.daysAgo(2.1),'Practice owner'], ['send','v5',RM.daysAgo(2),'Practice owner'], ['receive','v11',RM.daysAgo(1.2),'Vault service'], ['export','v6',RM.daysAgo(1),RM.OWNER,'Steuerberater / Tax adviser','EXP-2026-0000']].forEach(function (a) {
+    RM.vaultLog(v, a[0], a[1], a[2], a[3], a[4], a[5]);
+  });
+  return v;
+};
+RM.vaultLog = function (v, act, doc, t, who, purpose, wm) {
+  var prev = v.vaudit.length ? v.vaudit[0].h : '00000000', e = {t:t, who:who, act:act, doc:doc, purpose:purpose || '', wm:wm || ''};
+  v.audit.unshift(e); v.vaudit.unshift({t:t, who:who, act:act, doc:doc, purpose:purpose || '', wm:wm || '', h:RM.hash(prev + t + act + doc + who)});
+};
 RM.HOURS = ['Jeden Werktag, 6 Stunden pro Tag','Zweimal pro Woche, 8:00 bis 12:00 Uhr','Einmal pro Woche, 6 Stunden'];
 RM.LOCATIONS = [{v:'Praxis Düsseldorf-Mitte',city:'Düsseldorf'},{v:'Praxis Köln',city:'Köln'},{v:'Praxis Mönchengladbach',city:'Mönchengladbach'}];
 RM.ELIG = [
@@ -329,7 +357,7 @@ RM.seed = function () {
   return {
     v:1, lang:'de', theme:'light', view:'overview', offsetDays:0, side:true, sideTab:'show',
     roles:RM.seedRoles(), cands:RM.seedCands(), replies:RM.seedReplies(), usage:RM.seedUsage(), invoices:[], disputes:[],
-    aiLog:RM.seedAiLog(), decisions:[], suggestions:[], rules:[], autoLog:[], dups:[], merges:[], tasks:[], alerts:[], log:[],
+    aiLog:RM.seedAiLog(), vault:RM.seedVault(), decisions:[], suggestions:[], rules:[], autoLog:[], dups:[], merges:[], tasks:[], alerts:[], log:[],
     settings:{
       regs:RM.REGISTERS.map(function (r) { return {id:r.id,on:r.on,st:r.st}; }),
       pubs:RM.PUBS.map(function (r) { return {id:r.id,on:r.on}; }),

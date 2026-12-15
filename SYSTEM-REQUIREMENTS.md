@@ -265,8 +265,12 @@ the engine suggests switching that rule off.
 - SRC-7 **Filter** by role, state, source, register, verified status,
   location, score.
 - SRC-8 **Views:** one line, compact, full, and name plus contact details
-  only. Fisheye magnification (the row under the pointer is enlarged) for long
-  lists.
+  only. **Fisheye** for long lists: rows are small at rest, grow smoothly near
+  the pointer, the nearest row shows the candidate brief as an overlay without
+  moving other rows, and a thin strip next to the list shows all rows coloured
+  by score and lets the user click or drag to jump. Pointer only. Touch devices
+  use the normal views and the strip. Must not cause layout thrash (one
+  update per frame).
 - SRC-9 Bulk actions: approve for contact, park, reject.
 - SRC-10 Credit or cost counter per search.
 - SRC-11 **Register presence in the candidate brief.** The brief has a
@@ -565,6 +569,66 @@ checked.
 - USE-12 Export for the accountant (CSV) and a period close that locks the
   month.
 
+### 5.13 Contract vault [P1 references and export, P2 vault integration]
+
+One box for everything that is signed or formally sent to an employee or
+candidate. **The system does not store contracts in its own database.** The
+documents are kept by a third-party vault service (an e-signature and archive
+service) that timestamps, signs and encrypts them and keeps its own, independent
+audit log. This system stores only references.
+
+- VLT-1 **Document kinds in the box:** (a) templates (employment contract for
+  MFA, for employed doctors, contract modification, data protection and
+  confidentiality statement, compensation adjustment, confirmation of a
+  resignation), (b) contracts, (c) signed contracts, (d) contract
+  modifications (linked to the contract they change, with their own version),
+  (e) notices such as a compensation adjustment and a resignation letter
+  (incoming and outgoing).
+- VLT-2 **What this system stores per document:** vault reference, kind, title,
+  version, status (draft, out for signature, signed, delivered, received),
+  linked person and role, checksum, timestamp, signer names and times. No
+  contract text, no scans, no personal data beyond the link to the person.
+- VLT-3 **The vault service provides:** a qualified timestamp, electronic
+  signature (the signature level, simple, advanced or qualified, depends on
+  the document type and must be checked with a lawyer), encryption at rest with
+  keys that belong to the vault, versioning, retention and deletion rules, and
+  its own audit log that this system cannot edit.
+- VLT-4 **Lifecycle:** create from a template (the data comes from the role
+  and the person), send for signature, signature received (status and
+  timestamp come back from the vault), add a modification, register an
+  incoming resignation letter, send a notice. Each step is a call to the vault.
+- VLT-5 **Export:** the owner (and named users with the right) can export any
+  document as a **PDF with a watermark on every page**: who, when, a unique
+  export number, the word confidential. The PDF is created by the vault service
+  and is not kept by this system. Before an export the user must give a
+  **purpose** (tax adviser, legal advice, authority or chamber, copy for the
+  employee, other with a note).
+- VLT-6 **Every export is recorded in the audit log**, before the file is
+  released (fail closed: if the entry cannot be written, no file). The same
+  applies to viewing the properties of a document.
+- VLT-7 **Two audit logs:** this system's own log, and the independent log of
+  the vault service (read only here, entries chained by checksum). A reconcile
+  function compares both and shows a gap or a change. A mismatch alerts the
+  owner.
+- VLT-8 **Access:** named users only, per kind (for example only the owner
+  sees compensation notices and resignation letters). No document is ever
+  sent by email as an attachment from this system. A link or an export is
+  used.
+- VLT-9 **Candidate data rules:** documents of a person follow the retention
+  and deletion rules of employment law and the GDPR. The vault applies the
+  retention period. A deletion request is passed to the vault, which may refuse
+  while a legal retention duty applies, and says why.
+- VLT-10 **Mock:** the mock simulates the vault. It shows the box with the
+  kinds above, properties (reference, checksum, timestamp, signers), the
+  create, send, sign, modify and resignation steps, a mandatory purpose, a
+  simulated watermarked PDF preview, both audit logs with a chain checksum,
+  and a compare button with a simulated deletion to show a mismatch. No contract
+  text exists in the mock.
+
+Open: which vault service (e-signature providers with EU hosting and qualified
+signatures), the needed signature level for each document type, retention
+periods, who may export, and whether the exported PDF can also be sealed.
+
 ## 6. Non-functional requirements
 
 - NFR-1 German and English interface. German is the default. **Internationalisation (i18n):** no text is fixed in the code. Every screen text, message, email template, list value (titles, hours, specialties, reasons) and date, number and currency format comes from translation files per language (key plus text), so a new language is added by adding a file, without code changes. Both languages are kept in step, with a check for missing keys. The language is chosen per user, and message templates exist per language (CON-2). Texts that a language model generates follow the language of the candidate. (The mock keeps both texts next to each other in the code. The product uses translation files.)
@@ -585,6 +649,7 @@ checked.
 - NFR-14 Usage metering must not lose records. If metering fails, the call is
   not made (billing accuracy comes before speed).
 - NFR-15 Usage records hold no candidate text. They hold identifiers only.
+- NFR-16 Contracts and notices are not stored in this system's database. They are kept by a third-party vault service (5.13). Every export is watermarked and recorded in the audit log.
 
 ## 7. Legal notes (to be checked with a lawyer)
 
@@ -631,6 +696,7 @@ checked.
 | Decision and offer | Low. Scorecard and offer status. |
 | After the decision | Low. Checklist and notice-period timer. |
 | Metrics | Low. One page with the five metrics. |
+| Contract vault | Medium. The box with templates, contracts, signed contracts, modifications and notices (compensation adjustment, resignation), references only, mandatory purpose, watermarked PDF preview, two audit logs with a compare check. |
 | Usage and billing | Medium. Cost per integration, budgets, an invoice-versus-usage comparison with sample differences. |
 | Decision memory and suggestions | Medium. Decisions view, Suggestions inbox, rule editor with evidence. |
 
@@ -661,6 +727,28 @@ checked.
 - **Inner works panel:** for each screen, show where the data comes from, which
   integration or AI step is used, and a live event log of what the server did.
 
+### 8.2.1 User interface rules (mock and product)
+
+- UI-1 **No long pages.** Users dislike scrolling, especially on phone and
+  tablet. A view that would be longer than about one screen is split into tabs
+  (the active tab is remembered), and long lists show a limited number of rows
+  with "Show all". Detail text sits in collapsible help.
+- UI-2 **Defaults and lists.** If a field has a reasonable default, it is
+  pre-filled (for example the start date is two months from today, the practice
+  type is "mainly private"). If a field can be a list, it is a drop-down list.
+  Lists the owner may need to extend (specialty, title, salary, location, hours)
+  have "+ add", rename and delete. Multi-choice lists (must-haves, nice-to-haves,
+  sources, registers) are drop-downs with check boxes, with All and None.
+- UI-3 **Everything is bilingual** (NFR-1), including candidate data and list
+  values shown in the interface.
+- UI-4 **AI output is labelled.** A suggestion shows its confidence and a short
+  reason, and says that a language model infers it. What people do with it is
+  measured (5.10) and remembered (5.11).
+- UI-5 **Saved state survives updates.** Old saved data is migrated so new
+  settings and screens never break an old browser state.
+- UI-6 **Mock honesty.** Anything simulated says so on screen, and the Show me
+  and Guide me panels (8.2) cover each scenario.
+
 ### 8.3 Mock architecture
 
 The mock is a static site on GitHub Pages (HTML, CSS, JavaScript). It has no
@@ -668,8 +756,8 @@ server. The browser does all the work.
 
 - **Location:** `recruiting-engine/` in this repository.
   Pages URL: https://larytet.github.io/praxis-demo/recruiting-engine/
-- **Themes:** light and dark. Light is the default. The choice is stored in the
-  browser.
+- **Themes:** four light and four dark themes, adjustable colour by colour (SET-14).
+  Light is the default. The choice is stored in the browser.
 - **Language:** German default, English available.
 - **Storage:** browser storage (localStorage). State survives a reload on the
   same browser and device. A "Reset demo data" button restores the seed. JSON

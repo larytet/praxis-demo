@@ -23,7 +23,7 @@ var NAV = [
   ['contact', ['Ansprache & Nachfassen', 'Contact & follow-up'], 'med'], ['replies', ['Antworten', 'Replies'], 'med'],
   ['pipeline', ['Gespräch bis Start', 'Interview to start'], 'low'],
   ['_g', ['Steuerung', 'Control']],
-  ['decisions', ['Entscheidungen & Regeln', 'Decisions & rules'], 'med'], ['usage', ['Nutzung & Rechnungen', 'Usage & billing'], 'med'], ['metrics', ['Kennzahlen', 'Metrics'], 'low'],
+  ['decisions', ['Entscheidungen & Regeln', 'Decisions & rules'], 'med'], ['contracts', ['Verträge', 'Contracts'], 'med'], ['usage', ['Nutzung & Rechnungen', 'Usage & billing'], 'med'], ['metrics', ['Kennzahlen', 'Metrics'], 'low'],
   ['settings', ['Einstellungen', 'Settings'], 'high']
 ];
 var DEPTH = {high:['hoch', 'deep'], med:['mittel', 'medium'], low:['leicht', 'light']};
