@@ -153,10 +153,13 @@ RM.ACT.comboAdd = function (el) {
 };
 RM.ACT.comboCancel = function () { RM.S.ui.combo = null; RM.render(); };
 function chips(r, f, label) {
-  var S = RM.S, sel = r[f] || [], all = RM.CRIT.concat((S.custom && S.custom.crit) || []);
+  var S = RM.S, sel = r[f] || [], all = RM.CRIT.concat((S.custom && S.custom.crit) || []), open = S.ui.critMenu === f, other = r[f === 'must' ? 'nice' : 'must'] || [];
   sel.forEach(function (x) { if (all.indexOf(x) < 0) all.push(x); });
-  return '<div class="f"><span>' + label + '</span><div class="chips">' + all.map(function (x) { var on = sel.indexOf(x) >= 0, other = (r[f === 'must' ? 'nice' : 'must'] || []).indexOf(x) >= 0; return other ? '' : '<button type="button" class="chip' + (on ? ' on' : '') + '" data-a="crit" data-f="' + f + '" data-v="' + h(x) + '" aria-pressed="' + on + '">' + h(RM.tx(x)) + '</button>'; }).join('') + '</div><div class="row" style="margin-top:6px"><input type="text" id="crit-' + f + '" placeholder="' + L('Eigenes Kriterium …', 'Own criterion …') + '" style="width:200px">' + U.btn(L('Hinzufügen', 'Add'), 'critAdd', {f:f}, 'sm') + '</div></div>';
+  var menu = open ? '<div class="menu" id="crit-menu-' + f + '">' + all.filter(function (x) { return other.indexOf(x) < 0; }).map(function (x) { return '<label><input type="checkbox" data-c="critChk" data-f="' + f + '" data-v="' + h(x) + '"' + (sel.indexOf(x) >= 0 ? ' checked' : '') + '><span>' + h(RM.tx(x)) + '</span></label>'; }).join('') + '<div class="row" style="padding:6px"><input type="text" id="crit-' + f + '" placeholder="' + L('Eigenes Kriterium …', 'Own criterion …') + '" style="width:170px">' + U.btn(L('Hinzufügen', 'Add'), 'critAdd', {f:f}, 'sm') + '</div></div>' : '';
+  return '<div class="f"><span>' + label + '</span><div class="pop"><button type="button" class="btn" data-a="critMenu" data-f="' + f + '" aria-haspopup="true" aria-expanded="' + open + '">' + L('Auswählen', 'Select') + ' (' + sel.length + ') ▾</button>' + menu + '</div>' + (sel.length ? '<div class="chips" style="margin-top:6px">' + sel.map(function (x) { return '<span class="chip on">' + h(RM.tx(x)) + '</span>'; }).join('') + '</div>' : '<div class="small muted" style="margin-top:6px">' + L('Nichts ausgewählt.', 'Nothing selected.') + '</div>') + '</div>';
 }
+RM.ACT.critMenu = function (el) { var u = RM.S.ui; u.critMenu = u.critMenu === el.dataset.f ? null : el.dataset.f; RM.render(); };
+RM.CHG.critChk = function (el) { var r = roleSel(), f = el.dataset.f, v = el.dataset.v; r[f] = r[f] || []; var i = r[f].indexOf(v); if (el.checked && i < 0) r[f].push(v); if (!el.checked && i >= 0) r[f].splice(i, 1); RM.save(); RM.render(); };
 RM.ACT.crit = function (el) { var r = roleSel(), f = el.dataset.f, v = el.dataset.v; r[f] = r[f] || []; var i = r[f].indexOf(v); if (i >= 0) r[f].splice(i, 1); else r[f].push(v); RM.save(); RM.render(); };
 RM.ACT.critAdd = function (el) {
   var f = el.dataset.f, i = document.getElementById('crit-' + f), v = i ? i.value.trim() : ''; if (!v) return;
