@@ -213,7 +213,7 @@ RM.DICT = {
   'Vielen Dank, das klingt sehr interessant. Ich rufe Sie gerne zurück.':'Thank you, that sounds very interesting. I would be happy to call you back.',
   'Diese Person arbeitet nicht mehr bei uns.':'This person no longer works with us.',
   'Beispieldaten aus dem Szenario.':'Sample data from the scenario.','MFA, Beispieldaten.':'MFA, sample data.',
-  'Praxis Beispiel':'Sample practice','Facharzt Innere Medizin':'Specialist in internal medicine'
+  'Praxis Beispiel':'Sample practice','Teilzeit oder Vollzeit':'Part-time or full-time','Vollzeit':'Full-time','Teilzeit':'Part-time','Medizinische Fachangestellte (m/w/d) Vollzeit':'Medical Assistant (MFA) (m/f/d) full-time','Kardiologische Schwerpunktpraxis Neuss':'Cardiology practice Neuss','Facharzt Innere Medizin':'Specialist in internal medicine'
 };
 RM.TITLES = ['Fachärztin/Facharzt Allgemeinmedizin (m/w/d)', 'Fachärztin/Facharzt Kardiologie (m/w/d)', 'Fachärztin/Facharzt Innere Medizin (m/w/d)', 'Ärztin/Arzt in Weiterbildung Allgemeinmedizin (m/w/d)', 'Oberärztin/Oberarzt (m/w/d)', 'Medizinische Fachangestellte (m/w/d)', 'Praxismanagerin/Praxismanager (m/w/d)'];
 RM.SALARIES = ['ab 9.000 € brutto (Vollzeit)', '9.000 bis 11.000 € brutto (Vollzeit)', '11.000 bis 13.000 € brutto (Vollzeit)', '3.000 bis 3.400 € brutto', '3.400 bis 3.800 € brutto', 'nach Vereinbarung'];
