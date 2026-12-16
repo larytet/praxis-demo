@@ -60,7 +60,6 @@ function savedName() { var u = RM.S.ui, f = u.filters || {}, parts = Object.keys
 function savedRow(ex) {
   var S = RM.S, u = S.ui, sv = S.saved || [], row = '';
   if (u.saveOpen) row += '<div class="row" style="margin-top:8px"><input type="text" data-i="sname" value="' + h(u.sname != null ? u.sname : savedName()) + '" aria-label="' + h(L('Name der Suche', 'Search name')) + '" style="max-width:300px">' + U.btn(L('Suche speichern', 'Save search'), 'saveDo', null, 'sm pri') + U.btn(L('Abbrechen', 'Cancel'), 'saveOpen', null, 'sm') + '<span class="small muted">' + L('Speichert Text, Filter, Quellen und Stelle.', 'Saves text, filters, sources and role.') + '</span></div>';
-  if (sv.length) row += '<div class="row" style="margin-top:8px" id="saved"><span class="small muted">' + L('Gespeichert:', 'Saved:') + '</span>' + sv.map(function (x) { return '<span class="chip"><button type="button" data-a="saveApply" data-id="' + x.id + '">★ ' + h(x.name) + '</button><button type="button" data-a="saveDel" data-id="' + x.id + '" aria-label="' + h(L('Gespeicherte Suche löschen', 'Delete saved search')) + '">✕</button></span>'; }).join('') + '</div>';
   if (!u.q) row += '<div class="row" style="margin-top:8px"><span class="small muted">' + L('Beispiele:', 'Examples:') + '</span>' + ex.map(function (e) { return '<span class="chip" style="cursor:pointer" data-a="ex" data-q="' + h(e) + '">' + h(e) + '</span>'; }).join('') + '</div>';
   return row;
 }
@@ -73,14 +72,31 @@ RM.ACT.saveDo = function () {
   S.saved = S.saved || []; S.saved.push({id:'ss' + Date.now(), name:name, q:u.q || '', filters:JSON.parse(JSON.stringify(u.filters || {})), scope:u.scope, scopeIds:(u.scopeIds || []).slice(), roleSel:u.roleSel || ''});
   RM.log('Suche gespeichert: „' + name + '“.', 'Search saved: "' + name + '".'); u.saveOpen = false; u.sname = null; RM.toast('ok', L('Suche gespeichert.', 'Search saved.')); RM.render();
 };
-RM.ACT.saveApply = function (el) { var u = RM.S.ui, x = (RM.S.saved || []).filter(function (s) { return s.id === el.dataset.id; })[0]; if (!x) return; u.q = x.q; u.ign = {}; u.filters = JSON.parse(JSON.stringify(x.filters || {})); u.scope = x.scope; u.scopeIds = (x.scopeIds || []).slice(); u.roleSel = x.roleSel || ''; u.fpop = null; RM.ACT.run(); };
+RM.ACT.saveApply = function (el) { var x = (RM.S.saved || []).filter(function (s) { return s.id === el.dataset.id; })[0]; if (!x) return; x.n = (x.n || 0) + 1; x.last = Date.now(); loadSaved(x); RM.ACT.run(); };
 RM.ACT.saveDel = function (el) { var S = RM.S; S.saved = (S.saved || []).filter(function (s) { return s.id !== el.dataset.id; }); RM.render(); };
+
+function savedOrder() { var S = RM.S, m = S.settings.savedDefault || 'freq', a = (S.saved || []).slice(); if (m === 'recent') a.sort(function (x, y) { return (y.last || 0) - (x.last || 0); }); else a.sort(function (x, y) { return (y.n || 0) - (x.n || 0) || (y.last || 0) - (x.last || 0); }); return a; }
+function savedMenu() {
+  var S = RM.S, u = S.ui, a = savedOrder(), open = u.savedMenu, m = S.settings.savedDefault || 'freq', top = m !== 'none' && a.length ? a[0].id : '';
+  var items = a.map(function (x) { return '<div class="sv"><button type="button" class="fo" data-a="saveApply" data-id="' + x.id + '">★ ' + h(x.name) + (x.id === top ? ' <span class="small muted">(' + L('Standard', 'default') + ')</span>' : '') + '<span class="small muted" style="display:block">' + (x.n || 0) + '× ' + L('genutzt', 'used') + (x.last ? ' · ' + L('zuletzt ', 'last ') + RM.fmtD(new Date(x.last).toISOString()) : '') + '</span></button><button type="button" class="chipx" data-a="saveDel" data-id="' + x.id + '" aria-label="' + h(L('Gespeicherte Suche löschen', 'Delete saved search')) + '">✕</button></div>'; }).join('');
+  var foot = '<div class="small muted" style="padding:8px 8px 2px">' + L('Beim Öffnen der Suche vorausgewählt:', 'Preselected when opening Search:') + '</div><div class="seg" style="margin:4px 8px">' + [['freq', L('Häufigste', 'Most used')], ['recent', L('Letzte', 'Most recent')], ['none', L('Keine', 'None')]].map(function (o) { return '<button type="button" data-a="sdef" data-m="' + o[0] + '" class="' + (m === o[0] ? 'on' : '') + '">' + o[1] + '</button>'; }).join('') + '</div>';
+  return '<span class="pop" id="saved"><button type="button" class="btn sm" data-a="savedMenu" aria-haspopup="true" aria-expanded="' + !!open + '">★ ' + L('Gespeichert', 'Saved') + ' (' + a.length + ') ▾</button>' + (open ? '<div class="menu fmenu" style="min-width:300px">' + (items || '<div class="small muted" style="padding:8px">' + L('Noch keine gespeicherten Suchen.', 'No saved searches yet.') + '</div>') + foot + '</div>' : '') + '</span>';
+}
+RM.ACT.savedMenu = function () { var u = RM.S.ui; u.savedMenu = !u.savedMenu; u.fpop = null; RM.render(); };
+RM.ACT.sdef = function (el) { RM.S.settings.savedDefault = el.dataset.m; RM.save(); RM.render(); };
+function loadSaved(x) { var u = RM.S.ui; u.q = x.q; u.ign = {}; u.filters = JSON.parse(JSON.stringify(x.filters || {})); u.scope = x.scope; u.scopeIds = (x.scopeIds || []).slice(); u.roleSel = x.roleSel || ''; u.fpop = null; u.savedMenu = false; }
+function defaultSearch() {
+  var S = RM.S, u = S.ui; if (RM.tmp.defDone) return; RM.tmp.defDone = true;
+  if (u.q || hasSearch() || (S.settings.savedDefault || 'freq') === 'none') return;
+  var a = savedOrder(); if (a.length) loadSaved(a[0]);
+}
 RM.V.search = function () {
+  defaultSearch();
   var S = RM.S, u = S.ui, p = parsed(), ids = scopeIds(), cost = RM.cost(ids), ext = RM.tmp.ext;
   var pool = RM.poolSearch(u.q, p), list = RM.filterSort(u.q ? pool.list : S.cands);
   var ex = RM.S.lang === 'en' ? ['MFA with cardiology experience in Düsseldorf', 'Family doctor Neuss', 'Specialists in general medicine in Düsseldorf', 'Medical assistant Düsseldorf', 'Cardiology Köln'] : ['MFA mit Erfahrung in der Kardiologie in Düsseldorf', 'Hausarzt Neuss', 'Fachärzte Allgemeinmedizin in Düsseldorf', 'zfa Düsseldorf', 'Kardiologie Köln'];
   var tab = u.tab || 'pool', nd = openDups().length;
-  var searchCard = '<div class="card gsearch" id="search-box"><div class="row"><input type="search" id="q" data-i="q" value="' + h(u.q || '') + '" placeholder="' + h(L('z. B. MFA mit Erfahrung in der Kardiologie in Düsseldorf', 'e.g. MFA with cardiology experience in Düsseldorf')) + '" aria-label="' + h(L('Freitextsuche', 'Free-text search')) + '">' + U.btn(L('Suchen', 'Search'), 'run', null, 'pri') + (u.q ? U.btn(L('Leeren', 'Clear'), 'qclear') : '') + U.btn((hasSearch() ? '★ ' : '☆ ') + L('Speichern', 'Save'), 'saveOpen', null, 'sm') + '</div>' +
+  var searchCard = '<div class="card gsearch" id="search-box"><div class="row"><span class="qwrap"><input type="text" id="q" data-i="q" value="' + h(u.q || '') + '" placeholder="' + h(L('z. B. MFA mit Erfahrung in der Kardiologie in Düsseldorf', 'e.g. MFA with cardiology experience in Düsseldorf')) + '" aria-label="' + h(L('Freitextsuche', 'Free-text search')) + '">' + (u.q ? '<button type="button" class="qx" data-a="qclear" aria-label="' + h(L('Suchfeld leeren', 'Clear search box')) + '">✕</button>' : '') + '</span>' + U.btn(L('Suchen', 'Search'), 'run', null, 'pri') + savedMenu() + U.btn((hasSearch() ? '★ ' : '☆ ') + L('Speichern', 'Save'), 'saveOpen', null, 'sm') + '</div>' +
     '<div class="row fchips" id="fchips">' + srcMenu() + roleChip() + filterChips() + addFilterChip() + '</div>' +
     (u.q ? '<div class="row" style="margin-top:8px" id="parsed"><span class="small muted">' + L('Die KI hat daraus gemacht:', 'The AI turned it into:') + '</span>' + (p.chips.length ? p.chips.map(function (c) { return '<span class="chip on">' + h(c.label) + '<button data-a="chipRm" data-k="' + (c.k === 'term' ? 't:' + c.v : c.k) + '" aria-label="' + h(L('Filter entfernen', 'Remove filter')) + '">✕</button></span>'; }).join('') : '<span class="muted small">' + L('keine Filter erkannt (Volltext)', 'no filters recognised (full text)') + '</span>') + '</div>' : '') +
     savedRow(ex) +
@@ -162,7 +178,7 @@ RM.ACT.run = function () {
   RM.render();
 };
 RM.ACT.approveCost = function () { RM.S.ui.approved = true; RM.log('Kosten der Suche freigegeben (durch Person).', 'Search cost approved (by a person).'); RM.render(); };
-RM.ACT.qclear = function () { RM.S.ui.q = ''; RM.S.ui.ign = {}; RM.render(); };
+RM.ACT.qclear = function () { RM.S.ui.q = ''; RM.S.ui.ign = {}; RM.render(); var q = document.getElementById('q'); if (q) q.focus(); };
 RM.ACT.ex = function (el) { RM.S.ui.q = el.dataset.q; RM.S.ui.ign = {}; RM.ACT.run(); };
 RM.ACT.scope = function (el) { RM.S.ui.scope = el.dataset.s; RM.render(); };
 RM.ACT.chipRm = function (el) { var u = RM.S.ui; u.ign = u.ign || {}; u.ign[el.dataset.k] = true; RM.render(); };

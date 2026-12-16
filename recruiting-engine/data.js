@@ -308,8 +308,8 @@ RM.ELIG_ST = {open:['offen', 'open', ''], requested:['angefragt', 'requested', '
 RM.PAYER = [['private', 'Nur Privatpatienten', 'Private patients only'], ['mainly', 'Überwiegend Privatpatienten', 'Mainly private patients'], ['statutory', 'Auch viele Kassenpatienten', 'Many statutory patients too']];
 RM.RADII = [5, 10, 20, 30, 50];
 RM.seedSaved = function () { return [
-  {id:'ss1', name:'Hausärzte Düsseldorf 30 km', q:'Hausarzt Düsseldorf', filters:{radius:'30', center:'Düsseldorf', own:'no'}, scope:'all', scopeIds:[], roleSel:''},
-  {id:'ss2', name:'MFA Kardiologie', q:'MFA mit Erfahrung in der Kardiologie in Düsseldorf', filters:{}, scope:'pool', scopeIds:[], roleSel:''},
+  {id:'ss1', name:'Hausärzte Düsseldorf 30 km', q:'Hausarzt Düsseldorf', filters:{radius:'30', center:'Düsseldorf', own:'no'}, scope:'all', scopeIds:[], roleSel:'', n:7, last:Date.now() - 864e5 * 3},
+  {id:'ss2', name:'MFA Kardiologie', q:'MFA mit Erfahrung in der Kardiologie in Düsseldorf', filters:{}, scope:'pool', scopeIds:[], roleSel:'', n:3, last:Date.now() - 864e5},
   {id:'ss3', name:'Gute Treffer ab 80', q:'', filters:{minScore:'80'}, scope:'pool', scopeIds:[], roleSel:''}
 ]; };
 RM.SPEC_BASE = ['Allgemeinmedizin','Innere Medizin','Kardiologie','Orthopädie','Pädiatrie','Gynäkologie','Neurologie','Dermatologie','Psychiatrie','MFA'];
@@ -369,7 +369,7 @@ RM.seed = function () {
       nets:RM.NETS.map(function (r) { return {id:r.id,on:r.on}; }),
       mcps:RM.MCPS.map(function (r) { return {id:r.id,on:r.on}; }),
       google:RM.GOOGLE.map(function (r) { return {id:r.id,on:r.on}; }),
-      ai:'claude', aiProv:'anthropic', aiModel:'claude-sonnet-5-5', aiEndpoint:'', aiTask:{parse:'', match:'', draft:'', classify:''}, followDays:2, state:'NRW', stuckDays:5, openDays:30, offerDays:5, poolMonths:6,
+      ai:'claude', aiProv:'anthropic', aiModel:'claude-sonnet-5-5', aiEndpoint:'', aiTask:{parse:'', match:'', draft:'', classify:''}, followDays:2, savedDefault:'freq', state:'NRW', stuckDays:5, openDays:30, offerDays:5, poolMonths:6,
       budgets:JSON.parse(JSON.stringify(RM.BUDGET)), tol:2, order:['email_finder','phone_dir','places'], kill:false,
       thresholds:{n:5, pct:90}, payer:'mainly', lead:{kv:6, permit:8, recog:12}, salaryRef:{mfa:[2800, 3600], doctor:[6500, 9500]}
     },

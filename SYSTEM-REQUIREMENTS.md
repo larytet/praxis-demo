@@ -388,9 +388,21 @@ the engine suggests switching that rule off.
   shown. No filter is lost compared with a full form.
 - SRC-28 **Saved searches.** A person can save the current search (text,
   filters, sources, role) under a name; the default name comes from the text or
-  the filters. Saved searches appear as chips under the box: a click loads and
-  runs one, a cross deletes it. Running one follows the normal cost approval
-  (SET-15). Saving is logged. Saved searches belong to the practice.
+  the filters. Saved searches are in a drop-down list ("Saved (n)") beside the
+  search box, not on the page. Each entry shows how often it was used and when
+  it was last used; a click loads and runs it, a cross deletes it. The list is
+  ordered by use count or by last use, as set in Settings. Running one follows
+  the normal cost approval (SET-15). Saving is logged. Saved searches belong
+  to the practice.
+- SRC-31 **Default search.** When the Search page is opened with an empty box,
+  the box is filled with a saved search, not run: the most used one, the most
+  recent one, or none. This is a setting (Settings, "Saved search on opening
+  Search"; default: most used), also switchable inside the drop-down list. The
+  chosen entry is marked "default". A search that is already in the box is
+  never replaced.
+- SRC-32 **One-click clear.** A small cross at the right end of the search box
+  empties the text in one click and puts the cursor back in the box. It shows
+  only when the box has text. Filter chips stay; each has its own cross.
 - SRC-29 **Small screens.** On a phone the chip row scrolls sideways and a
   chip menu opens as a sheet at the bottom of the screen.
 - SRC-30 **Examples.** While the box is empty the page shows example queries

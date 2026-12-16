@@ -164,7 +164,7 @@ tr.sel{background:var(--accent-soft)}
 .pdfp .wmk span{font-size:11px;font-weight:700;color:rgba(200,30,30,.28);white-space:nowrap;padding:8px}
 .pdfl{height:7px;background:#d9dde3;border-radius:3px;margin-top:12px}.pdfl.s{width:60%}
 
-.gsearch #q{flex:1;min-width:240px;font-size:17px;padding:12px 18px;border-radius:999px}
+.gsearch #q{font-size:17px;padding:12px 18px;border-radius:999px}
 .fchips{margin-top:10px}
 .chip>button[data-a=fpop],.chip>button[data-a=saveApply]{color:inherit;font:inherit;padding:0}
 button.chip{cursor:pointer;color:inherit;font:inherit;font-size:12px}
@@ -172,3 +172,8 @@ button.chip{cursor:pointer;color:inherit;font:inherit;font-size:12px}
 .fo{display:block;width:100%;text-align:left;border:0;background:none;color:var(--text);padding:6px 8px;border-radius:6px;font:inherit}
 .fo:hover{background:var(--panel2)}.fo.on{color:var(--accent);font-weight:600}
 @media(max-width:700px){.fchips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.fchips .pop .menu{position:fixed;left:8px;right:8px;bottom:8px;top:auto;max-height:50vh}}
+
+.qwrap{position:relative;flex:1;min-width:240px;display:block}.qwrap #q{width:100%;padding-right:40px}
+.qx{position:absolute;right:12px;top:50%;transform:translateY(-50%);border:0;background:var(--panel2);color:var(--muted);width:22px;height:22px;border-radius:50%;font-size:11px;line-height:1;padding:0}
+.qx:hover{color:var(--text)}
+.sv{display:flex;align-items:center;gap:4px}.sv .fo{flex:1}.chipx{border:0;background:none;color:var(--muted);padding:4px 8px}

@@ -211,6 +211,7 @@ document.addEventListener('click', function (e) {
   var S = RM.S; if (!S) return;
   if (S.ui.regMenu && !e.target.closest('.pop')) { S.ui.regMenu = false; RM.render(); }
   if (S.ui.srcMenu && !e.target.closest('.pop')) { S.ui.srcMenu = false; RM.render(); }
+  if (S.ui.savedMenu && !e.target.closest('.pop')) { S.ui.savedMenu = false; RM.render(); }
   if (S.ui.fpop && !e.target.closest('.pop')) { S.ui.fpop = null; RM.render(); }
   if (S.ui.critMenu && !e.target.closest('.pop')) { S.ui.critMenu = null; RM.render(); }
   if (S.ui.bell && !e.target.closest('.bellp') && !e.target.closest('[data-a="bell"]')) { S.ui.bell = false; RM.render(); }
