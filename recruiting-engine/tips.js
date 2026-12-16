@@ -29,6 +29,7 @@ var A = { /* data-a actions */
   fset:['Setzt diesen Wert.', 'Sets this value.'],
   fclr:['Entfernt diesen Filter.', 'Removes this filter.'],
   roleCands:['Zeigt die Personen dieser Stelle in der Suche.', 'Shows the people for this role in Search.'],
+  adNewToggle:['Öffnet oder schließt das Formular für eine neue Kampagne.', 'Opens or closes the form for a new campaign.'],
   adDraft:['Die KI entwirft Kampagne: 3 Textvarianten, Zielgruppe, Budget, Zeitraum. Veröffentlicht wird erst nach Freigabe.', 'The AI drafts the campaign: 3 text variants, audience, budget, period. Nothing is published before approval.'],
   adApprove:['Gibt die Kampagne frei und plant sie zum Startdatum.', 'Approves the campaign and schedules it for the start date.'],
   adDel:['Verwirft den Entwurf.', 'Discards the draft.'],

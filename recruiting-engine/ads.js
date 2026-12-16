@@ -131,16 +131,16 @@ RM.V.ads = function () {
       '<td class="small">' + RM.fmtD(dayDate(c.start)) + ' – ' + RM.fmtD(dayDate(c.end)) + '</td><td>' + money0(c.budget) + '/' + L('Tag', 'day') + '</td><td>' + num(m.leads) + ' / ' + num(m.calls) + '</td><td>' + (m.cpl !== null ? U.tag(money(m.cpl), ok) : '–') + '</td><td>' + (m.hi ? num(m.hi) : '0') + '</td>' +
       '<td class="row" style="gap:4px;flex-wrap:wrap">' + (c.draft ? U.btn(L('Freigeben', 'Approve'), 'adApprove', {id:c.id}, 'primary') + U.btn(L('Verwerfen', 'Discard'), 'adDel', {id:c.id}) : st === 'running' ? U.btn(L('Pause', 'Pause'), 'adPause', {id:c.id}) : st === 'paused' ? U.btn(L('Fortsetzen', 'Resume'), 'adPause', {id:c.id}) : st === 'scheduled' ? U.btn(L('Zurückziehen', 'Withdraw'), 'adPause', {id:c.id}) : '') + U.btn(L('Kopieren', 'Duplicate'), 'adCopy', {id:c.id}) + '</td></tr>';
   }).join('');
-  var camps = '<div class="card" id="ad-camps"><div class="row" style="justify-content:space-between"><h2>' + L('Kampagnen', 'Campaigns') + ' (' + A.camps.length + ')</h2><div class="row" style="gap:6px">' + U.btn(L('+1 Woche simulieren', '+1 week (simulate)'), 'adWeek') + '</div></div>' +
+  var camps = '<div class="card" id="ad-camps"><div class="row" style="justify-content:space-between"><h2>' + L('Kampagnen', 'Campaigns') + ' (' + A.camps.length + ')</h2><div class="row" style="gap:6px">' + U.btn(L('+ Neue Kampagne', '+ New campaign'), 'adNewToggle', {}, 'primary') + U.btn(L('+1 Woche simulieren', '+1 week (simulate)'), 'adWeek') + '</div></div>' +
     '<div style="overflow-x:auto"><table><thead><tr><th>' + L('Kampagne', 'Campaign') + '</th><th>' + L('Status', 'Status') + '</th><th>' + L('Zeitraum', 'Period') + '</th><th>' + L('Budget', 'Budget') + '</th><th>' + L('Anfragen / Anrufe', 'Inquiries / calls') + '</th><th>' + L('€ je Anfrage', '€ per inquiry') + '</th><th>' + L('Einst.', 'Hires') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
     '<div class="small muted" style="margin-top:6px">' + L('Parallel: mehrere Kampagnen mit eigenem Budget, Zeitraum und Text laufen gleichzeitig. Eine Obergrenze für die Summe schützt vor Überraschungen.', 'In parallel: several campaigns with their own budget, period and text run at the same time. A cap on the total protects against surprises.') + '</div></div>';
 
   /* AI suggestions */
-  var sg = '<div class="card" id="ad-sug"><h2>' + L('KI-Vorschläge', 'AI suggestions') + ' (' + sug.length + ')</h2>' + (sug.length ? sug.map(function (s) { return '<div class="note' + (s.type === 'cap' ? ' warn' : '') + '" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>' + h(L(s.de, s.en)) + '</span><span class="row" style="gap:4px">' + (s.type === 'cap' ? '' : U.btn(L('Übernehmen', 'Accept'), 'adSug', {k:s.key}, 'primary')) + U.btn(L('Ablehnen', 'Dismiss'), 'adSugNo', {k:s.key}) + '</span></div>'; }).join('') : '<p class="small muted">' + L('Keine offenen Vorschläge. Die KI prüft laufende Kampagnen ab dem 7. Tag.', 'No open suggestions. The AI checks running campaigns from day 7.') + '</p>') + '<div class="small muted">' + L('Jede Entscheidung wird gemerkt, wie bei den anderen KI-Vorschlägen.', 'Every decision is remembered, like the other AI suggestions.') + '</div></div>';
+  var sg = !sug.length ? '' : '<div class="card" id="ad-sugbox"><h2>' + L('KI-Vorschläge', 'AI suggestions') + ' (' + sug.length + ')</h2>' + (sug.length ? sug.map(function (s) { return '<div class="note' + (s.type === 'cap' ? ' warn' : '') + '" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>' + h(L(s.de, s.en)) + '</span><span class="row" style="gap:4px">' + (s.type === 'cap' ? '' : U.btn(L('Übernehmen', 'Accept'), 'adSug', {k:s.key}, 'primary')) + U.btn(L('Ablehnen', 'Dismiss'), 'adSugNo', {k:s.key}) + '</span></div>'; }).join('') : '<p class="small muted">' + L('Keine offenen Vorschläge. Die KI prüft laufende Kampagnen ab dem 7. Tag.', 'No open suggestions. The AI checks running campaigns from day 7.') + '</p>') + '<div class="small muted">' + L('Jede Entscheidung wird gemerkt, wie bei den anderen KI-Vorschlägen.', 'Every decision is remembered, like the other AI suggestions.') + '</div></div>';
 
   /* new campaign */
   var nf = S.ui.adNew || {role:'r2', city:'Düsseldorf', budget:30};
-  var newc = '<div class="card" id="ad-new"><h2>' + L('Neue Kampagne', 'New campaign') + '</h2><div class="grid3"><label class="small">' + L('Stelle', 'Role') + '<select data-i="adNewRole" data-c="adNew" data-f="role">' + S.roles.map(function (r) { return '<option value="' + r.id + '"' + (nf.role === r.id ? ' selected' : '') + '>' + h(r.title) + '</option>'; }).join('') + '</select></label>' +
+  var newc = !S.ui.adNewOpen ? '' : '<div class="card" id="ad-newbox"><h2>' + L('Neue Kampagne', 'New campaign') + '</h2><div class="grid3"><label class="small">' + L('Stelle', 'Role') + '<select data-i="adNewRole" data-c="adNew" data-f="role">' + S.roles.map(function (r) { return '<option value="' + r.id + '"' + (nf.role === r.id ? ' selected' : '') + '>' + h(r.title) + '</option>'; }).join('') + '</select></label>' +
     '<label class="small">' + L('Ort', 'Location') + '<select data-c="adNew" data-f="city">' + ['Düsseldorf', 'Köln', 'Mönchengladbach', 'Neuss'].map(function (x) { return '<option' + (nf.city === x ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></label>' +
     '<label class="small">' + L('Tagesbudget (€)', 'Daily budget (€)') + '<select data-c="adNew" data-f="budget">' + [20, 30, 45, 60].map(function (x) { return '<option' + (+nf.budget === x ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></label></div>' +
     '<div class="row" style="margin-top:8px">' + U.btn(L('KI entwirft die Kampagne', 'AI drafts the campaign'), 'adDraft', {}, 'primary') + '</div>' +
@@ -192,6 +192,11 @@ RM.V.ads = function () {
     (li ? '<table><thead><tr><th>' + L('Name', 'Name') + '</th><th>' + L('Kampagne', 'Campaign') + '</th><th>' + L('Passung', 'Fit') + '</th><th>' + L('KI-Zusammenfassung', 'AI summary') + '</th><th></th></tr></thead><tbody>' + li + '</tbody></table>' : '<p class="small muted">' + L('Noch keine. In echt kommen Anfragen per Webhook in Sekunden an.', 'None yet. In production inquiries arrive by webhook within seconds.') + '</p>') +
     '<div class="small muted" style="margin-top:6px">' + L('Die KI liest Formular und Lebenslauf, bewertet gegen die Stelle und schlägt eine Antwort vor (WhatsApp oder E-Mail). Eine Person gibt frei.', 'The AI reads form and CV, scores against the role and proposes a reply (WhatsApp or email). A person approves.') + '</div></div>';
 
+  var rep = '<div class="card" style="margin-top:12px"><h2>' + L('Wochenbericht (KI-Entwurf)', 'Weekly report (AI draft)') + '</h2><pre class="small" style="white-space:pre-wrap">' + h(report()) + '</pre></div>';
+  return head + sg + camps + newc + sched + eff + rep + leads;
+};
+RM.adsSettings = function () {
+  var A = RM.S.ads;
   /* AI in every step */
   var steps = [
     ['strategy', 'Strategie', 'Strategy', 'Welche Stelle braucht Anzeigen? Aus Lücken im Pool und offenen Stellen.', 'Which role needs ads? From gaps in the pool and open roles.'],
@@ -203,7 +208,7 @@ RM.V.ads = function () {
     ['optimize', 'Optimierung', 'Optimisation', 'Pausiert schwache Varianten, verschiebt Budget zu guten Kampagnen.', 'Pauses weak variants, moves budget to good campaigns.'],
     ['report', 'Bericht', 'Report', 'Wöchentliche Zusammenfassung auf Deutsch mit Kosten pro Einstellung.', 'Weekly summary in German with cost per hire.']
   ];
-  var ai = '<div class="card" id="ad-ai"><h2>' + L('KI in jedem Schritt', 'AI in every step') + '</h2><table><tbody>' + steps.map(function (s) { return '<tr><td><b>' + L(s[1], s[2]) + '</b></td><td class="small">' + L(s[3], s[4]) + '</td><td>' + levelSel(s[0], A.ai[s[0]]) + '</td></tr>'; }).join('') + '</tbody></table>' +
+  var ai = '<div class="card" id="set-ads"><h2>' + L('KI in jedem Schritt', 'AI in every step') + '</h2><table><tbody>' + steps.map(function (s) { return '<tr><td><b>' + L(s[1], s[2]) + '</b></td><td class="small">' + L(s[3], s[4]) + '</td><td>' + levelSel(s[0], A.ai[s[0]]) + '</td></tr>'; }).join('') + '</tbody></table>' +
     '<div class="note warn" style="margin-top:8px">' + L('Immer von einer Person: Start einer Kampagne, Erhöhung von Budget, Änderung der Obergrenze. „Automatisch“ gilt nur für Schritte ohne Ausgaben.', 'Always by a person: starting a campaign, raising a budget, changing the cap. "Automatic" applies only to steps that spend no money.') + '</div></div>';
 
   /* Meta */
@@ -216,13 +221,12 @@ RM.V.ads = function () {
     ['Sonderkategorie Beschäftigung', 'Stellenanzeigen müssen als „Beschäftigung“ markiert werden. Dann sind Alter, Geschlecht und manche Interessen als Zielgruppe nicht erlaubt.', 'Job ads must be marked "employment". Then age, gender and some interests are not allowed as targeting.', 'Pflicht', 'required'],
     ['Zugang', 'Meta-App, Geschäftsverifizierung und App-Prüfung für die Rechte. Ein „Systemnutzer“-Token für den Dauerbetrieb. Die Meta-Daten bleiben beim Konto der Praxis.', 'Meta app, business verification and app review for the permissions. A "system user" token for continuous operation. The ad account stays owned by the practice.', 'Aufwand', 'effort']
   ];
-  var meta = '<div class="card" id="ad-meta"><h2>Meta</h2><div class="note">' + L('Ergebnis: machbar. Kampagnen anlegen, planen, messen und Anfragen abholen geht über die offizielle API. Offen: Zugang und Prüfung durch Meta (Wochen einplanen), und was das bestehende Recruiting-Programm schon kann.', 'Result: feasible. Creating, scheduling and measuring campaigns and fetching inquiries all work through the official API. Open: access and Meta review (plan for weeks), and what the existing recruiting tool already does.') + '</div>' +
+  var meta = '<div class="card" id="set-ads-meta"><h2>Meta</h2><div class="note">' + L('Ergebnis: machbar. Kampagnen anlegen, planen, messen und Anfragen abholen geht über die offizielle API. Offen: Zugang und Prüfung durch Meta (Wochen einplanen), und was das bestehende Recruiting-Programm schon kann.', 'Result: feasible. Creating, scheduling and measuring campaigns and fetching inquiries all work through the official API. Open: access and Meta review (plan for weeks), and what the existing recruiting tool already does.') + '</div>' +
     '<table style="margin-top:8px"><tbody>' + api.map(function (a) { return '<tr><td><b>' + a[0] + '</b></td><td class="small">' + L(a[1], a[2]) + '</td><td>' + U.tag(L(a[3], a[4]), a[3] === 'ja' ? 'ok' : 'warn') + '</td></tr>'; }).join('') + '</tbody></table>' +
     '<div class="small muted" style="margin-top:6px">' + L('Stand der Prüfung: Meta-Dokumentation, zu bestätigen mit einem Testkonto. Die bestehende Recruiting-KI der Praxis: Anbieter und Schnittstelle sind noch unbekannt.', 'Basis: Meta documentation, to be confirmed with a test account. The practice\'s existing recruiting AI: vendor and interface are still unknown.') + '</div>' +
     '<div class="row" style="margin-top:8px;gap:8px;align-items:center">' + U.tag(A.connected ? L('verbunden (simuliert)', 'connected (simulated)') : L('nicht verbunden', 'not connected'), A.connected ? 'ok' : 'warn') + U.btn(A.connected ? L('Trennen', 'Disconnect') : L('Mit Meta verbinden (simuliert)', 'Connect to Meta (simulated)'), 'adConnect') + '</div></div>';
 
-  var rep = '<div class="card" id="ad-rep"><h2>' + L('Wochenbericht (KI-Entwurf)', 'Weekly report (AI draft)') + '</h2><pre class="small" style="white-space:pre-wrap">' + h(report()) + '</pre></div>';
-  return head + camps + sg + newc + sched + eff + leads + ai + meta + rep;
+  return ai + meta;
 };
 function report() {
   var A = RM.S.ads, run = active(), T = totals(A.camps.filter(function (c) { return !c.draft; }));
@@ -285,7 +289,17 @@ RM.CHG.adDate = function (el) {
   hist('Zeitraum von „' + c.name + '“ geändert: ' + iso(c.start) + ' bis ' + iso(c.end) + '.', 'Period of "' + c.name + '" changed: ' + iso(c.start) + ' to ' + iso(c.end) + '.'); RM.render();
 };
 
-RM.TABS.ads = [['ad-camps', 'Kampagnen', 'Campaigns'], ['ad-sug', 'KI-Vorschläge', 'AI suggestions'], ['ad-new', 'Neu', 'New'], ['ad-sched', 'Zeitplan', 'Schedule'], ['ad-eff', 'Effizienz', 'Efficiency'], ['ad-leads', 'Anfragen', 'Inquiries'], ['ad-ai', 'KI-Stufen', 'AI levels'], ['ad-meta', 'Meta', 'Meta'], ['ad-rep', 'Bericht', 'Report']];
+RM.TABS.ads = [['ad-camps', 'Kampagnen', 'Campaigns'], ['ad-sched', 'Zeitplan', 'Schedule'], ['ad-eff', 'Effizienz', 'Efficiency'], ['ad-leads', 'Anfragen', 'Inquiries']];
+RM.TABS.settings.splice(5, 0, ['set-ads', 'Anzeigen & Meta', 'Ads & Meta']);
+RM.ACT.adNewToggle = function () { RM.S.ui.adNewOpen = !RM.S.ui.adNewOpen; RM.render(); };
+var v0 = RM.V.settings; RM.V.settings = function () {
+  var html = v0(), add = RM.adsSettings(), i = html.indexOf('<details class="inner"'); return i >= 0 ? html.slice(0, i) + add + html.slice(i) : html + add;
+};
+var ah0 = RM.applyHash; RM.applyHash = function () {
+  var m = /^#\/ads\/(ad-ai|ad-meta|ad-sug|ad-new|ad-rep)(\?.*)?$/.exec(location.hash);
+  if (m) { var to = {'ad-ai':'#/settings/set-ads', 'ad-meta':'#/settings/set-ads', 'ad-sug':'#/ads/ad-camps', 'ad-new':'#/ads/ad-camps', 'ad-rep':'#/ads/ad-eff'}[m[1]]; try { history.replaceState(null, '', to); } catch (e) {} }
+  return ah0();
+};
 RM.HELP.ads = function () { return '<p class="small">' + L('Simuliert. Echte Schritte im Produkt: Kampagnen per Marketing API, Zahlen per Insights API, Anfragen per Webhook.', 'Simulated. Real steps in the product: campaigns via Marketing API, numbers via Insights API, inquiries via webhook.') + '</p>'; };
 RM.V_INNER = RM.V_INNER || {}; RM.V_INNER.ads = ['Alles simuliert. Zahlen = Tage × Rate je Kampagne. Echt wären Meta Marketing API, Insights API, Lead-Webhook.', 'All simulated. Numbers = days × rate per campaign. Real would be Meta Marketing API, Insights API, lead webhook.'];
 })();
