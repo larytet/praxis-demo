@@ -786,8 +786,8 @@ a hire costs. The mock simulates everything (view "Ads").
 - ADS-10 **Existing recruiting tool:** vendor and interface are unknown (open
   question). Options: read its campaigns and leads by API or export, or
   replace its ad part with the Marketing API. Decide after seeing it.
-- ADS-12 **Layout:** the Ads view has 4 tabs (campaigns, schedule, efficiency,
-  inquiries). AI suggestions show as a banner above the tabs. The Meta
+- ADS-12 **Layout:** the Ads view has 3 tabs (campaigns, schedule, inquiries). The
+  efficiency metrics (ADS-5) are a tab in Metrics (section 5.10). AI suggestions show as a banner above the tabs. The Meta
   connection (app, token, access) and the AI levels per step live in
   Settings, tab "Ads & Meta". Secrets are never stored in the browser or shown.
 - ADS-11 **Usage:** AI calls for ads are metered (section 5.12); the ad spend

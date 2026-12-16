@@ -118,7 +118,7 @@ function suggestions() {
 function kpi(v, de, en, tone) { return '<div class="kpi"><b' + (tone ? ' class="' + tone + '-t"' : '') + '>' + v + '</b><span class="small muted">' + L(de, en) + '</span></div>'; }
 function levelSel(k, v) { return '<select data-c="adsAi" data-k="' + k + '">' + [['off', 'aus', 'off'], ['suggest', 'schlägt vor', 'suggests'], ['auto', 'automatisch', 'automatic']].map(function (o) { return '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + L(o[1], o[2]) + '</option>'; }).join('') + '</select>'; }
 
-RM.V.ads = function () {
+var buildAds = function (part) {
   var S = RM.S, A = S.ads, run = active(), all = A.camps.filter(function (c) { return !c.draft; }), T = totals(all), tt = dailyTotal(today());
   var sug = suggestions(), tg = A.target;
   var head = '<h1>' + L('Anzeigen', 'Ads') + '</h1><p class="muted small">' + L('Kampagnen planen, parallel laufen lassen und messen, was ein Treffer kostet. Im Mock simuliert: es geht nichts an Meta.', 'Plan campaigns, run them in parallel and measure what a hire costs. Simulated in the mock: nothing goes to Meta.') + '</p>' +
@@ -180,7 +180,7 @@ RM.V.ads = function () {
   }).join('');
   var fun = [['impr', 'Eingeblendet', 'Impressions'], ['clicks', 'Klicks', 'Clicks'], ['leads', 'Anfragen (Formular)', 'Inquiries (form)'], ['cvs', 'Lebensläufe erhalten', 'CVs received'], ['qual', 'Passend (KI + Mensch)', 'Qualified (AI + person)'], ['iv', 'Gespräche', 'Interviews'], ['hi', 'Einstellungen', 'Hires']];
   var fmax = T.impr || 1, funnel = fun.map(function (f, i) { var v = T[f[0]], pct = Math.max(1.5, Math.sqrt(v / fmax) * 100); return '<div class="row" style="gap:8px;align-items:center"><span class="small" style="min-width:170px">' + L(f[1], f[2]) + '</span><div class="pbar" style="flex:1"><i style="width:' + pct + '%"></i></div><b class="small" style="min-width:60px;text-align:right">' + num(v) + '</b></div>'; }).join('');
-  var eff = '<div class="card" id="ad-eff"><h2>' + L('Effizienz', 'Efficiency') + '</h2><div class="grid3">' + kpi(money(T.cpl), 'Kosten pro Anfrage (Ziel ' + money0(tg.cpl) + ')', 'cost per inquiry (target ' + money0(tg.cpl) + ')') + kpi(money0(T.cpq), 'Kosten pro passender Person', 'cost per qualified person') + kpi(T.hi ? money0(T.cph) : '–', 'Kosten pro Einstellung (Ziel ' + money0(tg.cph) + ')', 'cost per hire (target ' + money0(tg.cph) + ')') + '</div>' +
+  var eff = '<div class="card" id="ad-eff"><h2>' + L('Anzeigen-Effizienz', 'Ads efficiency') + '</h2><div class="grid3">' + kpi(money(T.cpl), 'Kosten pro Anfrage (Ziel ' + money0(tg.cpl) + ')', 'cost per inquiry (target ' + money0(tg.cpl) + ')') + kpi(money0(T.cpq), 'Kosten pro passender Person', 'cost per qualified person') + kpi(T.hi ? money0(T.cph) : '–', 'Kosten pro Einstellung (Ziel ' + money0(tg.cph) + ')', 'cost per hire (target ' + money0(tg.cph) + ')') + '</div>' +
     '<h3 style="margin-top:10px">' + L('Trichter, alle Kampagnen', 'Funnel, all campaigns') + '</h3>' + funnel +
     '<div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>' + L('Kampagne', 'Campaign') + '</th><th>' + L('Ausgaben', 'Spend') + '</th><th>' + L('Einblendungen', 'Impr.') + '</th><th>CTR</th><th>' + L('Anfragen', 'Inquiries') + '</th><th>' + L('Anrufe', 'Calls') + '</th><th>CVs</th><th>' + L('Passend', 'Qualified') + '</th><th>' + L('Gespr.', 'Int.') + '</th><th>' + L('Einst.', 'Hires') + '</th></tr></thead><tbody>' + effRows + '</tbody></table></div>' +
     '<div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>' + L('Kosten je …', 'Cost per …') + '</th><th>' + L('Anfrage', 'inquiry') + '</th><th>CV</th><th>' + L('passende Person', 'qualified') + '</th><th>' + L('Gespräch', 'interview') + '</th><th>' + L('Einstellung', 'hire') + '</th><th>' + L('CV-Quote / passend', 'CV rate / qualified') + '</th></tr></thead><tbody>' + costRows + '</tbody></table></div>' +
@@ -193,7 +193,8 @@ RM.V.ads = function () {
     '<div class="small muted" style="margin-top:6px">' + L('Die KI liest Formular und Lebenslauf, bewertet gegen die Stelle und schlägt eine Antwort vor (WhatsApp oder E-Mail). Eine Person gibt frei.', 'The AI reads form and CV, scores against the role and proposes a reply (WhatsApp or email). A person approves.') + '</div></div>';
 
   var rep = '<div class="card" style="margin-top:12px"><h2>' + L('Wochenbericht (KI-Entwurf)', 'Weekly report (AI draft)') + '</h2><pre class="small" style="white-space:pre-wrap">' + h(report()) + '</pre></div>';
-  return head + sg + camps + newc + sched + eff + rep + leads;
+  if (part === 'eff') return eff + rep;
+  return head + sg + camps + newc + sched + leads;
 };
 RM.adsSettings = function () {
   var A = RM.S.ads;
@@ -228,6 +229,8 @@ RM.adsSettings = function () {
 
   return ai + meta;
 };
+RM.V.ads = function () { return buildAds(); };
+RM.adsEff = function () { return buildAds('eff'); };
 function report() {
   var A = RM.S.ads, run = active(), T = totals(A.camps.filter(function (c) { return !c.draft; }));
   var best = run.slice().sort(function (a, b) { return (RM.adM(a).cpl || 1e9) - (RM.adM(b).cpl || 1e9); })[0];
@@ -289,15 +292,17 @@ RM.CHG.adDate = function (el) {
   hist('Zeitraum von „' + c.name + '“ geändert: ' + iso(c.start) + ' bis ' + iso(c.end) + '.', 'Period of "' + c.name + '" changed: ' + iso(c.start) + ' to ' + iso(c.end) + '.'); RM.render();
 };
 
-RM.TABS.ads = [['ad-camps', 'Kampagnen', 'Campaigns'], ['ad-sched', 'Zeitplan', 'Schedule'], ['ad-eff', 'Effizienz', 'Efficiency'], ['ad-leads', 'Anfragen', 'Inquiries']];
+RM.TABS.ads = [['ad-camps', 'Kampagnen', 'Campaigns'], ['ad-sched', 'Zeitplan', 'Schedule'], ['ad-leads', 'Anfragen', 'Inquiries']];
+RM.TABS.metrics.push(['ad-eff', 'Anzeigen-Effizienz', 'Ads efficiency']);
+var m0 = RM.V.metrics; RM.V.metrics = function () { var html = m0(), add = RM.adsEff(), i = html.indexOf('<details class="inner"'); return i >= 0 ? html.slice(0, i) + add + html.slice(i) : html + add; };
 RM.TABS.settings.splice(5, 0, ['set-ads', 'Anzeigen & Meta', 'Ads & Meta']);
 RM.ACT.adNewToggle = function () { RM.S.ui.adNewOpen = !RM.S.ui.adNewOpen; RM.render(); };
 var v0 = RM.V.settings; RM.V.settings = function () {
   var html = v0(), add = RM.adsSettings(), i = html.indexOf('<details class="inner"'); return i >= 0 ? html.slice(0, i) + add + html.slice(i) : html + add;
 };
 var ah0 = RM.applyHash; RM.applyHash = function () {
-  var m = /^#\/ads\/(ad-ai|ad-meta|ad-sug|ad-new|ad-rep)(\?.*)?$/.exec(location.hash);
-  if (m) { var to = {'ad-ai':'#/settings/set-ads', 'ad-meta':'#/settings/set-ads', 'ad-sug':'#/ads/ad-camps', 'ad-new':'#/ads/ad-camps', 'ad-rep':'#/ads/ad-eff'}[m[1]]; try { history.replaceState(null, '', to); } catch (e) {} }
+  var m = /^#\/ads\/(ad-ai|ad-meta|ad-sug|ad-new|ad-rep|ad-eff)(\?.*)?$/.exec(location.hash);
+  if (m) { var to = {'ad-ai':'#/settings/set-ads', 'ad-meta':'#/settings/set-ads', 'ad-sug':'#/ads/ad-camps', 'ad-new':'#/ads/ad-camps', 'ad-eff':'#/metrics/ad-eff', 'ad-rep':'#/metrics/ad-eff'}[m[1]]; try { history.replaceState(null, '', to); } catch (e) {} }
   return ah0();
 };
 RM.HELP.ads = function () { return '<p class="small">' + L('Simuliert. Echte Schritte im Produkt: Kampagnen per Marketing API, Zahlen per Insights API, Anfragen per Webhook.', 'Simulated. Real steps in the product: campaigns via Marketing API, numbers via Insights API, inquiries via webhook.') + '</p>'; };
