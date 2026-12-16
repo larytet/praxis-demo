@@ -885,6 +885,24 @@ periods, who may export, and whether the exported PDF can also be sealed.
 - OVW-2 **Menu badges.** Menu items show a count of open work items: replies
   to review, follow-ups due, open suggestions, duplicates to review.
 
+### 8.2.3 Scripted demo
+
+- DEMO-1 **A day in 60 seconds.** The Show me panel has a button that plays a
+  scripted story by itself: search across the sources, new hits in the pool,
+  the owner switches the autopilot on (HIL-11), first messages go out, two
+  business days later follow-ups go out, replies arrive and are classified (one
+  unclear reply waits for a person), a WhatsApp thread, the log with undo, the
+  contract box (where a person always decides), the metrics, and a closing line
+  with the number of actions done without a click. It starts by resetting the
+  sample data.
+- DEMO-2 **Controls.** A bar at the bottom shows a caption for the current
+  step, the step number, a progress line, and the buttons Pause or Resume, Next
+  step, speed ×1 or ×2, and Stop. The bar stays while the person clicks around,
+  and follows the chosen language. When the demo ends, the autopilot stays on
+  until it is switched off.
+- DEMO-3 **Link.** The address with `?demo=day` starts the demo as soon as the
+  page opens, so a link in an email is enough to watch it, also on a phone.
+
 ### 8.3 Mock architecture
 
 The mock is a static site on GitHub Pages (HTML, CSS, JavaScript). It has no

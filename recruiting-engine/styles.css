@@ -184,3 +184,9 @@ button.chip{cursor:pointer;color:inherit;font:inherit;font-size:12px}
 .wathread{margin-top:8px}
 
 .btn.ap.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+
+#demobar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:min(760px,calc(100% - 16px));z-index:70;background:var(--panel);border:1px solid var(--accent);border-radius:12px;box-shadow:var(--shadow);padding:10px 12px 0;overflow:hidden}
+#demobar .dcap{font-size:15px;font-weight:600;margin-bottom:6px}
+#demobar .dctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-bottom:8px}
+#demobar .dprog{height:4px;background:var(--panel2);margin:0 -12px}#demobar .dprog i{display:block;height:100%;width:0;background:var(--accent)}
+@media(max-width:700px){#demobar .dcap{font-size:13px}#demobar .btn{padding:3px 8px}}
