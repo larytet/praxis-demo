@@ -1,5 +1,6 @@
 {$DOMAIN} {
 	encode gzip
+	tls {$TLS_ARG}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff

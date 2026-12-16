@@ -53,9 +53,11 @@ Status: written, **not yet tested on a real VPS**. Details and reasoning: `docs/
 ```bash
 # on the server (Ubuntu, Docker installed, DNS A record pointing to it)
 git clone git@github.com:larytet/praxis-demo.git && cd praxis-demo/deploy
-cp .env.example .env            # set DOMAIN, the three tokens, SMTP/IMAP, bucket keys
+cp .env.example .env            # set DOMAIN, TLS_ARG (ACME email), the three tokens, SMTP/IMAP, bucket keys
 docker compose up -d --build    # Caddy (TLS), app, Litestream backup to an EU bucket
 curl https://$DOMAIN/healthz
 ```
+
+Note: `.dev` domains are on the browsers' HSTS preload list, so they only work over HTTPS. For a host without a public name (a trial), set `TLS_ARG=internal` in `.env`: Caddy then issues a self-signed certificate and the browser shows a warning you can click through.
 
 Before real candidate data goes in: EU hosting and a processing agreement, a restore test of the Litestream backup, an SMTP/IMAP setup with TLS and login (the built-in mail client has none yet), the legal checks in the spec (section 7), and the firewall rules (only 22, 80 and 443).

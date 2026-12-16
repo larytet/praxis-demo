@@ -11,7 +11,9 @@ services:
       - ../recruiting-engine:/srv/recruiting-engine:ro
       - ../app:/srv/app:ro
       - caddy_data:/data
-    environment: { DOMAIN: "${DOMAIN}" }
+    environment:
+      DOMAIN: "${DOMAIN}"
+      TLS_ARG: "${TLS_ARG:-internal}"   # "internal" = self-signed (trial). On a real domain set an ACME email address here.
     depends_on: [app]
   app:
     build: ../backend
