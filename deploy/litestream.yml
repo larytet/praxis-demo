@@ -1,0 +1,8 @@
+dbs:
+  - path: /data/app.db
+    replicas:
+      - type: s3
+        endpoint: https://fsn1.your-objectstorage.com   # Hetzner Object Storage, EU
+        bucket: praxis-backup
+        path: app.db
+        retention: 720h                                  # 30 days

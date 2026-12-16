@@ -1,0 +1,372 @@
+package main
+
+// Hiring automation core: guards, sending, timers, follow-ups, replies, decision memory, rules.
+// Principle (spec 4.5): nothing leaves the system and no candidate changes state without a person, unless the owner approved a rule.
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+var neverAutomatic = map[string]bool{"first": true, "offer": true, "reject": true, "delete": true}
+
+func (a *App) followDays() int { return a.settingInt("follow_days", 2) }
+
+func channelOf(c Row) string {
+	if str(c, "email") != "" {
+		return "email"
+	}
+	if str(c, "mobile") != "" {
+		return "whatsapp"
+	}
+	return "none"
+}
+
+type Guard struct {
+	OK      bool
+	Channel string
+	Reason  string
+}
+
+// canSend is the only path to send (design 2.2): the same checks for manual and automatic sends.
+func (a *App) canSend(c Row, kind string, auto bool, positionID any) Guard {
+	now := a.clock.Now()
+	ch := channelOf(c)
+	if auto && a.settingInt("kill", 0) == 1 {
+		return Guard{Reason: "kill_switch"}
+	}
+	if a.exists("SELECT 1 x FROM dnc WHERE candidate_id=?", num(c, "id")) {
+		return Guard{Reason: "do_not_contact"}
+	}
+	if ch == "none" {
+		return Guard{Reason: "no_channel"}
+	}
+	h := hourBerlin(now)
+	if h < a.settingInt("quiet_to", 8) || h >= a.settingInt("quiet_from", 20) || !isBusinessDay(now) {
+		return Guard{Reason: "quiet_hours"}
+	}
+	today := dayKey(now)
+	n := 0
+	for _, m := range a.all("SELECT sent_at FROM message WHERE state='sent' AND channel=?", ch) {
+		if t, err := time.Parse(isoFmt, str(m, "sent_at")); err == nil && dayKey(t) == today {
+			n++
+		}
+	}
+	if n >= a.settingInt("daily_limit_"+ch, 50) {
+		return Guard{Reason: "daily_limit"}
+	}
+	if kind == "first" && a.exists("SELECT 1 x FROM message WHERE candidate_id=? AND kind='first' AND state='sent'", num(c, "id")) {
+		return Guard{Reason: "first_contact_done"}
+	}
+	if positionID != nil {
+		if p := a.one("SELECT state FROM position WHERE id=?", positionID); p != nil && str(p, "state") != "open" {
+			return Guard{Reason: "role_not_open"}
+		}
+	}
+	return Guard{OK: true, Channel: ch}
+}
+
+func optoutLink(c Row) string {
+	return env("PUBLIC_URL", "http://localhost:8080") + "/optout/" + str(c, "optout_token")
+}
+
+func (a *App) hasWaWindow(c Row) bool {
+	r := a.one("SELECT created_at FROM reply WHERE candidate_id=? AND channel='whatsapp' ORDER BY id DESC LIMIT 1", num(c, "id"))
+	if r == nil {
+		return false
+	}
+	t, err := time.Parse(isoFmt, str(r, "created_at"))
+	return err == nil && a.clock.Now().Sub(t) < 24*time.Hour
+}
+
+type DeliverResult struct {
+	Sent    bool
+	Channel string
+	Reason  string
+}
+
+func (a *App) deliver(ctx context.Context, msgID int64, auto bool) DeliverResult {
+	m := a.one("SELECT * FROM message WHERE id=?", msgID)
+	c := a.one("SELECT * FROM candidate WHERE id=?", num(m, "candidate_id"))
+	g := a.canSend(c, str(m, "kind"), auto, m["position_id"])
+	block := func(reason, action string) DeliverResult {
+		a.run("UPDATE message SET state='blocked', block_reason=? WHERE id=?", reason, msgID)
+		a.audit("system", action, map[string]any{"message": msgID, "reason": reason})
+		return DeliverResult{Reason: reason}
+	}
+	if !g.OK {
+		return block(g.Reason, "send_blocked")
+	}
+	var err error
+	cid := fmt.Sprint(num(c, "id"))
+	if g.Channel == "email" {
+		subject := "Stellenangebot"
+		stop := "Keine Nachrichten mehr"
+		if str(c, "lang") == "en" {
+			subject, stop = "Job opportunity", "Stop messages"
+		}
+		err = a.adapters.smtpSend(ctx, cid, env("MAIL_FROM", "recruiting@praxis.test"), str(c, "email"), subject,
+			str(m, "body")+"\n\n"+stop+": "+optoutLink(c), map[string]string{"List-Unsubscribe": "<" + optoutLink(c) + ">"})
+	} else {
+		var res *HTTPResult
+		if a.hasWaWindow(c) {
+			res, err = a.adapters.waSend(ctx, str(c, "mobile"), map[string]any{"type": "text", "text": map[string]any{"body": str(m, "body")}}, cid)
+		} else {
+			tpl := "follow_up"
+			if str(m, "kind") == "first" {
+				tpl = "first_contact"
+			}
+			lang := str(c, "lang")
+			if lang == "" {
+				lang = "de"
+			}
+			res, err = a.adapters.waSend(ctx, str(c, "mobile"), map[string]any{"type": "template", "template": map[string]any{"name": tpl, "language": map[string]any{"code": lang},
+				"components": []any{map[string]any{"type": "body", "parameters": []any{map[string]any{"type": "text", "text": str(c, "name")}}}}}}, cid)
+		}
+		if err == nil && res.Status >= 400 {
+			err = fmt.Errorf("provider status %d", res.Status)
+		}
+	}
+	if err != nil {
+		reason := "provider_error"
+		if b, ok := err.(*Blocked); ok {
+			reason = b.Reason
+		}
+		return block(reason, "send_failed")
+	}
+	attempts := int64(1)
+	if str(m, "kind") != "first" {
+		cur := num(c, "attempts")
+		if cur == 0 {
+			cur = 1
+		}
+		attempts = cur + 1
+	}
+	due := iso(addBusinessDays(a.clock.Now(), a.followDays()))
+	state := "sent"
+	if attempts >= 2 {
+		state = "second_sent"
+	}
+	a.run("UPDATE message SET state='sent', channel=?, sent_at=? WHERE id=?", g.Channel, a.clock.ISO(), msgID)
+	a.run("UPDATE candidate SET state=?, attempts=?, due_at=? WHERE id=?", state, attempts, due, num(c, "id"))
+	actor := "person"
+	if auto {
+		actor = "rule"
+	}
+	a.audit(actor, "message_sent", map[string]any{"message": msgID, "channel": g.Channel, "auto": auto})
+	return DeliverResult{Sent: true, Channel: g.Channel}
+}
+
+// ---- decision memory and suggestions (4.5, HIL-1..5)
+func (a *App) recordDecision(kind string, c Row, outcome string, userID int64) {
+	a.run("INSERT INTO decision(kind,prof,channel,stage,outcome,user_id,created_at) VALUES (?,?,?,?,?,?,?)", kind, str(c, "prof"), channelOf(c), str(c, "state"), outcome, userID, a.clock.ISO())
+	rows := a.all("SELECT outcome FROM decision WHERE kind=? AND prof=?", kind, str(c, "prof"))
+	allOK := true
+	for _, r := range rows {
+		if str(r, "outcome") != "accepted" {
+			allOK = false
+		}
+	}
+	if len(rows) >= a.settingInt("suggest_after", 8) && allOK && !neverAutomatic[kind] {
+		a.run("INSERT OR IGNORE INTO suggestion(kind,prof,evidence,created_at) VALUES (?,?,?,?)", kind, str(c, "prof"), len(rows), a.clock.ISO())
+	}
+}
+
+func (a *App) setRule(kind, prof string, level int, owner int64) {
+	if neverAutomatic[kind] && level >= 3 && a.settingInt("loosen_"+kind, 0) == 0 {
+		bad(403, "never_automatic")
+	}
+	review := a.clock.Now().Add(90 * 24 * time.Hour).Format("2006-01-02")
+	a.run("INSERT INTO rule(kind,prof,level,owner_id,review_date,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(kind,prof) DO UPDATE SET level=excluded.level, owner_id=excluded.owner_id, paused=0",
+		kind, prof, level, owner, review, a.clock.ISO())
+	a.audit(fmt.Sprintf("user:%d", owner), "rule_set", map[string]any{"kind": kind, "prof": prof, "level": level})
+}
+
+func (a *App) ruleFor(kind, prof string) Row {
+	if a.settingInt("kill", 0) == 1 {
+		return nil
+	}
+	return a.one("SELECT * FROM rule WHERE kind=? AND prof=? AND paused=0", kind, prof)
+}
+
+// ---- messages
+func draftFor(c Row, kind string) string {
+	name := str(c, "name")
+	if str(c, "lang") == "en" {
+		if kind == "first" {
+			return "Hello " + name + ", we have an open position that fits your profile. May we call you?"
+		}
+		return "Hello " + name + ", a short reminder about my earlier message. Are you interested?"
+	}
+	if kind == "first" {
+		return "Guten Tag " + name + ", wir haben eine offene Stelle, die zu Ihrem Profil passt. Dürfen wir Sie anrufen?"
+	}
+	return "Guten Tag " + name + ", eine kurze Erinnerung an meine frühere Nachricht. Haben Sie Interesse?"
+}
+
+func (a *App) proposeFirst(candID int64, positionID any) int64 {
+	c := a.one("SELECT * FROM candidate WHERE id=?", candID)
+	return a.run("INSERT INTO message(candidate_id,position_id,kind,channel,body,state,created_at) VALUES (?,?,?,?,?,'draft',?)", candID, positionID, "first", channelOf(c), draftFor(c, "first"), a.clock.ISO())
+}
+
+func (a *App) approveMessage(ctx context.Context, msgID, userID int64, edited string) DeliverResult {
+	m := a.one("SELECT * FROM message WHERE id=?", msgID)
+	c := a.one("SELECT * FROM candidate WHERE id=?", num(m, "candidate_id"))
+	wasEdited := edited != "" && edited != str(m, "body")
+	if wasEdited {
+		a.run("UPDATE message SET body=? WHERE id=?", edited, msgID)
+	}
+	r := a.deliver(ctx, msgID, false)
+	kind, outcome := "follow_up", "accepted"
+	if str(m, "kind") == "first" {
+		kind = "first"
+	}
+	if wasEdited {
+		outcome = "edited"
+	}
+	a.recordDecision(kind, c, outcome, userID)
+	return r
+}
+
+// tick: one worker pass. Timers create tasks with prepared drafts; they never send by themselves (4.3).
+func (a *App) tick(ctx context.Context) map[string]int {
+	now := a.clock.Now()
+	out := map[string]int{"tasks": 0, "auto": 0, "sent_scheduled": 0, "verify": 0}
+	due := a.all("SELECT * FROM candidate WHERE state IN ('sent','second_sent') AND due_at IS NOT NULL AND due_at<=?", iso(now))
+	for _, c := range due {
+		id := num(c, "id")
+		if a.exists("SELECT 1 x FROM dnc WHERE candidate_id=?", id) {
+			continue
+		}
+		if str(c, "state") == "second_sent" {
+			a.run("UPDATE candidate SET state='verify', due_at=NULL WHERE id=?", id)
+			a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", id, "verify_contact", "open", a.clock.ISO())
+			a.alert("verify", "No reply after second attempt: "+str(c, "name"), id)
+			out["verify"]++
+			continue
+		}
+		if a.exists("SELECT 1 x FROM task WHERE candidate_id=? AND kind='follow_up' AND state='open'", id) || a.exists("SELECT 1 x FROM message WHERE candidate_id=? AND state='scheduled'", id) {
+			continue
+		}
+		rule := a.ruleFor("follow_up", str(c, "prof"))
+		body := draftFor(c, "follow")
+		if rule != nil && num(rule, "level") >= 4 { // automatic, with an undo window before sending
+			after := iso(now.Add(time.Duration(a.settingInt("undo_minutes", 10)) * time.Minute))
+			mid := a.run("INSERT INTO message(candidate_id,kind,channel,body,state,send_after,auto,created_at) VALUES (?,?,?,?,'scheduled',?,1,?)", id, "follow", channelOf(c), body, after, a.clock.ISO())
+			a.audit(fmt.Sprintf("rule:%d", num(rule, "id")), "auto_followup_scheduled", map[string]any{"message": mid, "candidate": id, "rule": num(rule, "id"),
+				"evidence": a.count("SELECT COUNT(*) n FROM decision WHERE kind='follow_up' AND prof=? AND outcome='accepted'", str(c, "prof"))})
+			out["auto"]++
+		} else {
+			a.run("INSERT INTO task(candidate_id,kind,state,draft,created_at) VALUES (?,?,?,?,?)", id, "follow_up", "open", body, a.clock.ISO())
+			a.alert("follow_up_due", "Follow-up due: "+str(c, "name"), id)
+			out["tasks"]++
+		}
+	}
+	for _, m := range a.all("SELECT * FROM message WHERE state='scheduled' AND send_after<=?", iso(now)) {
+		if r := a.deliver(ctx, num(m, "id"), true); r.Sent {
+			out["sent_scheduled"]++
+		}
+	}
+	for _, c := range a.all("SELECT * FROM candidate WHERE state='call_later' AND remind_at IS NOT NULL AND remind_at<=?", iso(now)) {
+		id := num(c, "id")
+		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", id, "call_later_reminder", "open", a.clock.ISO())
+		a.run("UPDATE candidate SET remind_at=NULL WHERE id=?", id)
+		a.alert("reminder", "Call-later reminder: "+str(c, "name"), id)
+		out["tasks"]++
+	}
+	return out
+}
+
+func (a *App) undoAuto(msgID, userID int64) bool {
+	m := a.one("SELECT * FROM message WHERE id=?", msgID)
+	if m == nil || str(m, "state") != "scheduled" {
+		return false
+	}
+	if t, err := time.Parse(isoFmt, str(m, "send_after")); err != nil || !a.clock.Now().Before(t) {
+		return false
+	}
+	a.run("UPDATE message SET state='cancelled' WHERE id=?", msgID)
+	c := a.one("SELECT * FROM candidate WHERE id=?", num(m, "candidate_id"))
+	a.recordDecision("auto_follow_up_override", c, "rejected", userID)
+	a.audit(fmt.Sprintf("user:%d", userID), "auto_undone", map[string]any{"message": msgID})
+	if a.count("SELECT COUNT(*) n FROM decision WHERE kind='auto_follow_up_override' AND prof=?", str(c, "prof")) >= int64(a.settingInt("override_suggest_after", 3)) {
+		a.run("INSERT OR IGNORE INTO suggestion(kind,prof,evidence,created_at) VALUES (?,?,?,?)", "switch_off_follow_up", str(c, "prof"), 3, a.clock.ISO())
+	}
+	return true
+}
+
+// ---- replies (5.5)
+func (a *App) ingestReply(ctx context.Context, c Row, text, channel string) (Classification, error) {
+	now := a.clock.Now()
+	res, err := a.metered(ctx, "llm", fmt.Sprint(num(c, "id")), llmQty(text), func() (any, error) { return classify(text, now), nil })
+	if err != nil {
+		return Classification{}, err
+	}
+	cls := res.(Classification)
+	id := num(c, "id")
+	a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", id, channel, text, cls.Intent, cls.Confidence, a.clock.ISO())
+	setState := func(s string) { a.run("UPDATE candidate SET state=?, due_at=NULL WHERE id=?", s, id) }
+	task := func(kind, draft string) {
+		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,draft,created_at) VALUES (?,?,?,?,?)", id, kind, "open", draft, a.clock.ISO())
+	}
+	if cls.Confidence < a.settingFloat("min_confidence", 0.6) { // never acted on automatically (RSP-5)
+		task("review_reply", "")
+		return cls, nil
+	}
+	switch cls.Intent {
+	case "interested":
+		setState("interested")
+		a.alert("positive_reply", "Positive reply: "+str(c, "name"), id)
+		task("propose_screening", "Propose a short first call")
+	case "not_relevant":
+		setState("not_relevant")
+	case "not_looking":
+		setState("not_looking")
+	case "call_later":
+		a.run("UPDATE candidate SET state='call_later', due_at=NULL, remind_at=? WHERE id=?", cls.RemindAt, id)
+	case "no_such_person", "email_invalid", "left_practice":
+		setState("invalid_contact")
+		task("verify_contact", cls.Intent)
+	case "out_of_office": // eligible for automation: postpone the follow-up
+		if rule := a.ruleFor("ooo", str(c, "prof")); rule != nil && num(rule, "level") >= 4 {
+			a.run("UPDATE candidate SET due_at=? WHERE id=?", iso(addBusinessDays(now, 5)), id)
+			a.audit(fmt.Sprintf("rule:%d", num(rule, "id")), "auto_ooo_postpone", map[string]any{"candidate": id})
+		} else {
+			task("review_ooo", "")
+		}
+	}
+	return cls, nil
+}
+
+func (a *App) optOut(token string) bool {
+	c := a.one("SELECT * FROM candidate WHERE optout_token=?", token)
+	if c == nil {
+		return false
+	}
+	id := num(c, "id")
+	a.run("INSERT OR IGNORE INTO dnc(candidate_id,reason,created_at) VALUES (?,?,?)", id, "opt_out", a.clock.ISO())
+	a.run("UPDATE candidate SET state='dnc' WHERE id=?", id)
+	a.run("UPDATE message SET state='cancelled' WHERE candidate_id=? AND state IN ('draft','scheduled')", id)
+	a.audit(fmt.Sprintf("candidate:%d", id), "opt_out", map[string]any{})
+	return true
+}
+
+func (a *App) pollMail(ctx context.Context) (int, error) {
+	if env("IMAP_HOST", "") == "" {
+		return 0, nil
+	}
+	msgs, err := a.adapters.imapFetchUnseen()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, m := range msgs {
+		if c := a.one("SELECT * FROM candidate WHERE lower(email)=?", m.from); c != nil {
+			if _, err := a.ingestReply(ctx, c, m.text, "email"); err == nil {
+				n++
+			}
+		}
+	}
+	return n, nil
+}

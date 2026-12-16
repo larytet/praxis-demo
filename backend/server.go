@@ -1,0 +1,689 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// HTTP API + worker loop in one process (design D3).
+
+type Req struct {
+	Body map[string]any
+	User Row
+	P    map[string]string
+	Q    url.Values
+	Ctx  context.Context
+}
+type opts struct{ public, owner, webhook bool }
+type route struct {
+	method string
+	re     *regexp.Regexp
+	o      opts
+	fn     func(*Req) any
+}
+
+var (
+	PUBLIC  = opts{public: true}
+	OWNER   = opts{owner: true}
+	ANY     = opts{}
+	WEBHOOK = opts{webhook: true}
+)
+var paramRe = regexp.MustCompile(`:(\w+)`)
+
+func (a *App) sha(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+func rid() string                  { b := make([]byte, 12); rand.Read(b); return hex.EncodeToString(b) }
+
+// body helpers
+func bs(b map[string]any, k string) string {
+	if v, ok := b[k]; ok && v != nil {
+		if s, ok := v.(string); ok {
+			return s
+		}
+		return fmt.Sprint(v)
+	}
+	return ""
+}
+func bi(b map[string]any, k string) int64 {
+	if f, ok := b[k].(float64); ok {
+		return int64(f)
+	}
+	return 0
+}
+func bb(b map[string]any, k string) bool { v, _ := b[k].(bool); return v }
+
+func (a *App) seedUsers() {
+	if a.exists("SELECT 1 x FROM user") {
+		return
+	}
+	o, m := os.Getenv("OWNER_TOKEN"), os.Getenv("MANAGER_TOKEN")
+	if a.test {
+		if o == "" {
+			o = "owner-token"
+		}
+		if m == "" {
+			m = "manager-token"
+		}
+	}
+	if o == "" || m == "" {
+		log.Fatal("OWNER_TOKEN and MANAGER_TOKEN are required (outside TEST_MODE)")
+	}
+	a.run("INSERT INTO user(name,role,token_hash) VALUES ('Owner','owner',?),('Practice manager','manager',?)", a.sha(o), a.sha(m))
+}
+
+func (a *App) candOr404(id any) Row {
+	c := a.one("SELECT * FROM candidate WHERE id=?", id)
+	if c == nil {
+		bad(404, "candidate not found")
+	}
+	return c
+}
+func uid(r *Req) int64    { return num(r.User, "id") }
+func actor(r *Req) string { return fmt.Sprintf("user:%d", uid(r)) }
+func newCandidateRow(a *App, name, prof, email, mobile, lang, source, token string, verified bool, score any) int64 {
+	var em, mo any
+	if email != "" {
+		em = strings.ToLower(email)
+	}
+	if mobile != "" {
+		mo = mobile
+	}
+	if lang == "" {
+		lang = "de"
+	}
+	v := 0
+	if verified {
+		v = 1
+	}
+	return a.run("INSERT INTO candidate(name,prof,email,email_verified,mobile,lang,source,state,score,optout_token,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", name, prof, em, v, mo, lang, source, "matched", score, token, a.clock.ISO())
+}
+
+var (
+	reMWD = regexp.MustCompile(`(?i)\(m/w/d\)`)
+	reAge = regexp.MustCompile(`\bjung(e|es|er)?\b|\bbis \d{2} jahre|\bunter \d{2}\b|\bberufsanfänger`)
+)
+
+func (a *App) routes() []route {
+	var rs []route
+	add := func(method, pattern string, o opts, fn func(*Req) any) {
+		re := regexp.MustCompile("^" + paramRe.ReplaceAllString(pattern, `(?P<$1>[^/]+)`) + "$")
+		rs = append(rs, route{method, re, o, fn})
+	}
+	ok := func() any { return Row{"ok": true} }
+
+	add("GET", "/healthz", PUBLIC, func(r *Req) any { return Row{"ok": true} })
+	add("GET", "/readyz", PUBLIC, func(r *Req) any {
+		a.setSetting("_ready", 1)
+		return Row{"ok": true, "schema": schemaVersion}
+	})
+	if a.test { // registered only in TEST_MODE: otherwise the router answers 404 (OPS-3)
+		add("POST", "/test/reset", PUBLIC, func(r *Req) any { must(wipe(a.db)); a.clock.Set(nil); a.seedUsers(); return ok() })
+		add("POST", "/test/clock", PUBLIC, func(r *Req) any {
+			if s := bs(r.Body, "now"); s != "" {
+				t, err := time.Parse(time.RFC3339, s)
+				if err != nil {
+					bad(400, "now must be RFC 3339")
+				}
+				a.clock.Set(&t)
+			} else {
+				a.clock.Set(nil)
+			}
+			return Row{"now": a.clock.ISO()}
+		})
+		add("POST", "/test/advance-business-days", PUBLIC, func(r *Req) any {
+			d := int(bi(r.Body, "days"))
+			if _, has := r.Body["days"]; !has {
+				d = 1
+			}
+			t := addBusinessDays(a.clock.Now(), d)
+			a.clock.Set(&t)
+			return Row{"now": a.clock.ISO()}
+		})
+		add("POST", "/test/tick", PUBLIC, func(r *Req) any { return a.tick(r.Ctx) })
+	}
+
+	// ---- positions, candidates
+	add("POST", "/api/positions", ANY, func(r *Req) any {
+		if bs(r.Body, "title") == "" {
+			bad(400, "title")
+		}
+		st := bs(r.Body, "state")
+		if st == "" {
+			st = "open"
+		}
+		req, _ := json.Marshal(r.Body["requirements"])
+		id := a.run("INSERT INTO position(title,state,requirements,created_at) VALUES (?,?,?,?)", bs(r.Body, "title"), st, string(req), a.clock.ISO())
+		a.audit(actor(r), "position_created", Row{"id": id})
+		return Row{"id": id}
+	})
+	add("GET", "/api/positions", ANY, func(r *Req) any { return a.all("SELECT * FROM position") })
+	add("POST", "/api/positions/:id/state", ANY, func(r *Req) any {
+		st := bs(r.Body, "state")
+		switch st {
+		case "draft", "open", "on_hold", "filled", "closed":
+		default:
+			bad(400, "state")
+		}
+		a.run("UPDATE position SET state=? WHERE id=?", st, r.P["id"])
+		var cancelled int64
+		if st == "closed" || st == "filled" {
+			cancelled = a.changes("UPDATE message SET state='cancelled' WHERE state IN ('draft','scheduled') AND position_id=?", r.P["id"])
+			a.audit(actor(r), "position_closed", Row{"id": r.P["id"], "cancelled": cancelled})
+		}
+		return Row{"ok": true, "cancelled": cancelled}
+	})
+	add("POST", "/api/candidates", ANY, func(r *Req) any {
+		prof := bs(r.Body, "prof")
+		if prof != "doctor" && prof != "mfa" {
+			bad(400, "prof")
+		}
+		if bs(r.Body, "source") == "" {
+			bad(400, "source is required (NFR-5)")
+		}
+		raw, _ := json.Marshal(r.Body)
+		if s := strings.ToLower(string(raw)); strings.Contains(s, "gewerkschaft") || strings.Contains(s, "union") {
+			bad(422, "special-category data is never stored (ELG-9)")
+		}
+		if bs(r.Body, "name") == "" {
+			bad(400, "name")
+		}
+		var score any
+		if v, has := r.Body["score"]; has {
+			score = v
+		}
+		id := newCandidateRow(a, bs(r.Body, "name"), prof, bs(r.Body, "email"), bs(r.Body, "mobile"), bs(r.Body, "lang"), bs(r.Body, "source"), rid(), bb(r.Body, "email_verified"), score)
+		if ps, ok := r.Body["position_ids"].([]any); ok {
+			for _, p := range ps {
+				a.run("INSERT OR IGNORE INTO candidate_position VALUES (?,?)", id, p)
+			}
+		}
+		return Row{"id": id}
+	})
+	add("GET", "/api/candidates", ANY, func(r *Req) any {
+		return a.all("SELECT id,name,prof,state,source,score,attempts,due_at FROM candidate")
+	})
+	add("GET", "/api/candidates/:id", ANY, func(r *Req) any { return a.candOr404(r.P["id"]) })
+	add("DELETE", "/api/candidates/:id", OWNER, func(r *Req) any { // right to deletion (NFR-4)
+		c := a.candOr404(r.P["id"])
+		for _, t := range []string{"message", "task", "reply", "alert"} {
+			a.run("DELETE FROM "+t+" WHERE candidate_id=?", num(c, "id"))
+		}
+		a.run("DELETE FROM candidate_position WHERE candidate_id=?", num(c, "id"))
+		a.run("DELETE FROM dnc WHERE candidate_id=?", num(c, "id"))
+		a.run("DELETE FROM candidate WHERE id=?", num(c, "id"))
+		a.audit(actor(r), "candidate_deleted", Row{"id": num(c, "id")}) // the audit row holds the id only
+		return ok()
+	})
+	add("POST", "/api/candidates/:id/propose-first", ANY, func(r *Req) any {
+		c := a.candOr404(r.P["id"])
+		var pos any
+		if v, has := r.Body["position_id"]; has {
+			pos = v
+		}
+		return Row{"message_id": a.proposeFirst(num(c, "id"), pos)}
+	})
+	add("POST", "/api/dnc", ANY, func(r *Req) any {
+		c := a.candOr404(r.Body["candidate_id"])
+		reason := bs(r.Body, "reason")
+		if reason == "" {
+			reason = "manual"
+		}
+		a.run("INSERT OR IGNORE INTO dnc(candidate_id,reason,created_at) VALUES (?,?,?)", num(c, "id"), reason, a.clock.ISO())
+		a.audit(actor(r), "dnc_added", Row{"id": num(c, "id")})
+		return ok()
+	})
+
+	// ---- messages, tasks
+	add("GET", "/api/messages", ANY, func(r *Req) any {
+		if s := r.Q.Get("state"); s != "" {
+			return a.all("SELECT * FROM message WHERE state=?", s)
+		}
+		return a.all("SELECT * FROM message")
+	})
+	add("POST", "/api/messages/:id/approve", ANY, func(r *Req) any {
+		m := a.one("SELECT * FROM message WHERE id=?", r.P["id"])
+		if m == nil {
+			bad(404, "message")
+		}
+		if str(m, "state") != "draft" {
+			bad(409, "message is "+str(m, "state"))
+		}
+		return deliverJSON(a.approveMessage(r.Ctx, num(m, "id"), uid(r), bs(r.Body, "body")))
+	})
+	add("POST", "/api/messages/:id/undo", ANY, func(r *Req) any {
+		return Row{"undone": a.undoAuto(toInt(r.P["id"]), uid(r))}
+	})
+	add("GET", "/api/tasks", ANY, func(r *Req) any {
+		if k := r.Q.Get("kind"); k != "" {
+			return a.all("SELECT * FROM task WHERE state='open' AND kind=?", k)
+		}
+		return a.all("SELECT * FROM task WHERE state='open'")
+	})
+	add("POST", "/api/tasks/:id/approve", ANY, func(r *Req) any {
+		t := a.one("SELECT * FROM task WHERE id=? AND state='open'", r.P["id"])
+		if t == nil {
+			bad(404, "task")
+		}
+		c := a.candOr404(num(t, "candidate_id"))
+		if str(t, "kind") != "follow_up" {
+			a.run("UPDATE task SET state='done' WHERE id=?", num(t, "id"))
+			return ok()
+		}
+		mid := a.run("INSERT INTO message(candidate_id,kind,channel,body,state,created_at) VALUES (?,?,?,?,?,?)", num(c, "id"), "follow", channelOf(c), str(t, "draft"), "draft", a.clock.ISO())
+		res := a.approveMessage(r.Ctx, mid, uid(r), bs(r.Body, "body"))
+		a.run("UPDATE task SET state='done' WHERE id=?", num(t, "id"))
+		return deliverJSON(res)
+	})
+	add("POST", "/api/tasks/:id/reject", ANY, func(r *Req) any {
+		t := a.one("SELECT * FROM task WHERE id=? AND state='open'", r.P["id"])
+		if t == nil {
+			bad(404, "task")
+		}
+		a.run("UPDATE task SET state='rejected' WHERE id=?", num(t, "id"))
+		a.recordDecision(str(t, "kind"), a.candOr404(num(t, "candidate_id")), "rejected", uid(r))
+		return ok()
+	})
+
+	// ---- replies, webhooks, opt-out
+	add("POST", "/api/replies", ANY, func(r *Req) any {
+		ch := bs(r.Body, "channel")
+		if ch == "" {
+			ch = "manual"
+		}
+		cls, err := a.ingestReply(r.Ctx, a.candOr404(r.Body["candidate_id"]), bs(r.Body, "text"), ch)
+		if err != nil {
+			panic(err)
+		}
+		return clsJSON(cls)
+	})
+	add("GET", "/api/replies", ANY, func(r *Req) any { return a.all("SELECT * FROM reply") })
+	add("POST", "/api/mail/poll", ANY, func(r *Req) any {
+		n, err := a.pollMail(r.Ctx)
+		if err != nil {
+			panic(err)
+		}
+		return Row{"processed": n}
+	})
+	add("POST", "/webhooks/whatsapp", WEBHOOK, func(r *Req) any {
+		n := 0
+		for _, en := range list(r.Body["entry"]) {
+			for _, ch := range list(en["changes"]) {
+				v, _ := ch["value"].(map[string]any)
+				for _, m := range list(v["messages"]) {
+					from := strings.TrimPrefix(bs(m, "from"), "+")
+					if c := a.one("SELECT * FROM candidate WHERE replace(mobile,'+','')=?", from); c != nil {
+						tx, _ := m["text"].(map[string]any)
+						if _, err := a.ingestReply(r.Ctx, c, bs(tx, "body"), "whatsapp"); err == nil {
+							n++
+						}
+					}
+				}
+			}
+		}
+		return Row{"processed": n}
+	})
+	add("POST", "/webhooks/meta", WEBHOOK, func(r *Req) any {
+		n := 0
+		for _, en := range list(r.Body["entry"]) {
+			for _, ch := range list(en["changes"]) {
+				if bs(ch, "field") != "leadgen" {
+					continue
+				}
+				v, _ := ch["value"].(map[string]any)
+				res, err := a.adapters.metaLead(r.Ctx, bs(v, "leadgen_id"))
+				if err != nil {
+					panic(err)
+				}
+				f := map[string]string{}
+				for _, x := range list(res.JSON["field_data"]) {
+					if vals, ok := x["values"].([]any); ok && len(vals) > 0 {
+						f[bs(x, "name")] = fmt.Sprint(vals[0])
+					}
+				}
+				name := f["full_name"]
+				if name == "" {
+					name = "Unknown"
+				}
+				prof := "mfa"
+				if f["profession"] == "doctor" {
+					prof = "doctor"
+				}
+				newCandidateRow(a, name, prof, f["email"], "", "", "ad:meta", rid(), false, nil)
+				n++
+			}
+		}
+		return Row{"processed": n}
+	})
+	add("GET", "/optout/:token", PUBLIC, func(r *Req) any {
+		if !a.optOut(r.P["token"]) {
+			bad(404, "unknown link")
+		}
+		return ok()
+	})
+
+	// ---- decisions, suggestions, rules, kill switch
+	add("GET", "/api/decisions", ANY, func(r *Req) any { return a.all("SELECT * FROM decision") })
+	add("DELETE", "/api/decisions", ANY, func(r *Req) any { a.run("DELETE FROM decision"); return ok() }) // NFR-13
+	add("GET", "/api/suggestions", ANY, func(r *Req) any { return a.all("SELECT * FROM suggestion") })
+	add("POST", "/api/suggestions/:id/accept", OWNER, func(r *Req) any {
+		s := a.one("SELECT * FROM suggestion WHERE id=? AND state='open'", r.P["id"])
+		if s == nil {
+			bad(404, "suggestion")
+		}
+		if strings.HasPrefix(str(s, "kind"), "switch_off") {
+			a.run("UPDATE rule SET paused=1 WHERE kind='follow_up' AND prof=?", str(s, "prof"))
+		} else {
+			lvl := int(bi(r.Body, "level"))
+			if lvl == 0 {
+				lvl = 2
+			}
+			a.setRule(str(s, "kind"), str(s, "prof"), lvl, uid(r))
+		}
+		a.run("UPDATE suggestion SET state='accepted' WHERE id=?", num(s, "id"))
+		return ok()
+	})
+	add("POST", "/api/rules", OWNER, func(r *Req) any {
+		lvl := int(bi(r.Body, "level"))
+		if lvl < 1 || lvl > 4 {
+			bad(400, "level must be 1..4")
+		}
+		a.setRule(bs(r.Body, "kind"), bs(r.Body, "prof"), lvl, uid(r))
+		return ok()
+	})
+	add("GET", "/api/rules", ANY, func(r *Req) any { return a.all("SELECT * FROM rule") })
+	add("POST", "/api/settings/loosen", OWNER, func(r *Req) any {
+		v := 0
+		if bb(r.Body, "on") {
+			v = 1
+		}
+		a.setSetting("loosen_"+bs(r.Body, "kind"), v)
+		a.audit(actor(r), "loosen", r.Body)
+		return ok()
+	})
+	add("POST", "/api/settings", ANY, func(r *Req) any {
+		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true}
+		for k := range r.Body {
+			if !allowed[k] && !strings.HasPrefix(k, "budget_cents_") {
+				bad(400, "unknown setting "+k)
+			}
+		}
+		for k, v := range r.Body {
+			a.setSetting(k, v)
+		}
+		return ok()
+	})
+	add("POST", "/api/kill", ANY, func(r *Req) any {
+		v := 0
+		if bb(r.Body, "on") {
+			v = 1
+		}
+		a.setSetting("kill", v)
+		a.audit(actor(r), "kill_switch", r.Body)
+		return Row{"kill": v == 1}
+	})
+
+	// ---- search, sources, ads
+	add("POST", "/api/search", ANY, func(r *Req) any {
+		q := bs(r.Body, "q")
+		if q == "" {
+			bad(400, "q")
+		}
+		res, err := a.adapters.googleSearch(r.Ctx, q, "search")
+		if err != nil {
+			panic(err)
+		}
+		items := []Row{}
+		for _, i := range list(res.JSON["items"]) {
+			items = append(items, Row{"title": i["title"], "link": i["link"], "snippet": i["snippet"]})
+		}
+		return Row{"items": items}
+	})
+	add("GET", "/api/linkedin/search", ANY, func(r *Req) any {
+		res, err := a.adapters.linkedinSearch(r.Ctx, r.Q.Get("q"))
+		if err != nil {
+			panic(err)
+		}
+		if res.Status == 403 {
+			return Row{"available": false, "reason": "LinkedIn offers no open candidate search (partner program only)"}
+		}
+		return Row{"available": true, "items": res.JSON}
+	})
+	add("POST", "/api/jobboards/:board/publish", ANY, func(r *Req) any {
+		pos := a.one("SELECT * FROM position WHERE id=?", r.Body["position_id"])
+		if pos == nil {
+			bad(404, "position")
+		}
+		res, err := a.adapters.boardPublish(r.Ctx, r.P["board"], map[string]any{"title": str(pos, "title")})
+		if err != nil {
+			panic(err)
+		}
+		return res.JSON
+	})
+	add("POST", "/api/jobboards/:board/import", ANY, func(r *Req) any {
+		res, err := a.adapters.boardApplicants(r.Ctx, r.P["board"])
+		if err != nil {
+			panic(err)
+		}
+		n := 0
+		for _, ap := range list(res.JSON["applicants"]) {
+			prof := "mfa"
+			if bs(ap, "profession") == "doctor" {
+				prof = "doctor"
+			}
+			newCandidateRow(a, bs(ap, "name"), prof, bs(ap, "email"), "", "", "jobboard:"+r.P["board"], rid(), false, nil)
+			n++
+		}
+		return Row{"imported": n}
+	})
+	add("POST", "/api/ads/campaigns", ANY, func(r *Req) any { // ADS-7 a person decides, ADS-9 compliance check before approval
+		if !bb(r.Body, "approved_by_person") {
+			bad(422, "approval_required")
+		}
+		text := bs(r.Body, "text")
+		var issues []string
+		if !reMWD.MatchString(text) {
+			issues = append(issues, "missing (m/w/d)")
+		}
+		if reAge.MatchString(strings.ToLower(text)) {
+			issues = append(issues, "age reference")
+		}
+		if len(issues) > 0 {
+			panic(&HTTPError{422, "compliance_failed", issues})
+		}
+		res, err := a.adapters.metaCreateCampaign(r.Ctx, bs(r.Body, "name"), "ads")
+		if err != nil {
+			panic(err)
+		}
+		if res.Status >= 400 {
+			j, _ := json.Marshal(res.JSON)
+			bad(502, "meta rejected: "+string(j))
+		}
+		var pos any
+		if v, has := r.Body["position_id"]; has {
+			pos = v
+		}
+		id := a.run("INSERT INTO campaign(name,position_id,meta_id,state,created_at) VALUES (?,?,?,?,?)", bs(r.Body, "name"), pos, bs(res.JSON, "id"), "paused", a.clock.ISO())
+		a.audit(actor(r), "campaign_created", Row{"id": id})
+		return Row{"id": id, "meta_id": bs(res.JSON, "id")}
+	})
+
+	// ---- usage, audit, alerts, exports
+	add("GET", "/api/usage", ANY, func(r *Req) any {
+		return Row{
+			"rows":           a.all("SELECT u.*, (SELECT state FROM usage_event e WHERE e.usage_id=u.id ORDER BY e.id DESC LIMIT 1) last_state FROM usage u"),
+			"by_integration": a.all("SELECT integration, COUNT(*) calls, ROUND(SUM(est_cents),2) cents FROM usage GROUP BY integration"),
+		}
+	})
+	add("GET", "/api/audit", ANY, func(r *Req) any { return a.all("SELECT * FROM audit_log") })
+	add("GET", "/api/alerts", ANY, func(r *Req) any { return a.all("SELECT * FROM alert ORDER BY id DESC") })
+	add("GET", "/api/export/decisions", ANY, func(r *Req) any {
+		return Row{"decisions": a.all("SELECT kind,prof,channel,stage,outcome,created_at FROM decision"), "rules": a.all("SELECT * FROM rule")}
+	})
+	return rs
+}
+
+func list(v any) []map[string]any {
+	var out []map[string]any
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			if m, ok := x.(map[string]any); ok {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+func deliverJSON(d DeliverResult) any {
+	if d.Sent {
+		return Row{"sent": true, "channel": d.Channel}
+	}
+	return Row{"sent": false, "reason": d.Reason}
+}
+func clsJSON(c Classification) any {
+	r := Row{"intent": c.Intent, "confidence": c.Confidence}
+	if c.RemindAt != "" {
+		r["remind_at"] = c.RemindAt
+	}
+	return r
+}
+
+type Server struct {
+	a      *App
+	routes []route
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	send := func(code int, v any) {
+		w.Header().Set("content-type", "application/json")
+		w.Header().Set("x-content-type-options", "nosniff")
+		w.WriteHeader(code)
+		json.NewEncoder(w).Encode(v)
+	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			switch e := rec.(type) {
+			case *HTTPError:
+				r := Row{"error": e.Msg}
+				if e.Issues != nil {
+					r["issues"] = e.Issues
+				}
+				send(e.Status, r)
+			case *Blocked: // the provider call was not made
+				code := 503
+				if e.Reason == "budget_exceeded" {
+					code = 402
+				}
+				send(code, Row{"error": e.Reason})
+			case *StatusErr:
+				send(e.Status, Row{"error": e.Error()})
+			default:
+				log.Printf("error: %v", rec)
+				send(500, Row{"error": fmt.Sprint(rec)})
+			}
+		}
+	}()
+	raw, err := io.ReadAll(io.LimitReader(req.Body, 1<<20+1))
+	if err != nil || len(raw) > 1<<20 {
+		bad(413, "too large")
+	}
+	body := map[string]any{}
+	if len(raw) > 0 {
+		if json.Unmarshal(raw, &body) != nil {
+			bad(400, "invalid json")
+		}
+	}
+	ctx := req.Context()
+	if s.a.test && req.Header.Get("x-fail-metering") != "" {
+		ctx = context.WithValue(ctx, failMeteringKey, true)
+	}
+	for _, rt := range s.routes {
+		if rt.method != req.Method {
+			continue
+		}
+		m := rt.re.FindStringSubmatch(req.URL.Path)
+		if m == nil {
+			continue
+		}
+		params := map[string]string{}
+		for i, n := range rt.re.SubexpNames() {
+			if n != "" {
+				params[n] = m[i]
+			}
+		}
+		var user Row
+		if !rt.o.public && !rt.o.webhook {
+			tok := strings.TrimPrefix(req.Header.Get("authorization"), "Bearer ")
+			if tok != "" {
+				user = s.a.one("SELECT id,name,role FROM user WHERE token_hash=?", s.a.sha(tok))
+			}
+			if user == nil {
+				bad(401, "unauthorized")
+			}
+			if rt.o.owner && str(user, "role") != "owner" {
+				bad(403, "owner only")
+			}
+		}
+		if sec := os.Getenv("WEBHOOK_SECRET"); rt.o.webhook && sec != "" && req.Header.Get("x-webhook-secret") != sec {
+			bad(401, "bad webhook secret")
+		}
+		send(200, rt.fn(&Req{Body: body, User: user, P: params, Q: req.URL.Query(), Ctx: ctx}))
+		return
+	}
+	bad(404, "not found")
+}
+
+func main() {
+	db, err := openDB(env("DB_PATH", "app.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	a := &App{db: db, clock: &Clock{}, test: os.Getenv("TEST_MODE") == "1"}
+	a.adapters = newAdapters(a)
+	a.seedUsers()
+	a.reconcile()
+	srv := &http.Server{Addr: "0.0.0.0:" + env("PORT", "8080"), Handler: &Server{a: a, routes: a.routes()}}
+	tick := time.NewTicker(30 * time.Second)
+	go func() {
+		for range tick.C {
+			if a.test {
+				continue
+			}
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("worker: %v", r)
+					}
+				}()
+				a.tick(context.Background())
+				a.pollMail(context.Background())
+			}()
+		}
+	}()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		<-stop
+		tick.Stop()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		srv.Shutdown(ctx)
+	}()
+	log.Printf("app listening on %s (test mode: %v)", srv.Addr, a.test)
+	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
+	db.Close()
+}

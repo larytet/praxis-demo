@@ -1,0 +1,90 @@
+# E2E environment. Same file locally and on EC2.
+#   docker compose -f docker-compose.e2e.yml --profile mock run --rm e2e        (phase A, mock only)
+#   docker compose -f docker-compose.e2e.yml --profile backend run --rm e2e     (backend, when it exists)
+name: praxis-e2e
+services:
+  web:
+    image: nginx:1.27-alpine
+    profiles: [mock, backend]
+    volumes:
+      - ../recruiting-engine:/usr/share/nginx/html/recruiting-engine:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1/recruiting-engine/"], interval: 2s, retries: 20 }
+
+  # Simulators: Google search and places, Meta Marketing API and lead webhook, LinkedIn, free job boards, WhatsApp Cloud API.
+  sim:
+    build: ./sim
+    profiles: [mock, backend]
+    environment: { WEBHOOK_BASE: "http://app:8080/webhooks" }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/healthz"], interval: 2s, retries: 20 }
+
+  # Email: real SMTP (3025) and IMAP (3143) server. The app sends by SMTP and reads replies by IMAP.
+  greenmail:
+    image: greenmail/standalone:2.1.2
+    profiles: [backend]
+    environment:
+      GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -Dgreenmail.verbose"
+    ports: ["8081:8080"]   # REST API: GET /api/user, /api/mail
+
+  minio:                    # S3 bucket for Litestream backup tests
+    image: minio/minio:latest
+    profiles: [backend]
+    command: server /data --console-address ":9001"
+    environment: { MINIO_ROOT_USER: e2e, MINIO_ROOT_PASSWORD: e2e-secret-123 }
+
+  # The backend under test. SQLite lives on a tmpfs. Limits copy a Hetzner CX22 (2 vCPU, 4 GB).
+  app:
+    build: ../backend
+    profiles: [backend]
+    cpus: 2
+    mem_limit: 4g
+    tmpfs: ["/data:uid=10001"]
+    environment: &appenv
+      TEST_MODE: "1"
+      PUBLIC_URL: http://app:8080
+      GOOGLE_BASE: http://sim:9000
+      META_BASE: http://sim:9000
+      WHATSAPP_BASE: http://sim:9000
+      LINKEDIN_BASE: http://sim:9000
+      JOBBOARDS_BASE: http://sim:9000
+      SMTP_HOST: greenmail
+      SMTP_PORT: "3025"
+      IMAP_HOST: greenmail
+      IMAP_PORT: "3143"
+      IMAP_USER: recruiting@praxis.test
+    depends_on:
+      sim: { condition: service_healthy }
+      greenmail: { condition: service_started }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"], interval: 2s, retries: 30 }
+
+  # Same image WITHOUT TEST_MODE: proves that test endpoints do not exist and auth is enforced in production mode.
+  app-prod:
+    build: ../backend
+    profiles: [backend]
+    tmpfs: ["/data:uid=10001"]
+    environment:
+      OWNER_TOKEN: prod-owner-secret
+      MANAGER_TOKEN: prod-manager-secret
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 2s, retries: 30 }
+
+  e2e:
+    build: .
+    profiles: [mock, backend]
+    depends_on:
+      web: { condition: service_healthy }
+      sim: { condition: service_healthy }
+      app: { condition: service_healthy, required: false }
+      app-prod: { condition: service_healthy, required: false }
+    environment:
+      BASE_URL: http://web
+      SIM_URL: http://sim:9000
+      API_URL: http://app:8080
+      PROD_URL: http://app-prod:8080
+      MAIL_URL: http://greenmail:8080
+      SMTP_PORT: "3025"
+      PHASE: ${PHASE:-mock}
+      CI: ${CI:-}
+    volumes:
+      - ./report:/e2e/report
+      - ./tests:/e2e/tests:ro
+      - ./playwright.config.ts:/e2e/playwright.config.ts:ro

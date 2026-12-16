@@ -1,0 +1,2 @@
+{ "name": "praxis-e2e", "private": true, "version": "0.1.0",
+  "devDependencies": { "@playwright/test": "1.49.1", "@axe-core/playwright": "4.10.1" } }

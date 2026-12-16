@@ -1,0 +1,288 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/mail"
+	"net/smtp"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Adapters to external services. Base URLs come from the environment so tests can point them to the simulators.
+// Every call goes through the metering wrapper; each retry attempt is metered on its own.
+type Adapters struct {
+	app  *App
+	base map[string]string
+	hc   *http.Client
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func newAdapters(app *App) *Adapters {
+	return &Adapters{app: app, hc: &http.Client{}, base: map[string]string{
+		"google": env("GOOGLE_BASE", "https://www.googleapis.com"), "meta": env("META_BASE", "https://graph.facebook.com"),
+		"whatsapp": env("WHATSAPP_BASE", "https://graph.facebook.com"), "linkedin": env("LINKEDIN_BASE", "https://api.linkedin.com"),
+		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid")}}
+}
+
+type HTTPResult struct {
+	Status int
+	JSON   map[string]any
+}
+
+func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, body any) (*HTTPResult, error) {
+	var last error
+	for attempt := 1; attempt <= 3; attempt++ {
+		res, err := ad.app.metered(ctx, integration, ref, 1, func() (any, error) {
+			var rd io.Reader
+			if body != nil {
+				b, _ := json.Marshal(body)
+				rd = bytes.NewReader(b)
+			}
+			rctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
+			req, _ := http.NewRequestWithContext(rctx, method, u, rd)
+			req.Header.Set("content-type", "application/json")
+			req.Header.Set("authorization", "Bearer "+env(strings.ToUpper(integration)+"_TOKEN", "none"))
+			r, err := ad.hc.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			defer r.Body.Close()
+			raw, _ := io.ReadAll(r.Body)
+			if r.StatusCode == 429 || r.StatusCode >= 500 {
+				ra, _ := strconv.Atoi(r.Header.Get("retry-after"))
+				if ra == 0 {
+					ra = 1
+				}
+				return nil, &StatusErr{r.StatusCode, ra}
+			}
+			j := map[string]any{}
+			if len(raw) > 0 && json.Unmarshal(raw, &j) != nil {
+				j = map[string]any{"raw": string(raw)}
+			}
+			return &HTTPResult{r.StatusCode, j}, nil
+		})
+		if err == nil {
+			return res.(*HTTPResult), nil
+		}
+		last = err
+		se, retryable := err.(*StatusErr)
+		if !retryable || attempt == 3 { // blocked, network error, or out of attempts
+			return nil, err
+		}
+		d := se.RetryAfter
+		if d > 2 {
+			d = 2
+		}
+		time.Sleep(time.Duration(d) * time.Second)
+	}
+	return nil, last
+}
+
+func (ad *Adapters) googleSearch(ctx context.Context, q, ref string) (*HTTPResult, error) {
+	return ad.do(ctx, "google", ref, "GET", fmt.Sprintf("%s/customsearch/v1?q=%s&cx=%s&key=%s", ad.base["google"], url.QueryEscape(q), env("GOOGLE_CX", "cx"), env("GOOGLE_KEY", "key")), nil)
+}
+func (ad *Adapters) waSend(ctx context.Context, to string, payload map[string]any, ref string) (*HTTPResult, error) {
+	payload["messaging_product"] = "whatsapp"
+	payload["to"] = to
+	return ad.do(ctx, "whatsapp", ref, "POST", fmt.Sprintf("%s/v21.0/%s/messages", ad.base["whatsapp"], env("WHATSAPP_PHONE_ID", "111")), payload)
+}
+func (ad *Adapters) metaCreateCampaign(ctx context.Context, name, ref string) (*HTTPResult, error) {
+	return ad.do(ctx, "meta", ref, "POST", fmt.Sprintf("%s/v21.0/act_%s/campaigns", ad.base["meta"], env("META_ACCOUNT", "1")),
+		map[string]any{"name": name, "objective": "OUTCOME_LEADS", "status": "PAUSED", "special_ad_categories": []string{"EMPLOYMENT"}})
+}
+func (ad *Adapters) metaLead(ctx context.Context, id string) (*HTTPResult, error) {
+	return ad.do(ctx, "meta", id, "GET", fmt.Sprintf("%s/v21.0/%s", ad.base["meta"], id), nil)
+}
+func (ad *Adapters) linkedinSearch(ctx context.Context, q string) (*HTTPResult, error) {
+	return ad.do(ctx, "linkedin", q, "GET", fmt.Sprintf("%s/linkedin/search?q=%s", ad.base["linkedin"], url.QueryEscape(q)), nil)
+}
+func (ad *Adapters) boardPublish(ctx context.Context, board string, job map[string]any) (*HTTPResult, error) {
+	return ad.do(ctx, "jobboards", board, "POST", fmt.Sprintf("%s/jobboards/%s/jobs", ad.base["jobboards"], board), job)
+}
+func (ad *Adapters) boardApplicants(ctx context.Context, board string) (*HTTPResult, error) {
+	return ad.do(ctx, "jobboards", board, "GET", fmt.Sprintf("%s/jobboards/%s/applicants", ad.base["jobboards"], board), nil)
+}
+
+// ---- email out: SMTP without auth or TLS (enough for GreenMail and an internal relay; production adds TLS and auth)
+func (ad *Adapters) smtpSend(ctx context.Context, ref, from, to, subject, text string, headers map[string]string) error {
+	_, err := ad.app.metered(ctx, "email", ref, 1, func() (any, error) {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(env("SMTP_HOST", "localhost"), env("SMTP_PORT", "25")), 10*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		conn.SetDeadline(time.Now().Add(15 * time.Second))
+		c, err := smtp.NewClient(conn, env("SMTP_HOST", "localhost"))
+		if err != nil {
+			return nil, err
+		}
+		defer c.Close()
+		if err := c.Mail(from); err != nil {
+			return nil, err
+		}
+		if err := c.Rcpt(to); err != nil {
+			return nil, err
+		}
+		w, err := c.Data()
+		if err != nil {
+			return nil, err
+		}
+		var b strings.Builder
+		hs := map[string]string{"From": from, "To": to, "Subject": subject, "Content-Type": "text/plain; charset=utf-8", "Content-Transfer-Encoding": "8bit", "MIME-Version": "1.0", "Date": time.Now().UTC().Format(time.RFC1123Z)}
+		for k, v := range headers {
+			hs[k] = v
+		}
+		for k, v := range hs {
+			b.WriteString(k + ": " + v + "\r\n")
+		}
+		b.WriteString("\r\n" + strings.ReplaceAll(text, "\n", "\r\n") + "\r\n")
+		if _, err := w.Write([]byte(b.String())); err != nil {
+			return nil, err
+		}
+		if err := w.Close(); err != nil {
+			return nil, err
+		}
+		return nil, c.Quit()
+	})
+	return err
+}
+
+// ---- email in: minimal IMAP (LOGIN, SELECT, SEARCH UNSEEN, FETCH, STORE). Returns {from, text} of unseen messages.
+type inMail struct{ from, text string }
+
+type imapConn struct {
+	c   net.Conn
+	buf []byte
+	tag int
+}
+
+func (m *imapConn) readLine() (string, error) {
+	for {
+		if i := bytes.Index(m.buf, []byte("\r\n")); i >= 0 {
+			l := string(m.buf[:i])
+			m.buf = m.buf[i+2:]
+			return l, nil
+		}
+		tmp := make([]byte, 4096)
+		n, err := m.c.Read(tmp)
+		if n > 0 {
+			m.buf = append(m.buf, tmp[:n]...)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}
+func (m *imapConn) readN(n int) ([]byte, error) {
+	for len(m.buf) < n {
+		tmp := make([]byte, 4096)
+		k, err := m.c.Read(tmp)
+		if k > 0 {
+			m.buf = append(m.buf, tmp[:k]...)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	out := m.buf[:n]
+	m.buf = m.buf[n:]
+	return out, nil
+}
+
+// cmd sends a tagged command and returns the untagged lines and literals up to the tagged status line.
+func (m *imapConn) cmd(c string) (lines []string, literals [][]byte, err error) {
+	m.tag++
+	tag := "a" + strconv.Itoa(m.tag)
+	if _, err = m.c.Write([]byte(tag + " " + c + "\r\n")); err != nil {
+		return
+	}
+	for {
+		var l string
+		if l, err = m.readLine(); err != nil {
+			return
+		}
+		if strings.HasPrefix(l, tag+" ") {
+			if !strings.HasPrefix(l, tag+" OK") {
+				err = fmt.Errorf("imap: %s", l)
+			}
+			return
+		}
+		if strings.HasSuffix(l, "}") {
+			if i := strings.LastIndex(l, "{"); i >= 0 {
+				if n, e := strconv.Atoi(l[i+1 : len(l)-1]); e == nil {
+					lit, e2 := m.readN(n)
+					if e2 != nil {
+						err = e2
+						return
+					}
+					literals = append(literals, lit)
+				}
+			}
+		}
+		lines = append(lines, l)
+	}
+}
+
+func (ad *Adapters) imapFetchUnseen() ([]inMail, error) {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(os.Getenv("IMAP_HOST"), env("IMAP_PORT", "143")), 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	m := &imapConn{c: conn}
+	if _, err := m.readLine(); err != nil { // greeting
+		return nil, err
+	}
+	if _, _, err := m.cmd("LOGIN " + env("IMAP_USER", "recruiting@praxis.test") + " " + env("IMAP_PASS", "secret")); err != nil {
+		return nil, err
+	}
+	if _, _, err := m.cmd("SELECT INBOX"); err != nil {
+		return nil, err
+	}
+	lines, _, err := m.cmd("SEARCH UNSEEN")
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "* SEARCH") {
+			ids = strings.Fields(strings.TrimPrefix(l, "* SEARCH"))
+		}
+	}
+	var out []inMail
+	for _, id := range ids {
+		_, lits, err := m.cmd("FETCH " + id + " (BODY.PEEK[])")
+		if err != nil || len(lits) == 0 {
+			continue
+		}
+		msg, err := mail.ReadMessage(bytes.NewReader(lits[0]))
+		if err != nil {
+			continue
+		}
+		from := ""
+		if a, err := mail.ParseAddress(msg.Header.Get("From")); err == nil {
+			from = strings.ToLower(a.Address)
+		}
+		body, _ := io.ReadAll(msg.Body)
+		out = append(out, inMail{from, strings.TrimSpace(string(body))})
+		m.cmd("STORE " + id + " +FLAGS (\\Seen)")
+	}
+	m.cmd("LOGOUT")
+	return out, nil
+}

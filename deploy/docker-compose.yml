@@ -1,0 +1,35 @@
+# Production on ONE VPS (Hetzner CX22 or similar). See docs/DESIGN.md section 5. NOT yet tested on a real VPS.
+#   cp .env.example .env && edit  ->  docker compose up -d
+name: praxis
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../recruiting-engine:/srv/recruiting-engine:ro
+      - caddy_data:/data
+    environment: { DOMAIN: "${DOMAIN}" }
+    depends_on: [app]
+  app:
+    build: ../backend
+    restart: unless-stopped
+    volumes: ["appdata:/data"]
+    mem_limit: 1g
+    environment:
+      PUBLIC_URL: "https://${DOMAIN}"
+      SMTP_HOST: "${SMTP_HOST}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      IMAP_HOST: "${IMAP_HOST}"
+      IMAP_PORT: "${IMAP_PORT:-143}"
+      OWNER_TOKEN: "${OWNER_TOKEN}"
+      MANAGER_TOKEN: "${MANAGER_TOKEN}"
+      WEBHOOK_SECRET: "${WEBHOOK_SECRET}"
+  litestream:                       # continuous backup of the SQLite file to an EU S3 bucket
+    image: litestream/litestream:0.3
+    restart: unless-stopped
+    command: replicate
+    volumes: ["appdata:/data", "./litestream.yml:/etc/litestream.yml:ro"]
+    environment: { LITESTREAM_ACCESS_KEY_ID: "${S3_KEY}", LITESTREAM_SECRET_ACCESS_KEY: "${S3_SECRET}" }
+volumes: { appdata: {}, caddy_data: {} }
