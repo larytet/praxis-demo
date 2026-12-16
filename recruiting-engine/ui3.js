@@ -202,9 +202,9 @@ RM.tabify = function (view, html) {
 RM.ACT.vtab = function (el) { var S = RM.S; S.ui.vt = S.ui.vt || {}; S.ui.vt[el.dataset.view] = el.dataset.k; RM.render(); };
 
 /* ---------- init and events ---------- */
-var baseRender = RM.render;
+var baseRender = RM.render; RM.baseRenderNoHash = function () { RM.render(); };
 RM.render = function () {
-  baseRender(); RM.afterRender(); var g = RM.S.ui.guide;
+  baseRender(); RM.afterRender(); RM.syncHash(); var g = RM.S.ui.guide;
   if (g != null) { var s = GUIDE[g], el = document.querySelector(s.sel); document.querySelectorAll('.hl').forEach(function (x) { x.classList.remove('hl'); }); if (el) { el.classList.add('hl'); try { el.scrollIntoView({block:'center', behavior:'smooth'}); } catch (e) {} } }
 };
 document.addEventListener('click', function (e) {
@@ -271,9 +271,22 @@ document.addEventListener('scroll', function (e) { if (e.target && e.target.id =
 window.addEventListener('resize', function () { drawMini(); });
 RM.afterRender = function () { FISH.y = null; FISH.last = []; FISH.cl = null; drawMini(); };
 
+/* page reference in the URL (#/view/tab?c=candidate) so a link or a screenshot shows where a person is */
+RM.hashOf = function () { var S = RM.S, v = S.view, t = v === 'search' ? S.ui.tab : (S.ui.vt || {})[v]; return '#/' + v + (t ? '/' + t : '') + (S.ui.sel ? '?c=' + S.ui.sel : ''); };
+RM.applyHash = function () {
+  var S = RM.S, m = /^#\/([\w-]+)(?:\/([\w-]+))?(?:\?c=([\w-]+))?$/.exec(location.hash); if (!m || !RM.V[m[1]]) return false;
+  S.view = m[1]; if (m[2]) { if (m[1] === 'search') S.ui.tab = m[2]; else { S.ui.vt = S.ui.vt || {}; S.ui.vt[m[1]] = m[2]; } }
+  S.ui.sel = m[3] && RM.cand(m[3]) ? m[3] : null; return true;
+};
+RM.syncHash = function () {
+  var h = RM.hashOf(); if (location.hash === h) { RM.tmp.hashView = RM.S.view; return; }
+  try { if (RM.tmp.hashView !== undefined && RM.tmp.hashView !== RM.S.view) history.pushState(null, '', h); else history.replaceState(null, '', h); } catch (e) {}
+  RM.tmp.hashView = RM.S.view;
+};
+window.addEventListener('popstate', function () { if (!RM.S || location.hash === RM.hashOf()) return; if (RM.applyHash()) { RM.tmp.hashView = RM.S.view; RM.baseRenderNoHash(); } });
 RM.init = function () {
   RM.load(); if (!RM.THEMES.some(function (x) { return x[0] === RM.S.theme; })) RM.S.theme = 'light'; RM.S.themeCustom = RM.S.themeCustom || {}; RM.S.themeLight = RM.S.themeLight || 'light'; RM.S.themeDark = RM.S.themeDark || 'dark'; RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
-  var run = RM.S.ui.run; RM.S.ui.run = false; RM.scanTimers(); RM.render(); if (run) RM.ACT.run();
+  var run = RM.S.ui.run; RM.S.ui.run = false; RM.scanTimers(); var fromUrl = RM.applyHash(); if (fromUrl) RM.tmp.defDone = true; RM.render(); if (run) RM.ACT.run();
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', RM.init); else RM.init();
 })();

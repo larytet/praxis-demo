@@ -728,6 +728,13 @@ periods, who may export, and whether the exported PDF can also be sealed.
   not made (billing accuracy comes before speed).
 - NFR-15 Usage records hold no candidate text. They hold identifiers only.
 - NFR-16 Contracts and notices are not stored in this system's database. They are kept by a third-party vault service (5.13). Every export is watermarked and recorded in the audit log.
+- NFR-17 **Page reference in the URL.** The address bar always shows where the
+  person is: `#/<page>/<tab>`, plus `?c=<candidate>` when a candidate brief is
+  open (for example `#/settings/set-theme` or `#/search/ext?c=c1`). Opening
+  such a link goes to that page and tab. Changing page adds a history entry,
+  so the Back button works; changing a tab or opening a brief does not. Support
+  can ask for the URL or read it from a screenshot. The URL holds no personal
+  data beyond an internal candidate id.
 
 ## 7. Legal notes (to be checked with a lawyer)
 
