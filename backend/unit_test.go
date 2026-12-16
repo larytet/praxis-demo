@@ -11,7 +11,10 @@ import (
 func tm(s string) time.Time { t, _ := time.Parse(time.RFC3339, s); return t }
 
 func TestBusinessDays(t *testing.T) {
-	cases := []struct{ from, want string; n int }{
+	cases := []struct {
+		from, want string
+		n          int
+	}{
 		{"2026-12-18T09:00:00Z", "2026-12-22", 2}, // Fri +2 = Tue
 		{"2026-12-23T09:00:00Z", "2026-12-28", 2}, // skips 25, 26 (holidays) and Sunday
 		{"2027-03-24T09:00:00Z", "2027-03-30", 2}, // Good Friday 26 Mar, Easter Monday 29 Mar

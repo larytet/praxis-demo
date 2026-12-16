@@ -32,14 +32,19 @@ Backend unit tests (Go 1.23 or newer): `cd backend && go test ./...`
 
 On a fresh EC2 test host, `e2e/scripts/ec2-prep.sh` installs Docker and **deletes all kind clusters and prunes all unused Docker data on that host**. Use it only on a throwaway machine.
 
+### The backend-connected UI (`app/`)
+
+`app/` is a clone of the mock, wired to the backend. `recruiting-engine/` (the GitHub Pages mock) is left untouched. In `app/`, **Contact, Replies, Decisions & rules and Usage** read and write through the API (`app/backend.js`). The other pages (overview, roles, search, ads, interview to start, contracts, metrics, settings) are still the simulated mock and say so on screen. Open it at `/app/` on the same host as the API and sign in with the owner or manager token. Behind Caddy `/` redirects there. On GitHub Pages `app/` has no backend, so use it only with a running backend.
+
 ### Run the backend locally
 
 ```bash
 cd backend
-TEST_MODE=1 DB_PATH=/tmp/app.db go run .     # http://localhost:8080, tokens: owner-token / manager-token
+TEST_MODE=1 DB_PATH=/tmp/app.db go run .     # API at http://localhost:8080, tokens: owner-token / manager-token
+# the UI needs the same origin as the API; easiest is the compose stack in e2e/ or deploy/
 ```
 
-`TEST_MODE=1` enables the test clock and reset endpoints. Never set it in production. Without it, `OWNER_TOKEN` and `MANAGER_TOKEN` are required.
+`TEST_MODE=1` enables the test clock and reset endpoints (and the clock buttons in the UI). Never set it in production. Without it, `OWNER_TOKEN` and `MANAGER_TOKEN` are required; they are read from the environment on every start, so rotating a token means editing `.env` and restarting.
 
 ### Deploy on one VPS (Hetzner CX22 or similar)
 

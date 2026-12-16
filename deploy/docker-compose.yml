@@ -9,6 +9,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ../recruiting-engine:/srv/recruiting-engine:ro
+      - ../app:/srv/app:ro
       - caddy_data:/data
     environment: { DOMAIN: "${DOMAIN}" }
     depends_on: [app]

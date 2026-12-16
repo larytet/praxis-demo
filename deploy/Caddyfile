@@ -5,6 +5,7 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 	}
+	redir / /app/ 302
 	handle /api/* {
 		reverse_proxy app:8080
 	}

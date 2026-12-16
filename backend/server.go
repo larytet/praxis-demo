@@ -65,10 +65,8 @@ func bi(b map[string]any, k string) int64 {
 }
 func bb(b map[string]any, k string) bool { v, _ := b[k].(bool); return v }
 
+// seedUsers makes the environment the source of truth for the two access tokens: rotating a token means editing .env and restarting.
 func (a *App) seedUsers() {
-	if a.exists("SELECT 1 x FROM user") {
-		return
-	}
 	o, m := os.Getenv("OWNER_TOKEN"), os.Getenv("MANAGER_TOKEN")
 	if a.test {
 		if o == "" {
@@ -81,7 +79,13 @@ func (a *App) seedUsers() {
 	if o == "" || m == "" {
 		log.Fatal("OWNER_TOKEN and MANAGER_TOKEN are required (outside TEST_MODE)")
 	}
-	a.run("INSERT INTO user(name,role,token_hash) VALUES ('Owner','owner',?),('Practice manager','manager',?)", a.sha(o), a.sha(m))
+	for _, u := range []struct{ role, name, tok string }{{"owner", "Owner", o}, {"manager", "Practice manager", m}} {
+		if a.exists("SELECT 1 x FROM user WHERE role=?", u.role) {
+			a.run("UPDATE user SET token_hash=? WHERE role=?", a.sha(u.tok), u.role)
+		} else {
+			a.run("INSERT INTO user(name,role,token_hash) VALUES (?,?,?)", u.name, u.role, a.sha(u.tok))
+		}
+	}
 }
 
 func (a *App) candOr404(id any) Row {
@@ -241,17 +245,17 @@ func (a *App) routes() []route {
 		if reason == "" {
 			reason = "manual"
 		}
-		a.run("INSERT OR IGNORE INTO dnc(candidate_id,reason,created_at) VALUES (?,?,?)", num(c, "id"), reason, a.clock.ISO())
-		a.audit(actor(r), "dnc_added", Row{"id": num(c, "id")})
+		a.markDNC(num(c, "id"), "dnc_added:"+reason, actor(r))
 		return ok()
 	})
 
 	// ---- messages, tasks
 	add("GET", "/api/messages", ANY, func(r *Req) any {
+		q := "SELECT m.*, c.name AS cand_name, c.prof AS cand_prof FROM message m LEFT JOIN candidate c ON c.id=m.candidate_id"
 		if s := r.Q.Get("state"); s != "" {
-			return a.all("SELECT * FROM message WHERE state=?", s)
+			return a.all(q+" WHERE m.state=? ORDER BY m.id", s)
 		}
-		return a.all("SELECT * FROM message")
+		return a.all(q + " ORDER BY m.id")
 	})
 	add("POST", "/api/messages/:id/approve", ANY, func(r *Req) any {
 		m := a.one("SELECT * FROM message WHERE id=?", r.P["id"])
@@ -267,10 +271,11 @@ func (a *App) routes() []route {
 		return Row{"undone": a.undoAuto(toInt(r.P["id"]), uid(r))}
 	})
 	add("GET", "/api/tasks", ANY, func(r *Req) any {
+		q := "SELECT t.*, c.name AS cand_name, c.prof AS cand_prof FROM task t LEFT JOIN candidate c ON c.id=t.candidate_id WHERE t.state='open'"
 		if k := r.Q.Get("kind"); k != "" {
-			return a.all("SELECT * FROM task WHERE state='open' AND kind=?", k)
+			return a.all(q+" AND t.kind=? ORDER BY t.id", k)
 		}
-		return a.all("SELECT * FROM task WHERE state='open'")
+		return a.all(q + " ORDER BY t.id")
 	})
 	add("POST", "/api/tasks/:id/approve", ANY, func(r *Req) any {
 		t := a.one("SELECT * FROM task WHERE id=? AND state='open'", r.P["id"])
@@ -309,7 +314,15 @@ func (a *App) routes() []route {
 		}
 		return clsJSON(cls)
 	})
-	add("GET", "/api/replies", ANY, func(r *Req) any { return a.all("SELECT * FROM reply") })
+	add("GET", "/api/replies", ANY, func(r *Req) any {
+		return a.all("SELECT r.*, c.name AS cand_name, c.state AS cand_state FROM reply r LEFT JOIN candidate c ON c.id=r.candidate_id ORDER BY r.id DESC")
+	})
+	add("POST", "/api/replies/:id/classify", ANY, func(r *Req) any {
+		if !a.classifyByPerson(toInt(r.P["id"]), uid(r), bs(r.Body, "intent"), bs(r.Body, "remind_at")) {
+			bad(404, "reply")
+		}
+		return ok()
+	})
 	add("POST", "/api/mail/poll", ANY, func(r *Req) any {
 		n, err := a.pollMail(r.Ctx)
 		if err != nil {
@@ -404,6 +417,27 @@ func (a *App) routes() []route {
 		return ok()
 	})
 	add("GET", "/api/rules", ANY, func(r *Req) any { return a.all("SELECT * FROM rule") })
+	add("POST", "/api/rules/:id/pause", OWNER, func(r *Req) any {
+		p := 0
+		if bb(r.Body, "paused") {
+			p = 1
+		}
+		if a.changes("UPDATE rule SET paused=? WHERE id=?", p, r.P["id"]) == 0 {
+			bad(404, "rule")
+		}
+		a.audit(actor(r), "rule_paused", Row{"id": r.P["id"], "paused": p})
+		return ok()
+	})
+	add("POST", "/api/suggestions/:id/dismiss", ANY, func(r *Req) any {
+		if a.changes("UPDATE suggestion SET state='dismissed' WHERE id=? AND state='open'", r.P["id"]) == 0 {
+			bad(404, "suggestion")
+		}
+		return ok()
+	})
+	add("GET", "/api/state", ANY, func(r *Req) any {
+		return Row{"user": r.User, "kill": a.settingInt("kill", 0) == 1, "test_mode": a.test, "now": a.clock.ISO(), "follow_days": a.followDays(),
+			"quiet_from": a.settingInt("quiet_from", 20), "quiet_to": a.settingInt("quiet_to", 8), "daily_limit_email": a.settingInt("daily_limit_email", 50)}
+	})
 	add("POST", "/api/settings/loosen", OWNER, func(r *Req) any {
 		v := 0
 		if bb(r.Body, "on") {

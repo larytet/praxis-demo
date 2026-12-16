@@ -332,6 +332,7 @@ Both tests fail today on purpose. They are real defects of the mock, not test er
 | Phase A, mock UI | 86 tests (every page and tab, main actions, language, theme, a11y, phone). 3 are expected failures for known defects (section 10) |
 | Backend (`backend/`, Go) | implemented: SQLite + migrations, guards, timers, follow-ups, decision memory, suggestions, rules with undo window, reply classification, metering, adapters, webhooks, opt-out, deletion |
 | Phase B, backend e2e | 41 tests pass against the simulators and GreenMail (`e2e/tests/backend`); Go unit tests in `backend/unit_test.go` (`go test ./...`) |
+| Phase C, UI against backend (`app/`) | 15 Playwright tests (`e2e/tests/app`): sign-in, contact flow with real mail, blocked sends, follow-ups, replies, decisions and rules, usage, German UI. 4 pages wired, the rest labelled as simulated |
 | Not yet | E2E-BKP-1/2 (Litestream restore, upgrade), E2E-OPS-5 (Caddy on a real host), E2E-OPS-7/8 (load), UI against backend (phase C), real LLM, real vault, IMAP over TLS |
 
-Run on the EC2 test host (8 CPU, 30 GB): phase A 86 passed in 38 s.
+Run on the EC2 test host (8 CPU, 30 GB): all phases, 143 tests, 1.5 minutes.

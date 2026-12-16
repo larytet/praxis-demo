@@ -306,15 +306,23 @@ func (a *App) ingestReply(ctx context.Context, c Row, text, channel string) (Cla
 	cls := res.(Classification)
 	id := num(c, "id")
 	a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", id, channel, text, cls.Intent, cls.Confidence, a.clock.ISO())
+	if cls.Confidence < a.settingFloat("min_confidence", 0.6) { // never acted on automatically (RSP-5)
+		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", id, "review_reply", "open", a.clock.ISO())
+		return cls, nil
+	}
+	a.applyIntent(c, cls.Intent, cls.RemindAt)
+	return cls, nil
+}
+
+// applyIntent moves the candidate according to a reply class. Used for confident classifications and for a person's choice.
+func (a *App) applyIntent(c Row, intent, remindAt string) {
+	id := num(c, "id")
+	now := a.clock.Now()
 	setState := func(s string) { a.run("UPDATE candidate SET state=?, due_at=NULL WHERE id=?", s, id) }
 	task := func(kind, draft string) {
 		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,draft,created_at) VALUES (?,?,?,?,?)", id, kind, "open", draft, a.clock.ISO())
 	}
-	if cls.Confidence < a.settingFloat("min_confidence", 0.6) { // never acted on automatically (RSP-5)
-		task("review_reply", "")
-		return cls, nil
-	}
-	switch cls.Intent {
+	switch intent {
 	case "interested":
 		setState("interested")
 		a.alert("positive_reply", "Positive reply: "+str(c, "name"), id)
@@ -324,10 +332,13 @@ func (a *App) ingestReply(ctx context.Context, c Row, text, channel string) (Cla
 	case "not_looking":
 		setState("not_looking")
 	case "call_later":
-		a.run("UPDATE candidate SET state='call_later', due_at=NULL, remind_at=? WHERE id=?", cls.RemindAt, id)
+		if remindAt == "" {
+			remindAt = iso(now.Add(30 * 24 * time.Hour))
+		}
+		a.run("UPDATE candidate SET state='call_later', due_at=NULL, remind_at=? WHERE id=?", remindAt, id)
 	case "no_such_person", "email_invalid", "left_practice":
 		setState("invalid_contact")
-		task("verify_contact", cls.Intent)
+		task("verify_contact", intent)
 	case "out_of_office": // eligible for automation: postpone the follow-up
 		if rule := a.ruleFor("ooo", str(c, "prof")); rule != nil && num(rule, "level") >= 4 {
 			a.run("UPDATE candidate SET due_at=? WHERE id=?", iso(addBusinessDays(now, 5)), id)
@@ -336,7 +347,27 @@ func (a *App) ingestReply(ctx context.Context, c Row, text, channel string) (Cla
 			task("review_ooo", "")
 		}
 	}
-	return cls, nil
+}
+
+// classifyByPerson: a person chooses the class of a reply (also the way out of a low-confidence review).
+func (a *App) classifyByPerson(replyID, userID int64, intent, remindAt string) bool {
+	r := a.one("SELECT * FROM reply WHERE id=?", replyID)
+	if r == nil {
+		return false
+	}
+	c := a.one("SELECT * FROM candidate WHERE id=?", num(r, "candidate_id"))
+	if c == nil {
+		return false
+	}
+	a.applyIntent(c, intent, remindAt)
+	a.run("UPDATE task SET state='done' WHERE candidate_id=? AND kind IN ('review_reply','review_ooo') AND state='open'", num(c, "id"))
+	outcome := "accepted"
+	if intent != str(r, "intent") {
+		outcome = "edited"
+	}
+	a.recordDecision("classify", c, outcome, userID)
+	a.audit(fmt.Sprintf("user:%d", userID), "reply_classified", map[string]any{"reply": replyID, "intent": intent})
+	return true
 }
 
 func (a *App) optOut(token string) bool {
@@ -344,12 +375,16 @@ func (a *App) optOut(token string) bool {
 	if c == nil {
 		return false
 	}
-	id := num(c, "id")
-	a.run("INSERT OR IGNORE INTO dnc(candidate_id,reason,created_at) VALUES (?,?,?)", id, "opt_out", a.clock.ISO())
-	a.run("UPDATE candidate SET state='dnc' WHERE id=?", id)
-	a.run("UPDATE message SET state='cancelled' WHERE candidate_id=? AND state IN ('draft','scheduled')", id)
-	a.audit(fmt.Sprintf("candidate:%d", id), "opt_out", map[string]any{})
+	a.markDNC(num(c, "id"), "opt_out", fmt.Sprintf("candidate:%d", num(c, "id")))
 	return true
+}
+
+// markDNC is the one way onto the do-not-contact list (opt-out link or a person): blocks sends, sets the state, cancels pending drafts.
+func (a *App) markDNC(id int64, reason, actor string) {
+	a.run("INSERT OR IGNORE INTO dnc(candidate_id,reason,created_at) VALUES (?,?,?)", id, reason, a.clock.ISO())
+	a.run("UPDATE candidate SET state='dnc', due_at=NULL WHERE id=?", id)
+	a.run("UPDATE message SET state='cancelled' WHERE candidate_id=? AND state IN ('draft','scheduled')", id)
+	a.audit(actor, reason, map[string]any{"candidate": id})
 }
 
 func (a *App) pollMail(ctx context.Context) (int, error) {
