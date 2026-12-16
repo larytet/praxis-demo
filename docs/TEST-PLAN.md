@@ -333,6 +333,8 @@ Both tests fail today on purpose. They are real defects of the mock, not test er
 | Backend (`backend/`, Go) | implemented: SQLite + migrations, guards, timers, follow-ups, decision memory, suggestions, rules with undo window, reply classification, metering, adapters, webhooks, opt-out, deletion |
 | Phase B, backend e2e | 41 tests pass against the simulators and GreenMail (`e2e/tests/backend`); Go unit tests in `backend/unit_test.go` (`go test ./...`) |
 | Phase C, UI against backend (`app/`) | 15 Playwright tests (`e2e/tests/app`): sign-in, contact flow with real mail, blocked sends, follow-ups, replies, decisions and rules, usage, German UI. 4 pages wired, the rest labelled as simulated |
+| Phase B+, gap closing (`tests/backend/extended.spec.ts`) | 19 tests: model classification and fallback (LLM-1..4), role details, matching with score and must-have filter (SRC-1..3), register check, publications, calendar booking, conflicts, reminders, no-show, cancel (SCH-1..5), contract vault (VLT-1), suppression list after deletion (ELG-1..2), role-open alert (ALR-1). Also run with one simulator container per service (`SIMS=split`) |
+| Phase D, real services (`tests/real`) | 5 tests, skip without keys: real model classify and score, real Google search, PubMed, one WhatsApp template to your own number. Run with `./run.sh real` |
 | Not yet | E2E-BKP-1/2 (Litestream restore, upgrade), E2E-OPS-5 (Caddy on a real host), E2E-OPS-7/8 (load), UI against backend (phase C), real LLM, real vault, IMAP over TLS |
 
-Run on the EC2 test host (8 CPU, 30 GB): all phases, 143 tests, 1.5 minutes.
+Run on the EC2 test host (8 CPU, 30 GB): all phases, 162 tests, 1.7 minutes.

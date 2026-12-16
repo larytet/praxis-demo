@@ -183,7 +183,7 @@ type price struct {
 	cents float64
 }
 
-var prices = map[string]price{"google": {"query", 0.5}, "whatsapp": {"message", 6}, "meta": {"call", 0}, "linkedin": {"call", 0}, "jobboards": {"call", 0}, "llm": {"ktoken", 0.3}, "email": {"message", 0}}
+var prices = map[string]price{"google": {"query", 0.5}, "whatsapp": {"message", 6}, "meta": {"call", 0}, "linkedin": {"call", 0}, "jobboards": {"call", 0}, "llm": {"ktoken", 0.3}, "email": {"message", 0}, "calendar": {"call", 0}, "vault": {"call", 0}, "registers": {"call", 0}, "publications": {"call", 0}}
 
 func (a *App) month() string { return a.clock.ISO()[:7] }
 func (a *App) spent(integration string) float64 {

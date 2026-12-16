@@ -3,12 +3,15 @@ import * as net from 'net';
 
 export const API = process.env.API_URL || 'http://app:8080';
 export const SIM = process.env.SIM_URL || 'http://sim:9000';
+// With docker-compose.sims.yml every service has its own container: SIM_<SERVICE>_URL. Without it everything is on SIM.
+export const SERVICES = ['google', 'meta', 'whatsapp', 'linkedin', 'jobboards', 'llm', 'calendar', 'vault', 'registers', 'publications'];
+export const simBase = (svc: string) => process.env['SIM_' + svc.toUpperCase() + '_URL'] || SIM;
 export const MAIL = process.env.MAIL_URL || 'http://greenmail:8080';
 export const OWNER = 'owner-token', MANAGER = 'manager-token';
 export const MON_10 = '2026-12-14T09:00:00Z';      // Monday 10:00 Berlin, a business day
 
 export async function reset(request: APIRequestContext, clock = MON_10) {
-  await request.post(SIM + '/__sim/reset');
+  for (const b of new Set(SERVICES.map(simBase))) await request.post(b + '/__sim/reset');
   expect((await request.post(API + '/test/reset')).ok()).toBeTruthy();
   await request.post(API + '/test/clock', { data: { now: clock } });
 }
@@ -50,4 +53,6 @@ export async function mailbox(request: APIRequestContext, addr: string) {
   const r = await request.get(`${MAIL}/api/user/${encodeURIComponent(addr)}/messages/`);
   return r.ok() ? ((await r.json()) as any[]) : [];
 }
-export const simLog = async (request: APIRequestContext, service: string) => (await (await request.get(`${SIM}/__sim/requests?service=${service}`)).json()) as any[];
+export const simLog = async (request: APIRequestContext, service: string) => (await (await request.get(`${simBase(service)}/__sim/requests?service=${service}`)).json()) as any[];
+
+export const simFault = (request: APIRequestContext, service: string, mode: string) => request.post(simBase(service) + '/__sim/fault', { data: { service, mode } });

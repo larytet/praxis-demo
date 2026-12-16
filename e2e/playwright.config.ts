@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 const phase = process.env.PHASE || 'mock';
 export default defineConfig({
   testDir: './tests',
-  testMatch: phase === 'mock' ? 'mock/**/*.spec.ts' : '**/*.spec.ts',
+  testMatch: phase === 'mock' ? 'mock/**/*.spec.ts' : phase === 'real' ? 'real/**/*.spec.ts' : '**/*.spec.ts',
+  testIgnore: phase === 'backend' ? 'real/**' : undefined,   // real services only in phase "real"
   timeout: 30_000,
   workers: phase === 'mock' ? undefined : 1,   // backend tests share one database
   retries: process.env.CI ? 1 : 0,

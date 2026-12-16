@@ -36,7 +36,9 @@ func newAdapters(app *App) *Adapters {
 	return &Adapters{app: app, hc: &http.Client{}, base: map[string]string{
 		"google": env("GOOGLE_BASE", "https://www.googleapis.com"), "meta": env("META_BASE", "https://graph.facebook.com"),
 		"whatsapp": env("WHATSAPP_BASE", "https://graph.facebook.com"), "linkedin": env("LINKEDIN_BASE", "https://api.linkedin.com"),
-		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid")}}
+		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid"),
+		"llm":       env("LLM_BASE", "https://api.anthropic.com"), "calendar": env("CALENDAR_BASE", "https://www.googleapis.com"), "vault": env("VAULT_BASE", "https://vault.invalid"),
+		"registers": env("REGISTERS_BASE", "https://registers.invalid"), "publications": env("PUBLICATIONS_BASE", "https://eutils.ncbi.nlm.nih.gov")}}
 }
 
 type HTTPResult struct {
@@ -58,6 +60,10 @@ func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, 
 			req, _ := http.NewRequestWithContext(rctx, method, u, rd)
 			req.Header.Set("content-type", "application/json")
 			req.Header.Set("authorization", "Bearer "+env(strings.ToUpper(integration)+"_TOKEN", "none"))
+			if integration == "llm" { // Anthropic Messages API
+				req.Header.Set("x-api-key", env("ANTHROPIC_API_KEY", "none"))
+				req.Header.Set("anthropic-version", "2023-06-01")
+			}
 			r, err := ad.hc.Do(req)
 			if err != nil {
 				return nil, err

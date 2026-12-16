@@ -48,6 +48,12 @@ services:
       WHATSAPP_BASE: http://sim:9000
       LINKEDIN_BASE: http://sim:9000
       JOBBOARDS_BASE: http://sim:9000
+      LLM_BASE: http://sim:9000
+      ANTHROPIC_API_KEY: sim-key
+      CALENDAR_BASE: http://sim:9000
+      VAULT_BASE: http://sim:9000
+      REGISTERS_BASE: http://sim:9000
+      PUBLICATIONS_BASE: http://sim:9000
       SMTP_HOST: greenmail
       SMTP_PORT: "3025"
       IMAP_HOST: greenmail

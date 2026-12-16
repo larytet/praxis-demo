@@ -44,6 +44,12 @@ var (
 )
 var paramRe = regexp.MustCompile(`:(\w+)`)
 
+func compile(pattern string) *regexp.Regexp {
+	return regexp.MustCompile("^" + paramRe.ReplaceAllString(pattern, `(?P<$1>[^/]+)`) + "$")
+}
+
+func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
+
 func (a *App) sha(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 func rid() string                  { b := make([]byte, 12); rand.Read(b); return hex.EncodeToString(b) }
 
@@ -98,6 +104,9 @@ func (a *App) candOr404(id any) Row {
 func uid(r *Req) int64    { return num(r.User, "id") }
 func actor(r *Req) string { return fmt.Sprintf("user:%d", uid(r)) }
 func newCandidateRow(a *App, name, prof, email, mobile, lang, source, token string, verified bool, score any) int64 {
+	if a.suppressed(email, mobile) {
+		bad(409, "on the do-not-contact list")
+	}
 	var em, mo any
 	if email != "" {
 		em = strings.ToLower(email)
@@ -123,8 +132,7 @@ var (
 func (a *App) routes() []route {
 	var rs []route
 	add := func(method, pattern string, o opts, fn func(*Req) any) {
-		re := regexp.MustCompile("^" + paramRe.ReplaceAllString(pattern, `(?P<$1>[^/]+)`) + "$")
-		rs = append(rs, route{method, re, o, fn})
+		rs = append(rs, route{method, compile(pattern), o, fn})
 	}
 	ok := func() any { return Row{"ok": true} }
 
@@ -226,6 +234,10 @@ func (a *App) routes() []route {
 			a.run("DELETE FROM "+t+" WHERE candidate_id=?", num(c, "id"))
 		}
 		a.run("DELETE FROM candidate_position WHERE candidate_id=?", num(c, "id"))
+		a.run("DELETE FROM appointment WHERE candidate_id=?", num(c, "id"))
+		if a.exists("SELECT 1 x FROM dnc WHERE candidate_id=?", num(c, "id")) { // the person stays blocked: only a hash of the contact is kept
+			a.suppress(str(c, "email"), str(c, "mobile"), "deleted_while_dnc")
+		}
 		a.run("DELETE FROM dnc WHERE candidate_id=?", num(c, "id"))
 		a.run("DELETE FROM candidate WHERE id=?", num(c, "id"))
 		a.audit(actor(r), "candidate_deleted", Row{"id": num(c, "id")}) // the audit row holds the id only
@@ -448,7 +460,7 @@ func (a *App) routes() []route {
 		return ok()
 	})
 	add("POST", "/api/settings", ANY, func(r *Req) any {
-		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true}
+		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true, "use_llm": true, "llm_model": true, "min_score": true, "role_open_days": true}
 		for k := range r.Body {
 			if !allowed[k] && !strings.HasPrefix(k, "budget_cents_") {
 				bad(400, "unknown setting "+k)
@@ -566,6 +578,7 @@ func (a *App) routes() []route {
 	add("GET", "/api/export/decisions", ANY, func(r *Req) any {
 		return Row{"decisions": a.all("SELECT kind,prof,channel,stage,outcome,created_at FROM decision"), "rules": a.all("SELECT * FROM rule")}
 	})
+	rs = append(rs, a.routesExt()...)
 	return rs
 }
 

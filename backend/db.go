@@ -32,7 +32,22 @@ CREATE TRIGGER usage_no_delete BEFORE DELETE ON usage BEGIN SELECT RAISE(ABORT,'
 CREATE TRIGGER usage_event_no_update BEFORE UPDATE ON usage_event BEGIN SELECT RAISE(ABORT,'usage_event is append only'); END;
 CREATE TRIGGER usage_event_no_delete BEFORE DELETE ON usage_event BEGIN SELECT RAISE(ABORT,'usage_event is append only'); END;
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append only'); END;
-CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append only'); END;`}
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append only'); END;`, `
+-- 2: role details, matching, register check, publications, suppression list, appointments, contracts
+ALTER TABLE position ADD COLUMN specialty TEXT;
+ALTER TABLE position ADD COLUMN hours TEXT;
+ALTER TABLE position ADD COLUMN salary TEXT;
+ALTER TABLE position ADD COLUMN must_have TEXT;
+ALTER TABLE position ADD COLUMN nice_have TEXT;
+ALTER TABLE position ADD COLUMN description TEXT;
+ALTER TABLE candidate ADD COLUMN score_reason TEXT;
+ALTER TABLE candidate ADD COLUMN register_status TEXT;
+ALTER TABLE candidate ADD COLUMN register_json TEXT;
+ALTER TABLE candidate ADD COLUMN pubs_json TEXT;
+CREATE TABLE suppression (hash TEXT PRIMARY KEY, reason TEXT, created_at TEXT);
+CREATE TABLE appointment (id INTEGER PRIMARY KEY, candidate_id INTEGER NOT NULL, kind TEXT, start_at TEXT NOT NULL, end_at TEXT NOT NULL, event_id TEXT, state TEXT NOT NULL DEFAULT 'booked', r24 INTEGER DEFAULT 0, r1 INTEGER DEFAULT 0, noshow_alerted INTEGER DEFAULT 0, created_at TEXT);
+CREATE TABLE contract (id INTEGER PRIMARY KEY, candidate_id INTEGER, title TEXT, kind TEXT, remote_id TEXT, state TEXT NOT NULL DEFAULT 'draft', hash TEXT, signed_at TEXT, created_at TEXT);
+`}
 
 const schemaVersion = 1
 

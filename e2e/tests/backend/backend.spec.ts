@@ -1,6 +1,6 @@
 // Backend tests (phase B). Each test name starts with the ID from docs/TEST-PLAN.md.
 import { test, expect } from '@playwright/test';
-import { API, SIM, MANAGER, OWNER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, smtpDeliver, mailbox, simLog } from './helpers';
+import { API, SIM, simBase, simFault, MANAGER, OWNER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, smtpDeliver, mailbox, simLog } from './helpers';
 
 test.beforeEach(async ({ request }) => reset(request));
 
@@ -210,7 +210,7 @@ test('E2E-CON-1 WhatsApp: template first, free text only after the person answer
   expect((await sendFirst(request, c.id, pos)).json).toMatchObject({ sent: true, channel: 'whatsapp' });
   let log = await simLog(request, 'whatsapp'); expect(log[0].body.type).toBe('template');
   await advance(request, 2); await tick(request);
-  await request.post(SIM + '/__sim/whatsapp/inbound', { data: { from: '4915100000001', text: 'Ja, gerne. Rufen Sie mich an.' } });   // webhook to the app
+  await request.post(simBase('whatsapp') + '/__sim/whatsapp/inbound', { data: { from: '4915100000001', text: 'Ja, gerne. Rufen Sie mich an.' } });   // webhook to the app
   await expect.poll(async () => (await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('interested');
   const t = (await call(request, 'GET', '/api/tasks?kind=propose_screening')).json; expect(t).toHaveLength(1);
   const m = await call(request, 'POST', `/api/candidates/${c.id}/propose-first`, {}); void m;
@@ -246,11 +246,11 @@ test('E2E-USE-5 monthly budget: hard stop at 100 percent, the provider is not ca
   expect(await simLog(request, 'google')).toHaveLength(2);
 });
 test('E2E-SRC-16 a 429 from Google is retried, and every attempt is metered @p1', async ({ request }) => {
-  await request.post(SIM + '/__sim/fault', { data: { service: 'google', mode: '429' } });
+  await simFault(request, 'google', '429');
   const r = await call(request, 'POST', '/api/search', { q: 'x' }); expect(r.status).toBe(429);
   const log = await simLog(request, 'google'); expect(log).toHaveLength(3);
   const rows = (await call(request, 'GET', '/api/usage')).json.rows; expect(rows).toHaveLength(3); expect(rows.every((x: any) => x.last_state === 'failed')).toBe(true);
-  await request.post(SIM + '/__sim/fault', { data: { service: 'google', mode: 'off' } });
+  await simFault(request, 'google', 'off');
   expect((await call(request, 'POST', '/api/search', { q: 'x' })).status).toBe(200);
 });
 
@@ -265,7 +265,7 @@ test('E2E-ADS-2 campaign: a person approves, the text is checked, the job catego
   expect((await simLog(request, 'meta'))[0].body.special_ad_categories).toEqual(['EMPLOYMENT']);
 });
 test('E2E-ADS-3 a Meta lead arrives by webhook and enters the pool with source ad @p1', async ({ request }) => {
-  await request.post(SIM + '/__sim/meta/lead', { data: { leadgen_id: 'lead-1', name: 'Mira Test', email: 'mira@example.test' } });
+  await request.post(simBase('meta') + '/__sim/meta/lead', { data: { leadgen_id: 'lead-1', name: 'Mira Test', email: 'mira@example.test' } });
   await expect.poll(async () => (await call(request, 'GET', '/api/candidates')).json.length).toBe(1);
   expect((await call(request, 'GET', '/api/candidates')).json[0]).toMatchObject({ name: 'Mira Test', source: 'ad:meta' });
 });

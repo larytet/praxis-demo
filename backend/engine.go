@@ -275,6 +275,7 @@ func (a *App) tick(ctx context.Context) map[string]int {
 		a.alert("reminder", "Call-later reminder: "+str(c, "name"), id)
 		out["tasks"]++
 	}
+	a.timersExt(ctx)
 	return out
 }
 
@@ -299,11 +300,16 @@ func (a *App) undoAuto(msgID, userID int64) bool {
 // ---- replies (5.5)
 func (a *App) ingestReply(ctx context.Context, c Row, text, channel string) (Classification, error) {
 	now := a.clock.Now()
-	res, err := a.metered(ctx, "llm", fmt.Sprint(num(c, "id")), llmQty(text), func() (any, error) { return classify(text, now), nil })
-	if err != nil {
-		return Classification{}, err
+	var cls Classification
+	if a.llmOn() {
+		cls, _ = a.classifyLLM(ctx, text, now)
+	} else {
+		res, err := a.metered(ctx, "llm", fmt.Sprint(num(c, "id")), llmQty(text), func() (any, error) { return classify(text, now), nil })
+		if err != nil {
+			return Classification{}, err
+		}
+		cls = res.(Classification)
 	}
-	cls := res.(Classification)
 	id := num(c, "id")
 	a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", id, channel, text, cls.Intent, cls.Confidence, a.clock.ISO())
 	if cls.Confidence < a.settingFloat("min_confidence", 0.6) { // never acted on automatically (RSP-5)
@@ -382,6 +388,9 @@ func (a *App) optOut(token string) bool {
 // markDNC is the one way onto the do-not-contact list (opt-out link or a person): blocks sends, sets the state, cancels pending drafts.
 func (a *App) markDNC(id int64, reason, actor string) {
 	a.run("INSERT OR IGNORE INTO dnc(candidate_id,reason,created_at) VALUES (?,?,?)", id, reason, a.clock.ISO())
+	if c := a.one("SELECT email, mobile FROM candidate WHERE id=?", id); c != nil {
+		a.suppress(str(c, "email"), str(c, "mobile"), reason)
+	}
 	a.run("UPDATE candidate SET state='dnc', due_at=NULL WHERE id=?", id)
 	a.run("UPDATE message SET state='cancelled' WHERE candidate_id=? AND state IN ('draft','scheduled')", id)
 	a.audit(actor, reason, map[string]any{"candidate": id})

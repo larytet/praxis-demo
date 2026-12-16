@@ -1,0 +1,87 @@
+# The same simulators as ONE pod (containers share localhost; useful for kind/k3s or `podman play kube`).
+#   podman play kube e2e/sims-pod.yaml          or          kubectl apply -f e2e/sims-pod.yaml
+# Build the image first:  docker build -t praxis-sim e2e/sim
+# Ports (inside the pod and on the pod's service): google 9101, meta 9102, whatsapp 9103, linkedin 9104, jobboards 9105,
+#   llm 9106, calendar 9107, vault 9108, registers 9109, publications 9110. Point the app at http://<pod>:<port>.
+apiVersion: v1
+kind: Pod
+metadata: { name: praxis-sims, labels: { app: praxis-sims } }
+spec:
+  containers:
+    - name: google
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: google }, { name: PORT, value: "9101" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9101 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9101 } }
+    - name: meta
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: meta }, { name: PORT, value: "9102" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9102 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9102 } }
+    - name: whatsapp
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: whatsapp }, { name: PORT, value: "9103" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9103 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9103 } }
+    - name: linkedin
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: linkedin }, { name: PORT, value: "9104" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9104 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9104 } }
+    - name: jobboards
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: jobboards }, { name: PORT, value: "9105" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9105 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9105 } }
+    - name: llm
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: llm }, { name: PORT, value: "9106" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9106 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9106 } }
+    - name: calendar
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: calendar }, { name: PORT, value: "9107" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9107 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9107 } }
+    - name: vault
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: vault }, { name: PORT, value: "9108" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9108 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9108 } }
+    - name: registers
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: registers }, { name: PORT, value: "9109" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9109 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9109 } }
+    - name: publications
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: publications }, { name: PORT, value: "9110" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9110 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9110 } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: praxis-sims }
+spec:
+  selector: { app: praxis-sims }
+  ports:
+    - { name: google, port: 9101 }
+    - { name: meta, port: 9102 }
+    - { name: whatsapp, port: 9103 }
+    - { name: linkedin, port: 9104 }
+    - { name: jobboards, port: 9105 }
+    - { name: llm, port: 9106 }
+    - { name: calendar, port: 9107 }
+    - { name: vault, port: 9108 }
+    - { name: registers, port: 9109 }
+    - { name: publications, port: 9110 }

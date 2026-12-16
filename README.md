@@ -32,6 +32,21 @@ Backend unit tests (Go 1.23 or newer): `cd backend && go test ./...`
 
 On a fresh EC2 test host, `e2e/scripts/ec2-prep.sh` installs Docker and **deletes all kind clusters and prunes all unused Docker data on that host**. Use it only on a throwaway machine.
 
+### Simulators and real services
+
+The external APIs are simulated by `e2e/sim` (one Node image, no dependencies): Google search, Meta ads and lead webhook, WhatsApp, LinkedIn, job boards, the LLM (Anthropic Messages API shape), Google Calendar, a contract vault, a physician register and PubMed/OpenAlex. Two layouts:
+
+- `./run.sh backend` runs one shared simulator container.
+- `SIMS=split ./run.sh backend` runs **one container per service** (`e2e/docker-compose.sims.yml`), each with its own host name like a real API. `e2e/sims-pod.yaml` is the same set as one Kubernetes/podman pod (`podman play kube e2e/sims-pod.yaml`).
+
+Every provider base URL is an environment variable (`LLM_BASE`, `GOOGLE_BASE`, `CALENDAR_BASE`, `VAULT_BASE`, `REGISTERS_BASE`, `PUBLICATIONS_BASE`, …), so the same backend talks to a simulator or to the real service. When you have API keys, copy `e2e/.env.real.example` to `e2e/.env.real`, fill in what you have and run:
+
+```sh
+cd e2e && set -a && . ./.env.real && set +a && ./run.sh real
+```
+
+Tests in `e2e/tests/real` skip themselves when their key is missing and cap spending with per-provider budgets. Mail always goes to GreenMail, never to real addresses. The model is switched on with the setting `use_llm=1` (a key or `LLM_BASE` must exist); if the model fails, classification falls back to the built-in rules.
+
 ### The backend-connected UI (`app/`)
 
 `app/` is a clone of the mock, wired to the backend. `recruiting-engine/` (the GitHub Pages mock) is left untouched. In `app/`, **Contact, Replies, Decisions & rules and Usage** read and write through the API (`app/backend.js`). The other pages (overview, roles, search, ads, interview to start, contracts, metrics, settings) are still the simulated mock and say so on screen. Open it at `/app/` on the same host as the API and sign in with the owner or manager token. Behind Caddy `/` redirects there. On GitHub Pages `app/` has no backend, so use it only with a running backend.
