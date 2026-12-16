@@ -307,6 +307,11 @@ RM.ELIG = [
 RM.ELIG_ST = {open:['offen', 'open', ''], requested:['angefragt', 'requested', 'warn'], received:['erhalten', 'received', 'ok'], na:['nicht nötig', 'not needed', '']};
 RM.PAYER = [['private', 'Nur Privatpatienten', 'Private patients only'], ['mainly', 'Überwiegend Privatpatienten', 'Mainly private patients'], ['statutory', 'Auch viele Kassenpatienten', 'Many statutory patients too']];
 RM.RADII = [5, 10, 20, 30, 50];
+RM.seedSaved = function () { return [
+  {id:'ss1', name:'Hausärzte Düsseldorf 30 km', q:'Hausarzt Düsseldorf', filters:{radius:'30', center:'Düsseldorf', own:'no'}, scope:'all', scopeIds:[], roleSel:''},
+  {id:'ss2', name:'MFA Kardiologie', q:'MFA mit Erfahrung in der Kardiologie in Düsseldorf', filters:{}, scope:'pool', scopeIds:[], roleSel:''},
+  {id:'ss3', name:'Gute Treffer ab 80', q:'', filters:{minScore:'80'}, scope:'pool', scopeIds:[], roleSel:''}
+]; };
 RM.SPEC_BASE = ['Allgemeinmedizin','Innere Medizin','Kardiologie','Orthopädie','Pädiatrie','Gynäkologie','Neurologie','Dermatologie','Psychiatrie','MFA'];
 RM.EMP = [[/^Gemeinschaftspraxis /,'Group practice '],[/^Praxis /,'Practice '],[/^Hausarztzentrum /,'Family doctor centre '],[/^Hausarztpraxis /,'Family practice '],[/^Herzzentrum /,'Heart centre '],[/^Klinikum /,'Hospital '],[/^Orthopädie /,'Orthopaedics '],[/^Kardiologie /,'Cardiology ']];
 RM.tx = function (s) {
@@ -357,7 +362,7 @@ RM.seed = function () {
   return {
     v:1, lang:'de', theme:'light', view:'overview', offsetDays:0, side:true, sideTab:'show',
     roles:RM.seedRoles(), cands:RM.seedCands(), replies:RM.seedReplies(), usage:RM.seedUsage(), invoices:[], disputes:[],
-    aiLog:RM.seedAiLog(), vault:RM.seedVault(), decisions:[], suggestions:[], rules:[], autoLog:[], dups:[], merges:[], tasks:[], alerts:[], log:[],
+    aiLog:RM.seedAiLog(), vault:RM.seedVault(), saved:RM.seedSaved(), decisions:[], suggestions:[], rules:[], autoLog:[], dups:[], merges:[], tasks:[], alerts:[], log:[],
     settings:{
       regs:RM.REGISTERS.map(function (r) { return {id:r.id,on:r.on,st:r.st}; }),
       pubs:RM.PUBS.map(function (r) { return {id:r.id,on:r.on}; }),

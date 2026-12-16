@@ -163,3 +163,12 @@ tr.sel{background:var(--accent-soft)}
 .pdfp .wmk{position:absolute;inset:0;display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;transform:rotate(-24deg) scale(1.3);pointer-events:none}
 .pdfp .wmk span{font-size:11px;font-weight:700;color:rgba(200,30,30,.28);white-space:nowrap;padding:8px}
 .pdfl{height:7px;background:#d9dde3;border-radius:3px;margin-top:12px}.pdfl.s{width:60%}
+
+.gsearch #q{flex:1;min-width:240px;font-size:17px;padding:12px 18px;border-radius:999px}
+.fchips{margin-top:10px}
+.chip>button[data-a=fpop],.chip>button[data-a=saveApply]{color:inherit;font:inherit;padding:0}
+button.chip{cursor:pointer;color:inherit;font:inherit;font-size:12px}
+.fmenu{min-width:200px}
+.fo{display:block;width:100%;text-align:left;border:0;background:none;color:var(--text);padding:6px 8px;border-radius:6px;font:inherit}
+.fo:hover{background:var(--panel2)}.fo.on{color:var(--accent);font-weight:600}
+@media(max-width:700px){.fchips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.fchips .pop .menu{position:fixed;left:8px;right:8px;bottom:8px;top:auto;max-height:50vh}}

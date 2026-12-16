@@ -375,6 +375,26 @@ the engine suggests switching that rule off.
   own practice (yes, no, unknown), notes, notice-period end date, call-later
   date, offer, checklist and a do-not-contact flag. Each contact field carries
   its type, its verified flag and its source.
+- SRC-26 **Search-first layout.** The Search & match page opens with one
+  large search box, a Search button and a Save button. Everything else is a
+  chip under the box, so the page shows only what is set. The box takes free
+  text; the AI turns it into filters (SRC-2).
+- SRC-27 **Filter chips.** Each active filter is a chip with its value
+  ("Radius: 30 km · Köln", "Own practice: no") and a remove button. Clicking
+  the chip opens a small menu to change the value; the radius menu also picks
+  the centre town. A "+ Filter" chip lists the filters not yet set: radius,
+  own practice, score from, role, state, source, register, verified. The
+  sources chip ("Sources 8/8") and the "For role" chip (SRC-23) are always
+  shown. No filter is lost compared with a full form.
+- SRC-28 **Saved searches.** A person can save the current search (text,
+  filters, sources, role) under a name; the default name comes from the text or
+  the filters. Saved searches appear as chips under the box: a click loads and
+  runs one, a cross deletes it. Running one follows the normal cost approval
+  (SET-15). Saving is logged. Saved searches belong to the practice.
+- SRC-29 **Small screens.** On a phone the chip row scrolls sideways and a
+  chip menu opens as a sheet at the bottom of the screen.
+- SRC-30 **Examples.** While the box is empty the page shows example queries
+  as chips. Sort, view density and the fisheye switch stay above the results.
 
 ### 5.4 Contact and follow-up [P1]
 - CON-1 Sending channels: email when an address exists (marked **verified by a
