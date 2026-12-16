@@ -403,6 +403,10 @@ the engine suggests switching that rule off.
 - SRC-32 **One-click clear.** A small cross at the right end of the search box
   empties the text in one click and puts the cursor back in the box. It shows
   only when the box has text. Filter chips stay; each has its own cross.
+- SRC-33 **From a role to its people.** In the role list, the people count of
+  each role ("7 people →") is a link. It opens Search & match with the filter
+  "Role: <this role>" set and the box empty, so the list shows exactly the
+  people assigned to that role.
 - SRC-29 **Small screens.** On a phone the chip row scrolls sideways and a
   chip menu opens as a sheet at the bottom of the screen.
 - SRC-30 **Examples.** While the box is empty the page shows example queries

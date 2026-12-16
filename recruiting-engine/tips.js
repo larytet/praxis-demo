@@ -28,6 +28,7 @@ var A = { /* data-a actions */
   fpop:['Öffnet die Auswahl für diesen Filter.', 'Opens the choices for this filter.'],
   fset:['Setzt diesen Wert.', 'Sets this value.'],
   fclr:['Entfernt diesen Filter.', 'Removes this filter.'],
+  roleCands:['Zeigt die Personen dieser Stelle in der Suche.', 'Shows the people for this role in Search.'],
   savedMenu:['Öffnet die gespeicherten Suchen.', 'Opens the saved searches.'],
   sdef:['Welche gespeicherte Suche beim Öffnen der Suche im Feld steht.', 'Which saved search fills the box when Search opens.'],
   saveOpen:['Speichert die aktuelle Suche (Text, Filter, Quellen) unter einem Namen.', 'Saves the current search (text, filters, sources) under a name.'],
