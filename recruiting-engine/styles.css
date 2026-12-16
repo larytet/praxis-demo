@@ -182,3 +182,5 @@ button.chip{cursor:pointer;color:inherit;font:inherit;font-size:12px}
 .wab.in{background:#fff;border:1px solid var(--line);border-radius:12px 12px 12px 2px;margin-left:0;margin-right:auto}
 .wat{font-size:11px;color:#667;text-align:right;margin-top:2px}.wat .rd{color:#34b7f1}
 .wathread{margin-top:8px}
+
+.btn.ap.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}

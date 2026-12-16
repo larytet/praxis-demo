@@ -29,6 +29,7 @@ var A = { /* data-a actions */
   fset:['Setzt diesen Wert.', 'Sets this value.'],
   fclr:['Entfernt diesen Filter.', 'Removes this filter.'],
   roleCands:['Zeigt die Personen dieser Stelle in der Suche.', 'Shows the people for this role in Search.'],
+  apToggle:['Schaltet den Autopilot ein oder aus. Ein: die gewählten Schritte laufen von selbst, jede Aktion lässt sich rückgängig machen.', 'Switches the autopilot on or off. On: the chosen steps run by themselves and every action can be undone.'],
   savedMenu:['Öffnet die gespeicherten Suchen.', 'Opens the saved searches.'],
   sdef:['Welche gespeicherte Suche beim Öffnen der Suche im Feld steht.', 'Which saved search fills the box when Search opens.'],
   saveOpen:['Speichert die aktuelle Suche (Text, Filter, Quellen) unter einem Namen.', 'Saves the current search (text, filters, sources) under a name.'],

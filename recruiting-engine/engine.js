@@ -445,6 +445,7 @@ RM.addReply = function (candId, text) {
   var S = RM.S, r = {id:RM.uid('m'), cand:candId, t:RM.now().toISOString(), text:text}; r.proposed = RM.classify(text).cls; S.replies.unshift(r);
   var ru = RM.ruleFor('class', r.proposed);
   if (ru && ru.level === 4 && r.proposed !== 'other') RM.applyClass(r.id, r.proposed, true);
+  else if (RM.apStep('classify') && r.proposed !== 'other' && RM.apRoom()) { RM.applyClass(r.id, r.proposed, true); if (RM.S.autoLog[0]) RM.S.autoLog[0].ap = true; }
   else RM.alert(r.proposed === 'interested' ? 'ok' : 'info', 'Neue Antwort von ' + (RM.cand(candId) || {}).name, 'New reply from ' + (RM.cand(candId) || {}).name, candId, 'replies');
   RM.save(); return r;
 };
@@ -458,14 +459,14 @@ RM.fill = function (tpl, c, role) {
 RM.channel = function (c) { if (c.email) return c.ev ? 'email_ok' : 'email'; if (c.phone && c.pt === 'mobile' && c.pv) return 'wa'; if (c.phone && c.pt === 'mobile') return 'wa_unverified'; return 'none'; };
 RM.draftFor = function (c, role) { var ch = RM.channel(c), k = (ch === 'wa' || ch === 'wa_unverified') ? 'wa' : c.prof === 'mfa' ? 'mfa' : 'doctor'; return RM.fill(RM.TEMPLATES[k][RM.S.lang], c, role); };
 RM.followDays = function (c) { return c.followDays || RM.S.settings.followDays; };
-RM.sendFirst = function (candId, text, edited) {
+RM.sendFirst = function (candId, text, edited, auto) {
   var c = RM.cand(candId); if (!c || c.dnc) return false;
   var ch = RM.channel(c); if (ch === 'none') return false;
   if (ch === 'wa' || ch === 'wa_unverified') RM.meter('whatsapp', 'send', 'ok', c.id, c.roles[0]);
   c.state = 'sent'; c.sentAt = RM.now().toISOString(); c.attempts = 1; c.dueAt = RM.addBiz(RM.now(), RM.followDays(c)).toISOString(); c.lastMsg = text;
-  RM.record('send1', c.prof, edited ? 'edited' : 'accepted', c.name);
-  RM.aiOut('draft', RM.editMag(c.aiDraft || RM.fill(RM.TEMPLATES[c.prof === 'mfa' ? 'mfa' : 'doctor'][RM.S.lang], c, RM.role(c.roles[0])), text), c.name); c.aiDraft = null;
-  RM.log('Nachricht an ' + c.name + ' nach Freigabe gesendet (' + ch + '). Nachfassen fällig: ' + RM.fmtD(c.dueAt) + '.', 'Message to ' + c.name + ' sent after approval (' + ch + '). Follow-up due: ' + RM.fmtD(c.dueAt) + '.');
+  if (!auto) RM.record('send1', c.prof, edited ? 'edited' : 'accepted', c.name);
+  if (!auto) RM.aiOut('draft', RM.editMag(c.aiDraft || RM.fill(RM.TEMPLATES[c.prof === 'mfa' ? 'mfa' : 'doctor'][RM.S.lang], c, RM.role(c.roles[0])), text), c.name); c.aiDraft = null;
+  RM.log((auto ? 'Autopilot: Nachricht an ' : 'Nachricht an ') + c.name + (auto ? ' gesendet (' : ' nach Freigabe gesendet (') + ch + '). Nachfassen fällig: ' + RM.fmtD(c.dueAt) + '.', (auto ? 'Autopilot: message to ' : 'Message to ') + c.name + (auto ? ' sent (' : ' sent after approval (') + ch + '). Follow-up due: ' + RM.fmtD(c.dueAt) + '.');
   RM.save(); return true;
 };
 RM.due = function () {
@@ -492,10 +493,11 @@ RM.doFollow = function (candId, auto) {
   RM.save();
 };
 RM.scanTimers = function () {
-  var S = RM.S;
+  var S = RM.S; RM.autopilot();
   RM.due().forEach(function (d) {
     var key = 'due:' + d.c.id + ':' + d.kind + ':' + d.c.state, c = d.c;
     var ru = d.kind === 'followup' ? RM.ruleFor('followup', c.prof) : d.kind === 'verify' ? RM.ruleFor('verify', c.prof) : null;
+    if (!(ru && ru.level === 4) && RM.apStep(d.kind)) { RM.apFollow(d, key); return; }
     if (ru && ru.level === 4) {
       var today = S.autoLog.filter(function (a) { return a.kind === 'followup' && a.t.slice(0, 10) === RM.iso(RM.now()); }).length;
       if (today >= 20 || c.dnc) { RM.log('Regel pausiert für ' + c.name + ': Tageslimit oder Sperrliste.', 'Rule skipped for ' + c.name + ': daily limit or do-not-contact.'); return; }
@@ -517,7 +519,9 @@ RM.advance = function (bizDays) {
 RM.undoAuto = function (id) {
   var S = RM.S, a = S.autoLog.filter(function (x) { return x.id === id; })[0]; if (!a || !a.undo) return; a.undo = false;
   var ru = S.rules.filter(function (r) { return r.id === a.rule; })[0]; if (ru) ru.overrides++;
-  if (a.kind === 'followup') { var c = RM.cand(a.cand); if (c && a.prev) { c.state = a.prev.state; c.sentAt = a.prev.sentAt; c.dueAt = a.prev.dueAt; c.attempts = a.prev.attempts; } }
+  if (a.kind === 'followup' || a.kind === 'verify') { var c = RM.cand(a.cand); if (c && a.prev) { c.state = a.prev.state; c.sentAt = a.prev.sentAt; c.dueAt = a.prev.dueAt; c.attempts = a.prev.attempts; } }
+  if (a.kind === 'approve' || a.kind === 'send1') { var c2 = RM.cand(a.cand); if (c2 && a.prev) { for (var pk in a.prev) c2[pk] = a.prev[pk]; } }
+  if (a.ap) { S.apOverrides = (S.apOverrides || 0) + 1; if (S.apOverrides === 3) RM.alert('warn', 'Der Autopilot wurde dreimal überstimmt. Ausschalten?', 'The autopilot was overridden three times. Switch it off?', null, 'overview'); }
   if (a.kind === 'class') { var r = S.replies.filter(function (x) { return x.id === a.reply; })[0]; if (r) { r.done = false; var cc = RM.cand(a.cand); if (cc) cc.state = 'sent'; } }
   RM.log('Automatische Aktion rückgängig gemacht.', 'Automatic action undone.');
   if (ru && ru.overrides >= 2 && !S.suggestions.some(function (s) { return s.key === 'off|' + ru.key; })) {
@@ -607,3 +611,28 @@ RM.liveLookup = function (name, hint) {
   });
 };
 })();
+
+/* ---------- autopilot (owner opt-in; loosens the "never automatic" list for the first message) ---------- */
+RM.AP_STEPS = [['approve', 'Passende Personen freigeben', 'Approve good matches'], ['send1', 'Erste Nachricht senden', 'Send the first message'], ['followup', 'Nachfassen', 'Follow up'], ['verify', 'Kein Kontakt: in „Kontakt prüfen“', 'No reply: move to "Verify contact"'], ['classify', 'Klare Antworten einordnen', 'Classify clear replies']];
+RM.apOn = function () { var a = RM.S.settings.autopilot; return !!(a && a.on && !RM.S.settings.kill); };
+RM.apStep = function (k) { var a = RM.S.settings.autopilot; k = k === 'followup' ? 'followup' : k === 'verify' ? 'verify' : k; return RM.apOn() && !!a.steps[k]; };
+RM.apToday = function () { var d = RM.iso(RM.now()); return RM.S.autoLog.filter(function (x) { return x.ap && x.t.slice(0, 10) === d; }).length; };
+RM.apRoom = function () { return RM.apToday() < RM.S.settings.autopilot.limit; };
+RM.apLog = function (kind, c, prev) { RM.S.autoLog.unshift({id:RM.uid('al'), t:RM.now().toISOString(), kind:kind, cand:c.id, rule:null, prev:prev || null, undo:true, ap:true}); };
+RM.apFollow = function (d, key) {
+  var S = RM.S, c = d.c; if (c.dnc || !RM.apRoom()) { RM.log('Autopilot pausiert für ' + c.name + ': Tageslimit oder Sperrliste.', 'Autopilot skipped for ' + c.name + ': daily limit or do-not-contact.'); return; }
+  var prev = {state:c.state, sentAt:c.sentAt, dueAt:c.dueAt, attempts:c.attempts}; RM.doFollow(c.id, true); RM.apLog(d.kind === 'verify' ? 'verify' : 'followup', c, prev);
+};
+RM.autopilot = function () {
+  if (!RM.apOn()) return 0; var S = RM.S, a = S.settings.autopilot, n = 0;
+  if (a.steps.approve) S.cands.filter(function (c) { return c.state === 'matched' && !c.dnc && !c.ext && (c.score || 0) >= a.minScore && RM.channel(c) !== 'none' && !(c.prof === 'doctor' && c.own === true); }).forEach(function (c) {
+    if (!RM.apRoom()) return; var prev = {state:c.state}; c.state = 'approved'; RM.apLog('approve', c, prev); n++;
+    RM.log('Autopilot: ' + c.name + ' freigegeben (Passung ' + c.score + ').', 'Autopilot: ' + c.name + ' approved (score ' + c.score + ').');
+  });
+  if (a.steps.send1) S.cands.filter(function (c) { return c.state === 'approved' && !c.dnc && RM.channel(c) !== 'none'; }).forEach(function (c) {
+    if (!RM.apRoom()) return; var prev = {state:c.state, sentAt:c.sentAt, dueAt:c.dueAt, attempts:c.attempts, lastMsg:c.lastMsg}, txt = c.draft || RM.draftFor(c, RM.role(c.roles[0]));
+    if (RM.sendFirst(c.id, txt, false, true)) { RM.apLog('send1', c, prev); n++; }
+  });
+  if (n) { RM.alert('ok', 'Autopilot: ' + n + ' Aktionen ausgeführt (rückgängig möglich).', 'Autopilot: ' + n + ' actions done (undo possible).', null, 'decisions'); RM.save(); }
+  return n;
+};

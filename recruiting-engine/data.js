@@ -374,7 +374,7 @@ RM.seed = function () {
       nets:RM.NETS.map(function (r) { return {id:r.id,on:r.on}; }),
       mcps:RM.MCPS.map(function (r) { return {id:r.id,on:r.on}; }),
       google:RM.GOOGLE.map(function (r) { return {id:r.id,on:r.on}; }),
-      ai:'claude', aiProv:'anthropic', aiModel:'claude-sonnet-5-5', aiEndpoint:'', aiTask:{parse:'', match:'', draft:'', classify:''}, followDays:2, savedDefault:'freq', state:'NRW', stuckDays:5, openDays:30, offerDays:5, poolMonths:6,
+      ai:'claude', aiProv:'anthropic', aiModel:'claude-sonnet-5-5', aiEndpoint:'', aiTask:{parse:'', match:'', draft:'', classify:''}, followDays:2, savedDefault:'freq', autopilot:{on:false, minScore:85, limit:20, steps:{approve:true, send1:true, followup:true, verify:true, classify:true}}, state:'NRW', stuckDays:5, openDays:30, offerDays:5, poolMonths:6,
       budgets:JSON.parse(JSON.stringify(RM.BUDGET)), tol:2, order:['email_finder','phone_dir','places'], kill:false,
       thresholds:{n:5, pct:90}, payer:'mainly', lead:{kv:6, permit:8, recog:12}, salaryRef:{mfa:[2800, 3600], doctor:[6500, 9500]}
     },

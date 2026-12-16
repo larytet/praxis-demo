@@ -601,6 +601,21 @@ accuracy raises an alert and can be paused.
 - HIL-8 Learn from edits too. If staff always rewrite the same sentence in a
   template, suggest changing the template.
 - HIL-9 A global kill switch that returns everything to manual.
+- HIL-11 **Autopilot (owner opt-in).** A global switch in the top bar and in
+  Settings runs the chosen steps without a click: approve good matches (score
+  from a set value, default 85), send the first message, follow up, move
+  no-reply people to "Verify contact", and classify clear replies. It loosens
+  the "never automatic" list (4.5) for the first message, so only the owner
+  switches it on, and it is off by default. Limits: a set number of actions per
+  day (default 20), the do-not-contact list, and the kill switch (HIL-9),
+  which stops it at once. Always manual: offers, contracts, rejections,
+  deleting data, people with no contact channel, doctors with their own
+  practice, replies the AI cannot classify clearly, and searches above the cost
+  limit. Every autopilot action is logged with an "Autopilot" tag, is counted
+  against the daily limit, and can be undone; actions by the autopilot are not
+  counted as human decisions in the accuracy metrics (HIL-10), and an undo
+  counts as an override. After three undos the system suggests switching it
+  off. The overview shows a banner with today's count while it is on.
 - HIL-10 **Every human input is memorised** and taken into account in future
   classifications and suggestions: confirmations, edits (with the size of the
   change), corrections of a class, rejections and postponements, with the
