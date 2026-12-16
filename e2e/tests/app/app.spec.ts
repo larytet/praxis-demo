@@ -1,6 +1,6 @@
 // Phase C: the backend-connected UI (app/) against the real backend, simulators and GreenMail.
 import { test, expect, Page } from '@playwright/test';
-import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10 } from '../backend/helpers';
+import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies } from '../backend/helpers';
 
 const URL = '/app/';
 const go = (page: Page, v: string) => page.locator(`nav [data-v="${v}"]`).click();
@@ -101,6 +101,7 @@ test('APP-7 low-confidence reply waits for a person; the person confirms the cla
 });
 
 test('APP-8 a logged reply is classified at once and the person moves on @p1', async ({ page, request }) => {
+  await trustReplies(request);
   const c = await mkCandidate(request, { name: 'Phone Test' }); await sendFirst(request, c.id, await mkPosition(request));
   await open(page); await go(page, 'replies'); await tab(page, 'replies', 'replydone');
   await page.locator('#br-t').fill('Bitte melden Sie sich im März noch einmal.'); await page.locator('[data-a="bReply"]').click();
@@ -163,6 +164,7 @@ test('APP-13 pages that are not connected say so @p1', async ({ page }) => {
 });
 
 test('APP-14 German interface and the bell shows backend alerts @p2', async ({ page, request }) => {
+  await trustReplies(request);
   const c = await mkCandidate(request, { name: 'Bell Test' }); await sendFirst(request, c.id, await mkPosition(request));
   await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Ja, das klingt gut. Rufen Sie mich an.' });
   await open(page, OWNER, 'de'); await go(page, 'contact');

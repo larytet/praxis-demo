@@ -312,7 +312,9 @@ func (a *App) ingestReply(ctx context.Context, c Row, text, channel string) (Cla
 	}
 	id := num(c, "id")
 	a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", id, channel, text, cls.Intent, cls.Confidence, a.clock.ISO())
-	if cls.Confidence < a.settingFloat("min_confidence", 0.6) { // never acted on automatically (RSP-5)
+	// A person confirms the class (RSP-5, 4.5). Only an owner-made rule ("classify" for this profession, level 3 or 4) lets a confident class be applied at once.
+	rule := a.ruleFor("classify", str(c, "prof"))
+	if cls.Confidence < a.settingFloat("min_confidence", 0.6) || rule == nil || num(rule, "level") < 3 {
 		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", id, "review_reply", "open", a.clock.ISO())
 		return cls, nil
 	}

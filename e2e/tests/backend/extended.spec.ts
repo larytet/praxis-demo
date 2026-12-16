@@ -1,6 +1,6 @@
 // Backend features added to close gaps: model (classify, score), matching, register check, publications, calendar, vault, suppression list.
 import { test, expect } from '@playwright/test';
-import { API, simFault, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, simLog } from './helpers';
+import { API, simFault, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, simLog, trustReplies } from './helpers';
 
 test.beforeEach(async ({ request }) => reset(request));
 const fault = simFault;
@@ -8,6 +8,7 @@ const llmOn = (request: any) => call(request, 'POST', '/api/settings', { use_llm
 
 // ---------------------------------------------------------------- model
 test('E2E-LLM-1 a reply is classified by the model; only the reply text is sent @p1', async ({ request }) => {
+  await trustReplies(request);
   await llmOn(request);
   const c = await mkCandidate(request, { name: 'Geheimer Name', email: 'geheim@example.test' }); await sendFirst(request, c.id, await mkPosition(request));
   const r = await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Ja, das klingt gut. Rufen Sie mich an.' });
@@ -93,6 +94,7 @@ test('E2E-SRC-5 publications are found and stored; none for an unknown name @p2'
 
 // ---------------------------------------------------------------- calendar
 test('E2E-SCH-1 book an appointment: event created, state moves to screening @p1', async ({ request }) => {
+  await trustReplies(request);
   const c = await mkCandidate(request); await sendFirst(request, c.id, await mkPosition(request));
   await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Ja, gerne.' });
   const r = await call(request, 'POST', `/api/candidates/${c.id}/appointments`, { start: '2026-12-15T09:00:00Z', minutes: 30 });

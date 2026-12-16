@@ -56,3 +56,6 @@ export async function mailbox(request: APIRequestContext, addr: string) {
 export const simLog = async (request: APIRequestContext, service: string) => (await (await request.get(`${simBase(service)}/__sim/requests?service=${service}`)).json()) as any[];
 
 export const simFault = (request: APIRequestContext, service: string, mode: string) => request.post(simBase(service) + '/__sim/fault', { data: { service, mode } });
+
+// Owner trusts the model for replies (rule kind classify, level 4) so a confident class is applied at once. Without it a person confirms.
+export const trustReplies = async (request: APIRequestContext) => { for (const prof of ['mfa', 'doctor']) await call(request, 'POST', '/api/rules', { kind: 'classify', prof, level: 4 }); };

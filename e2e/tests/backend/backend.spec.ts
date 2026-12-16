@@ -1,6 +1,6 @@
 // Backend tests (phase B). Each test name starts with the ID from docs/TEST-PLAN.md.
 import { test, expect } from '@playwright/test';
-import { API, SIM, simBase, simFault, MANAGER, OWNER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, smtpDeliver, mailbox, simLog } from './helpers';
+import { API, SIM, simBase, simFault, MANAGER, OWNER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, smtpDeliver, mailbox, simLog, trustReplies } from './helpers';
 
 test.beforeEach(async ({ request }) => reset(request));
 
@@ -165,6 +165,7 @@ const PHRASES: [string, string, string][] = [
 ];
 for (const [text, intent, state] of PHRASES) {
   test(`E2E-RSP-1 "${text.slice(0, 32)}" is ${intent} @p1`, async ({ request }) => {
+  await trustReplies(request);
     const c = await mkCandidate(request); await sendFirst(request, c.id, await mkPosition(request));
     const r = await call(request, 'POST', '/api/replies', { candidate_id: c.id, text, channel: 'email' });
     expect(r.json.intent).toBe(intent);
@@ -175,10 +176,36 @@ for (const [text, intent, state] of PHRASES) {
   });
 }
 test('E2E-RSP-4 a "call later" reminder is created on the date @p1', async ({ request }) => {
+  await trustReplies(request);
   const c = await mkCandidate(request); await sendFirst(request, c.id, await mkPosition(request));
   await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Bitte im März wieder melden.' });
   await request.post(API + '/test/clock', { data: { now: '2027-03-02T09:00:00Z' } }); await tick(request);
   expect((await call(request, 'GET', '/api/tasks?kind=call_later_reminder')).json).toHaveLength(1);
+});
+test('E2E-RSP-7 by default every class is a proposal; the person confirms and the state changes then @p1', async ({ request }) => {
+  const c = await mkCandidate(request); await sendFirst(request, c.id, await mkPosition(request));
+  const r = await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Ja, das klingt gut. Rufen Sie mich an.' });
+  expect(r.json.intent).toBe('interested'); expect(r.json.confidence).toBeGreaterThan(0.6);
+  expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('sent');          // not changed by the engine
+  const t = (await call(request, 'GET', '/api/tasks?kind=review_reply')).json; expect(t).toHaveLength(1);
+  const rid = (await call(request, 'GET', '/api/replies')).json[0].id;
+  expect((await call(request, 'POST', `/api/replies/${rid}/classify`, { intent: 'interested' })).status).toBe(200);
+  expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('interested');
+  expect((await call(request, 'GET', '/api/decisions')).json.some((d: any) => d.kind === 'classify' && d.outcome === 'accepted')).toBe(true);
+});
+test('E2E-RSP-8 8 confirmed classes lead to a suggestion; the owner turns it into a rule that applies classes at once @p1', async ({ request }) => {
+  const pos = await mkPosition(request);
+  for (let i = 0; i < 8; i++) {
+    const c = await mkCandidate(request, { prof: 'mfa' }); await sendFirst(request, c.id, pos);
+    await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Ja, gerne.' });
+    const rid = (await call(request, 'GET', '/api/replies')).json[0].id; await call(request, 'POST', `/api/replies/${rid}/classify`, { intent: 'interested' });
+  }
+  const sg = (await call(request, 'GET', '/api/suggestions')).json.find((x: any) => x.kind === 'classify'); expect(sg).toBeTruthy();
+  expect((await call(request, 'POST', `/api/suggestions/${sg.id}/accept`, { level: 4 }, MANAGER)).status).toBe(403);
+  expect((await call(request, 'POST', `/api/suggestions/${sg.id}/accept`, { level: 4 })).status).toBe(200);
+  const d = await mkCandidate(request, { prof: 'mfa' }); await sendFirst(request, d.id, pos);
+  await call(request, 'POST', '/api/replies', { candidate_id: d.id, text: 'Ja, gerne.' });
+  expect((await call(request, 'GET', `/api/candidates/${d.id}`)).json.state).toBe('interested');
 });
 test('E2E-RSP-5 a low-confidence reply is never acted on automatically @p1', async ({ request }) => {
   const c = await mkCandidate(request); await sendFirst(request, c.id, await mkPosition(request));
@@ -188,6 +215,7 @@ test('E2E-RSP-5 a low-confidence reply is never acted on automatically @p1', asy
   expect((await call(request, 'GET', '/api/tasks?kind=review_reply')).json).toHaveLength(1);
 });
 test('E2E-RSP-6 out-of-office: a person reviews it by default, an approved rule postpones the follow-up @p2', async ({ request }) => {
+  await trustReplies(request);
   const pos = await mkPosition(request); const a = await mkCandidate(request); await sendFirst(request, a.id, pos);
   await call(request, 'POST', '/api/replies', { candidate_id: a.id, text: 'Automatische Antwort: Abwesenheit bis 4. Januar' });
   expect((await call(request, 'GET', '/api/tasks?kind=review_ooo')).json).toHaveLength(1);
@@ -197,6 +225,7 @@ test('E2E-RSP-6 out-of-office: a person reviews it by default, an approved rule 
   expect((await call(request, 'GET', `/api/candidates/${b.id}`)).json.due_at > before).toBe(true);
 });
 test('E2E-RSP-1b a reply by email reaches the app through IMAP @smoke @p1', async ({ request }) => {
+  await trustReplies(request);
   const c = await mkCandidate(request); await sendFirst(request, c.id, await mkPosition(request));
   await smtpDeliver(c.email!, 'recruiting@praxis.test', 'Re: Stellenangebot', 'Ja, das klingt gut. Rufen Sie mich an.');
   await expect.poll(async () => (await call(request, 'POST', '/api/mail/poll', {})).json.processed, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
@@ -206,6 +235,7 @@ test('E2E-RSP-1b a reply by email reaches the app through IMAP @smoke @p1', asyn
 
 // ---------------------------------------------------------------- WhatsApp
 test('E2E-CON-1 WhatsApp: template first, free text only after the person answered @smoke @p1', async ({ request }) => {
+  await trustReplies(request);
   const c = await mkCandidate(request, { email: null, mobile: '4915100000001' }); const pos = await mkPosition(request);
   expect((await sendFirst(request, c.id, pos)).json).toMatchObject({ sent: true, channel: 'whatsapp' });
   let log = await simLog(request, 'whatsapp'); expect(log[0].body.type).toBe('template');
