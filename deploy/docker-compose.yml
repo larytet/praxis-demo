@@ -18,7 +18,7 @@ services:
     volumes: ["appdata:/data"]
     mem_limit: 1g
     environment:
-      PUBLIC_URL: "https://${DOMAIN}"
+      PUBLIC_URL: "${PUBLIC_URL:-https://${DOMAIN}}"
       SMTP_HOST: "${SMTP_HOST}"
       SMTP_PORT: "${SMTP_PORT:-587}"
       IMAP_HOST: "${IMAP_HOST}"
