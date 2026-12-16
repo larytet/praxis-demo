@@ -732,6 +732,63 @@ Open: which vault service (e-signature providers with EU hosting and qualified
 signatures), the needed signature level for each document type, retention
 periods, who may export, and whether the exported PDF can also be sealed.
 
+### 5.14 Ads campaigns (Meta) [P2, mock simulated]
+
+The practice already runs recruiting ads on Meta with an existing recruiting
+tool. This section covers running campaigns from the engine and measuring what
+a hire costs. The mock simulates everything (view "Ads").
+
+- ADS-1 **Feasibility (Meta Marketing API, to be confirmed with a test
+  account).** Campaigns, ad sets and ads can be created, changed, scheduled
+  (start and end time, daily or lifetime budget) and paused through the API.
+  The Insights API returns impressions, reach, clicks, CTR, CPC, spend, leads
+  and cost per action, broken down by age, region, placement and hour; large
+  reports run asynchronously. Lead Ads deliver inquiries by the "leadgen"
+  webhook (minutes of delay), data is fetched through the Graph API with the
+  leads_retrieval permission, which needs Meta app review. The Conversions
+  API accepts events back by lead ID (for example "qualified", "hired").
+- ADS-2 **Limits to state in the product.** Job ads must be marked with the
+  special ad category "employment"; age, gender and some interest targeting
+  are then not allowed. Click-to-call is counted as an action, but Meta does
+  not know whether the call was answered: use an own tracked phone number.
+  Per-weekday time windows work only with a lifetime budget. Access needs a
+  Meta app, business verification, app review and a system-user token; the ad
+  account stays owned by the practice.
+- ADS-3 **Several campaigns in parallel**, each with its own role, location
+  and radius, budget, period and text variants. Status: draft, scheduled,
+  running, paused, ended. Pause, resume, withdraw, duplicate.
+- ADS-4 **Scheduling:** start and end date per campaign, a timeline of all
+  campaigns, a warning when campaigns for the same role overlap (they compete
+  in one auction), and a **cap on the sum of daily budgets**. Above the cap a
+  campaign starts only after a person approves.
+- ADS-5 **Efficiency metrics** per campaign and in total: spend, impressions,
+  CTR, inquiries (forms), calls (call clicks), CVs received, qualified,
+  interviews, hires; cost per inquiry, per CV, per qualified person, per
+  interview and per hire; CV rate and qualified rate; targets for cost per
+  inquiry and per hire with a warning above target. Meta supplies the top of
+  the funnel, the engine the rest, joined by the lead ID.
+- ADS-6 **AI in every step,** each with a level (off, suggests, automatic):
+  strategy (which role needs ads), copy (3 to 5 German variants, free of
+  discrimination, "(m/w/d)"), visuals (real photos only), audience, budget
+  and schedule, lead qualification (score, summary, reply draft), optimisation
+  (pause weak variants, move budget) and a weekly report in German.
+- ADS-7 **A person always decides** to start a campaign, raise a budget or
+  change the cap. "Automatic" applies only to steps without spending. Every AI
+  suggestion and every decision is recorded and learned like other suggestions
+  (section 5.11).
+- ADS-8 **Leads into the pool:** each inquiry becomes a candidate with source
+  "Meta ads" and the campaign noted, scored against the role; the reply goes
+  through the normal approval flow (section 5.4). Consent from the lead form
+  (GDPR) is stored with the candidate.
+- ADS-9 **Compliance check before approval:** "(m/w/d)", no age or other
+  discriminatory wording, no treatment promises, consent text and privacy
+  link in the form, special ad category set.
+- ADS-10 **Existing recruiting tool:** vendor and interface are unknown (open
+  question). Options: read its campaigns and leads by API or export, or
+  replace its ad part with the Marketing API. Decide after seeing it.
+- ADS-11 **Usage:** AI calls for ads are metered (section 5.12); the ad spend
+  itself is billed by Meta to the practice and only read in the engine.
+
 ## 6. Non-functional requirements
 
 - NFR-1 German and English interface. German is the default. **Internationalisation (i18n):** no text is fixed in the code. Every screen text, message, email template, list value (titles, hours, specialties, reasons) and date, number and currency format comes from translation files per language (key plus text), so a new language is added by adding a file, without code changes. Both languages are kept in step, with a check for missing keys. The language is chosen per user, and message templates exist per language (CON-2). Texts that a language model generates follow the language of the candidate. (The mock keeps both texts next to each other in the code. The product uses translation files.)
@@ -1040,6 +1097,9 @@ before a build decision.
 14. Which pay tables should be the reference: MFA collective agreement,
     TV-Ärzte, or his own scale?
 15. Is a trial day normal for MFAs and doctors?
+16. The existing recruiting AI (Meta ads): which product, who is the vendor, is
+    there an API or an export, who owns the Meta ad account, and what monthly
+    ad budget and cost per applicant do you see today?
 
 ## 11. Related
 

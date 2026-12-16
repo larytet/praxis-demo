@@ -19,7 +19,7 @@ U.srcBadge = function (id) { return U.tag(/^reg_/.test(id) ? U.regName(id).split
 var NAV = [
   ['overview', ['Übersicht', 'Overview'], ''],
   ['_g', ['Pipeline', 'Pipeline']],
-  ['roles', ['Stellen', 'Roles'], 'high'], ['search', ['Suche & Passung', 'Search & match'], 'high'],
+  ['roles', ['Stellen', 'Roles'], 'high'], ['search', ['Suche & Passung', 'Search & match'], 'high'], ['ads', ['Anzeigen', 'Ads'], 'med'],
   ['contact', ['Ansprache & Nachfassen', 'Contact & follow-up'], 'med'], ['replies', ['Antworten', 'Replies'], 'med'],
   ['pipeline', ['Gespräch bis Start', 'Interview to start'], 'low'],
   ['_g', ['Steuerung', 'Control']],

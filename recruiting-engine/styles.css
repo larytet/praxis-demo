@@ -190,3 +190,4 @@ button.chip{cursor:pointer;color:inherit;font:inherit;font-size:12px}
 #demobar .dctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-bottom:8px}
 #demobar .dprog{height:4px;background:var(--panel2);margin:0 -12px}#demobar .dprog i{display:block;height:100%;width:0;background:var(--accent)}
 @media(max-width:700px){#demobar .dcap{font-size:13px}#demobar .btn{padding:3px 8px}}
+#ad-sched input[type=date],#ad-sched select,#ad-ai select{width:auto;display:inline-block;min-width:0}

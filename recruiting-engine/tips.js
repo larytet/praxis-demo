@@ -29,6 +29,17 @@ var A = { /* data-a actions */
   fset:['Setzt diesen Wert.', 'Sets this value.'],
   fclr:['Entfernt diesen Filter.', 'Removes this filter.'],
   roleCands:['Zeigt die Personen dieser Stelle in der Suche.', 'Shows the people for this role in Search.'],
+  adDraft:['Die KI entwirft Kampagne: 3 Textvarianten, Zielgruppe, Budget, Zeitraum. Veröffentlicht wird erst nach Freigabe.', 'The AI drafts the campaign: 3 text variants, audience, budget, period. Nothing is published before approval.'],
+  adApprove:['Gibt die Kampagne frei und plant sie zum Startdatum.', 'Approves the campaign and schedules it for the start date.'],
+  adDel:['Verwirft den Entwurf.', 'Discards the draft.'],
+  adPause:['Pausiert, setzt fort oder zieht eine geplante Kampagne zurück. Pausenzeit zählt nicht als Laufzeit.', 'Pauses, resumes or withdraws a scheduled campaign. Paused days do not count as run time.'],
+  adCopy:['Kopiert die Kampagne als Entwurf, z. B. für einen neuen Ort.', 'Copies the campaign as a draft, e.g. for a new location.'],
+  adWeek:['Simulation: stellt die Zeit 7 Tage vor, damit Zahlen wachsen und Kampagnen starten oder enden.', 'Simulation: advances time 7 days so numbers grow and campaigns start or end.'],
+  adSug:['Übernimmt den KI-Vorschlag (Budget, Variante). Wird gemerkt.', 'Accepts the AI suggestion (budget, variant). It is remembered.'],
+  adSugNo:['Lehnt den Vorschlag ab. Wird gemerkt.', 'Dismisses the suggestion. It is remembered.'],
+  adConnect:['Simuliert die Verbindung zu Meta. Im Produkt: Meta-App, Systemnutzer-Token, App-Prüfung.', 'Simulates the connection to Meta. In the product: Meta app, system-user token, app review.'],
+  adLeadNew:['Simuliert eine neue Anfrage aus einer Anzeige (im Produkt per Webhook).', 'Simulates a new inquiry from an ad (by webhook in the product).'],
+  adLead:['Übernimmt die Person in den Pool mit Quelle „Meta-Anzeigen“.', 'Moves the person into the pool with source "Meta ads".'],
   apToggle:['Schaltet den Autopilot ein oder aus. Ein: die gewählten Schritte laufen von selbst, jede Aktion lässt sich rückgängig machen.', 'Switches the autopilot on or off. On: the chosen steps run by themselves and every action can be undone.'],
   demoStart:['Spielt einen Tag in etwa 60 Sekunden ab. Setzt die Beispieldaten zurück.', 'Plays a day in about 60 seconds. Resets the sample data.'],
   demoPause:['Hält die Demo an oder setzt sie fort.', 'Pauses or resumes the demo.'],
@@ -112,6 +123,10 @@ var NAVT = {overview:['Stand aller Personen in der Pipeline.', 'Where all people
 var DEPTH = {'hoch':['Hoch: am weitesten ausgebaut. Fast alle Funktionen laufen im Mock mit Beispieldaten.', 'Deep: most complete. Nearly all functions work in the mock with sample data.'], 'deep':null, 'mittel':['Mittel: die wichtigsten Funktionen laufen, Randfälle fehlen.', 'Medium: the main functions work, edge cases are missing.'], 'medium':null, 'leicht':['Leicht: eine einfache Ansicht, die nur die Idee zeigt.', 'Light: a simple view that only shows the idea.'], 'light':null};
 DEPTH.deep = DEPTH.hoch; DEPTH.medium = DEPTH.mittel; DEPTH.light = DEPTH.leicht;
 var C = { /* data-c change controls */
+  adAi:['Stufe der KI in diesem Schritt: aus, schlägt vor, automatisch. Ausgaben bleiben immer bei einer Person.', 'AI level for this step: off, suggests, automatic. Spending always stays with a person.'],
+  adCap:['Obergrenze für die Summe aller Tagesbudgets. Darüber startet nichts ohne Freigabe.', 'Cap on the sum of all daily budgets. Above it nothing starts without approval.'],
+  adDate:['Start oder Ende der Kampagne. Meta führt das als start_time und stop_time.', 'Start or end of the campaign. Meta handles this as start_time and stop_time.'],
+
   flt:['Filtert die Liste. „Passung ab“ zeigt nur Personen ab dieser Punktzahl.', 'Filters the list. "Score from" shows only people at or above that score.'],
   sort:['Sortierung der Liste.', 'Sort order of the list.'],
   pick:['Haken für Sammelaktionen (freigeben, parken, ablehnen).', 'Tick for bulk actions (approve, park, reject).'],
