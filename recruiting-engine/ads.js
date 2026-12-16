@@ -14,7 +14,7 @@ function V(t, w, k) { return {t:t, w:w, k:k, on:true}; }
 RM.seedAds = function () {
   return {
     cap:150, target:{cpl:25, cph:1500},
-    ai:{strategy:'suggest', copy:'suggest', audience:'suggest', budget:'suggest', creative:'suggest', leadqual:'suggest', optimize:'suggest', report:'auto'},
+    ai:{strategy:'suggest', copy:'suggest', audience:'suggest', budget:'suggest', creative:'suggest', leadqual:'suggest', optimize:'suggest'},
     sugDone:[], hist:[], leadsIn:[],
     camps:[
       camp('a1', 'r2', 'MFA Düsseldorf – Teilzeit', -21, 9, 30, {cpm:8, ctr:.010, lr:.08, call:.004, cv:.40, q:.30, iv:.60, hi:.25},
@@ -192,8 +192,7 @@ var buildAds = function (part) {
     (li ? '<table><thead><tr><th>' + L('Name', 'Name') + '</th><th>' + L('Kampagne', 'Campaign') + '</th><th>' + L('Passung', 'Fit') + '</th><th>' + L('KI-Zusammenfassung', 'AI summary') + '</th><th></th></tr></thead><tbody>' + li + '</tbody></table>' : '<p class="small muted">' + L('Noch keine. In echt kommen Anfragen per Webhook in Sekunden an.', 'None yet. In production inquiries arrive by webhook within seconds.') + '</p>') +
     '<div class="small muted" style="margin-top:6px">' + L('Die KI liest Formular und Lebenslauf, bewertet gegen die Stelle und schlägt eine Antwort vor (WhatsApp oder E-Mail). Eine Person gibt frei.', 'The AI reads form and CV, scores against the role and proposes a reply (WhatsApp or email). A person approves.') + '</div></div>';
 
-  var rep = '<div class="card" style="margin-top:12px"><h2>' + L('Wochenbericht (KI-Entwurf)', 'Weekly report (AI draft)') + '</h2><pre class="small" style="white-space:pre-wrap">' + h(report()) + '</pre></div>';
-  if (part === 'eff') return eff + rep;
+  if (part === 'eff') return eff;
   return head + sg + camps + newc + sched + leads;
 };
 RM.adsSettings = function () {
@@ -206,8 +205,7 @@ RM.adsSettings = function () {
     ['audience', 'Zielgruppe', 'Audience', 'Ort, Radius, Berufsgruppe. Alter und Geschlecht sind bei Stellenanzeigen eingeschränkt.', 'Place, radius, profession. Age and gender are restricted for job ads.'],
     ['budget', 'Budget und Zeitplan', 'Budget and schedule', 'Schlägt Tagesbudget, Start und Ende vor und warnt vor Überschneidungen.', 'Suggests daily budget, start and end and warns about overlaps.'],
     ['leadqual', 'Anfragen bewerten', 'Lead qualification', 'Bewertet jede Anfrage gegen die Stelle, fasst zusammen, entwirft die Antwort.', 'Scores every inquiry against the role, summarises, drafts the reply.'],
-    ['optimize', 'Optimierung', 'Optimisation', 'Pausiert schwache Varianten, verschiebt Budget zu guten Kampagnen.', 'Pauses weak variants, moves budget to good campaigns.'],
-    ['report', 'Bericht', 'Report', 'Wöchentliche Zusammenfassung auf Deutsch mit Kosten pro Einstellung.', 'Weekly summary in German with cost per hire.']
+    ['optimize', 'Optimierung', 'Optimisation', 'Pausiert schwache Varianten, verschiebt Budget zu guten Kampagnen.', 'Pauses weak variants, moves budget to good campaigns.']
   ];
   var ai = '<div class="card" id="set-ads"><h2>' + L('KI in jedem Schritt', 'AI in every step') + '</h2><table><tbody>' + steps.map(function (s) { return '<tr><td><b>' + L(s[1], s[2]) + '</b></td><td class="small">' + L(s[3], s[4]) + '</td><td>' + levelSel(s[0], A.ai[s[0]]) + '</td></tr>'; }).join('') + '</tbody></table>' +
     '<div class="note warn" style="margin-top:8px">' + L('Immer von einer Person: Start einer Kampagne, Erhöhung von Budget, Änderung der Obergrenze. „Automatisch“ gilt nur für Schritte ohne Ausgaben.', 'Always by a person: starting a campaign, raising a budget, changing the cap. "Automatic" applies only to steps that spend no money.') + '</div></div>';
@@ -231,12 +229,6 @@ RM.adsSettings = function () {
 };
 RM.V.ads = function () { return buildAds(); };
 RM.adsEff = function () { return buildAds('eff'); };
-function report() {
-  var A = RM.S.ads, run = active(), T = totals(A.camps.filter(function (c) { return !c.draft; }));
-  var best = run.slice().sort(function (a, b) { return (RM.adM(a).cpl || 1e9) - (RM.adM(b).cpl || 1e9); })[0];
-  return L('Hallo Vladimir,\n\ndiese Woche laufen ' + run.length + ' Kampagnen. Bisher: ' + num(T.leads) + ' Anfragen, ' + num(T.cvs) + ' Lebensläufe, ' + num(T.qual) + ' passende Personen, ' + num(T.hi) + ' Einstellungen. Kosten pro Anfrage: ' + money(T.cpl) + '.' + (best ? '\nBeste Kampagne: ' + best.name + ' (' + money(RM.adM(best).cpl) + ' pro Anfrage).' : '') + '\nVorschläge: siehe „KI-Vorschläge“.\n\nArkady',
-    'Hello Vladimir,\n\nthis week ' + run.length + ' campaigns are running. So far: ' + num(T.leads) + ' inquiries, ' + num(T.cvs) + ' CVs, ' + num(T.qual) + ' qualified people, ' + num(T.hi) + ' hires. Cost per inquiry: ' + money(T.cpl) + '.' + (best ? '\nBest campaign: ' + best.name + ' (' + money(RM.adM(best).cpl) + ' per inquiry).' : '') + '\nSuggestions: see "AI suggestions".\n\nArkady');
-}
 
 /* ---------- actions ---------- */
 function hist(de, en) { RM.log(de, en); RM.S.ads.hist.unshift({t:RM.now().toISOString(), de:de, en:en}); RM.S.ads.hist = RM.S.ads.hist.slice(0, 50); }

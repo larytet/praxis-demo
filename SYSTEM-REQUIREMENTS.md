@@ -771,7 +771,8 @@ a hire costs. The mock simulates everything (view "Ads").
   strategy (which role needs ads), copy (3 to 5 German variants, free of
   discrimination, "(m/w/d)"), visuals (real photos only), audience, budget
   and schedule, lead qualification (score, summary, reply draft), optimisation
-  (pause weak variants, move budget) and a weekly report in German.
+  (pause weak variants, move budget). A weekly report in German is left for
+  later.
 - ADS-7 **A person always decides** to start a campaign, raise a budget or
   change the cap. "Automatic" applies only to steps without spending. Every AI
   suggestion and every decision is recorded and learned like other suggestions
