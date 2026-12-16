@@ -443,6 +443,16 @@ the engine suggests switching that rule off.
 - CON-11 **Recommendation threshold.** Candidates at a score of 80 or more are
   listed as recommended for approval (setting). The same threshold defines
   what counts as an AI "accept" suggestion in the AI accuracy metric (5.10).
+- CON-12 **WhatsApp.** A person with a mobile number and no email is reached
+  by WhatsApp. The first message uses a short WhatsApp template that carries a
+  "STOP" note; a reply of "STOP" blocks the person automatically. The approval
+  card shows a chat-bubble preview, the channel status (number verified or not)
+  and an "Open in WhatsApp" link. The candidate brief has a WhatsApp card:
+  number, verified flag, channel rank, rules and the thread with delivery
+  status (sent, delivered, read) and the person's replies. Nothing is sent
+  without approval by a person. In the mock nothing goes through WhatsApp; the
+  link is real and holds no number. The real integration uses the WhatsApp
+  Business API for sending, status and replies.
 
 ### 5.5 Reply handling [P1]
 - RSP-1 **An LLM infers the intent of each reply.** Replies are free text in

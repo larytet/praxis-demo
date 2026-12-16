@@ -177,3 +177,8 @@ button.chip{cursor:pointer;color:inherit;font:inherit;font-size:12px}
 .qx{position:absolute;right:12px;top:50%;transform:translateY(-50%);border:0;background:var(--panel2);color:var(--muted);width:22px;height:22px;border-radius:50%;font-size:11px;line-height:1;padding:0}
 .qx:hover{color:var(--text)}
 .sv{display:flex;align-items:center;gap:4px}.sv .fo{flex:1}.chipx{border:0;background:none;color:var(--muted);padding:4px 8px}
+
+.wab{background:#dcf8c6;color:#111;border-radius:12px 12px 2px 12px;padding:8px 10px;max-width:440px;margin:8px 0 8px auto;white-space:pre-wrap;font-size:13px}
+.wab.in{background:#fff;border:1px solid var(--line);border-radius:12px 12px 12px 2px;margin-left:0;margin-right:auto}
+.wat{font-size:11px;color:#667;text-align:right;margin-top:2px}.wat .rd{color:#34b7f1}
+.wathread{margin-top:8px}

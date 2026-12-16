@@ -456,6 +456,7 @@ RM.fill = function (tpl, c, role) {
   return tpl.replace(/{{anrede}}/g, anrede).replace(/{{rolle}}/g, role ? RM.rf(role, 'title') : '').replace(/{{fach}}/g, c.spec).replace(/{{ort}}/g, c.city).replace(/{{warum}}/g, role ? RM.rf(role, 'why') : '');
 };
 RM.channel = function (c) { if (c.email) return c.ev ? 'email_ok' : 'email'; if (c.phone && c.pt === 'mobile' && c.pv) return 'wa'; if (c.phone && c.pt === 'mobile') return 'wa_unverified'; return 'none'; };
+RM.draftFor = function (c, role) { var ch = RM.channel(c), k = (ch === 'wa' || ch === 'wa_unverified') ? 'wa' : c.prof === 'mfa' ? 'mfa' : 'doctor'; return RM.fill(RM.TEMPLATES[k][RM.S.lang], c, role); };
 RM.followDays = function (c) { return c.followDays || RM.S.settings.followDays; };
 RM.sendFirst = function (candId, text, edited) {
   var c = RM.cand(candId); if (!c || c.dnc) return false;
