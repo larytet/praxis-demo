@@ -6,6 +6,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -65,6 +67,18 @@ func (a *App) canSend(c Row, kind string, auto bool, positionID any) Guard {
 		}
 	}
 	return Guard{OK: true, Channel: ch}
+}
+
+// draft: the owner's template for this kind and language if there is one, else the built-in text. {{name}} is the only placeholder.
+func (a *App) draft(c Row, kind string) string {
+	lang := str(c, "lang")
+	if lang != "en" {
+		lang = "de"
+	}
+	if r := a.one("SELECT body FROM template WHERE kind=? AND lang=?", kind, lang); r != nil {
+		return strings.ReplaceAll(str(r, "body"), "{{name}}", str(c, "name"))
+	}
+	return draftFor(c, kind)
 }
 
 func optoutLink(c Row) string {
@@ -150,6 +164,9 @@ func (a *App) deliver(ctx context.Context, msgID int64, auto bool) DeliverResult
 	}
 	a.run("UPDATE message SET state='sent', channel=?, sent_at=? WHERE id=?", g.Channel, a.clock.ISO(), msgID)
 	a.run("UPDATE candidate SET state=?, attempts=?, due_at=? WHERE id=?", state, attempts, due, num(c, "id"))
+	if str(m, "kind") == "first" { // the first message carries the opt-out link and says where the data came from: it counts as the information given
+		a.run("UPDATE candidate SET info_sent_at=COALESCE(info_sent_at,?) WHERE id=?", a.clock.ISO(), num(c, "id"))
+	}
 	actor := "person"
 	if auto {
 		actor = "rule"
@@ -159,8 +176,12 @@ func (a *App) deliver(ctx context.Context, msgID int64, auto bool) DeliverResult
 }
 
 // ---- decision memory and suggestions (4.5, HIL-1..5)
-func (a *App) recordDecision(kind string, c Row, outcome string, userID int64) {
-	a.run("INSERT INTO decision(kind,prof,channel,stage,outcome,user_id,created_at) VALUES (?,?,?,?,?,?,?)", kind, str(c, "prof"), channelOf(c), str(c, "state"), outcome, userID, a.clock.ISO())
+func (a *App) recordDecision(kind string, c Row, outcome string, userID int64, editPct ...float64) {
+	var ep any
+	if len(editPct) > 0 {
+		ep = editPct[0]
+	}
+	a.run("INSERT INTO decision(kind,prof,channel,stage,outcome,user_id,created_at,edit_pct) VALUES (?,?,?,?,?,?,?,?)", kind, str(c, "prof"), channelOf(c), str(c, "state"), outcome, userID, a.clock.ISO(), ep)
 	rows := a.all("SELECT outcome FROM decision WHERE kind=? AND prof=?", kind, str(c, "prof"))
 	allOK := true
 	for _, r := range rows {
@@ -207,7 +228,7 @@ func draftFor(c Row, kind string) string {
 
 func (a *App) proposeFirst(candID int64, positionID any) int64 {
 	c := a.one("SELECT * FROM candidate WHERE id=?", candID)
-	return a.run("INSERT INTO message(candidate_id,position_id,kind,channel,body,state,created_at) VALUES (?,?,?,?,?,'draft',?)", candID, positionID, "first", channelOf(c), draftFor(c, "first"), a.clock.ISO())
+	return a.run("INSERT INTO message(candidate_id,position_id,kind,channel,body,state,created_at) VALUES (?,?,?,?,?,'draft',?)", candID, positionID, "first", channelOf(c), a.draft(c, "first"), a.clock.ISO())
 }
 
 func (a *App) approveMessage(ctx context.Context, msgID, userID int64, edited string) DeliverResult {
@@ -225,7 +246,11 @@ func (a *App) approveMessage(ctx context.Context, msgID, userID int64, edited st
 	if wasEdited {
 		outcome = "edited"
 	}
-	a.recordDecision(kind, c, outcome, userID)
+	if wasEdited {
+		a.recordDecision(kind, c, outcome, userID, editShare(str(m, "body"), edited))
+	} else {
+		a.recordDecision(kind, c, outcome, userID)
+	}
 	return r
 }
 
@@ -250,11 +275,11 @@ func (a *App) tick(ctx context.Context) map[string]int {
 			continue
 		}
 		rule := a.ruleFor("follow_up", str(c, "prof"))
-		body := draftFor(c, "follow")
-		if rule != nil && num(rule, "level") >= 4 { // automatic, with an undo window before sending
+		body := a.draft(c, "follow")
+		if (rule != nil && num(rule, "level") >= 4) || a.autopilotTake("follow_up", id) { // automatic, with an undo window before sending
 			after := iso(now.Add(time.Duration(a.settingInt("undo_minutes", 10)) * time.Minute))
 			mid := a.run("INSERT INTO message(candidate_id,kind,channel,body,state,send_after,auto,created_at) VALUES (?,?,?,?,'scheduled',?,1,?)", id, "follow", channelOf(c), body, after, a.clock.ISO())
-			a.audit(fmt.Sprintf("rule:%d", num(rule, "id")), "auto_followup_scheduled", map[string]any{"message": mid, "candidate": id, "rule": num(rule, "id"),
+			a.auditAuto(rule, rule != nil && num(rule, "level") >= 4, "auto_followup_scheduled", map[string]any{"message": mid, "candidate": id,
 				"evidence": a.count("SELECT COUNT(*) n FROM decision WHERE kind='follow_up' AND prof=? AND outcome='accepted'", str(c, "prof"))})
 			out["auto"]++
 		} else {
@@ -275,7 +300,13 @@ func (a *App) tick(ctx context.Context) map[string]int {
 		a.alert("reminder", "Call-later reminder: "+str(c, "name"), id)
 		out["tasks"]++
 	}
+	out["autopilot"] = a.autopilotFirst()
+	out["retention"] = a.retention()
+	a.afterTimers()
+	a.infoDutyTimers()
+	a.savedSearchTimers()
 	a.timersExt(ctx)
+	a.offerTimers()
 	return out
 }
 
@@ -289,6 +320,15 @@ func (a *App) undoAuto(msgID, userID int64) bool {
 	}
 	a.run("UPDATE message SET state='cancelled' WHERE id=?", msgID)
 	c := a.one("SELECT * FROM candidate WHERE id=?", num(m, "candidate_id"))
+	if str(m, "kind") == "first" { // the autopilot sent it: an undo is an override, three of them suggest switching the autopilot off (HIL-11)
+		a.run("UPDATE candidate SET due_at=NULL WHERE id=?", num(c, "id"))
+		a.recordDecision("autopilot_override", c, "rejected", userID)
+		a.audit(fmt.Sprintf("user:%d", userID), "auto_undone", map[string]any{"message": msgID, "autopilot": true})
+		if a.count("SELECT COUNT(*) n FROM decision WHERE kind='autopilot_override'") >= int64(a.settingInt("override_suggest_after", 3)) {
+			a.run("INSERT OR IGNORE INTO suggestion(kind,prof,evidence,created_at) VALUES (?,?,?,?)", "switch_off_autopilot", "all", 3, a.clock.ISO())
+		}
+		return true
+	}
 	a.recordDecision("auto_follow_up_override", c, "rejected", userID)
 	a.audit(fmt.Sprintf("user:%d", userID), "auto_undone", map[string]any{"message": msgID})
 	if a.count("SELECT COUNT(*) n FROM decision WHERE kind='auto_follow_up_override' AND prof=?", str(c, "prof")) >= int64(a.settingInt("override_suggest_after", 3)) {
@@ -314,10 +354,13 @@ func (a *App) ingestReply(ctx context.Context, c Row, text, channel string) (Cla
 	a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", id, channel, text, cls.Intent, cls.Confidence, a.clock.ISO())
 	// A person confirms the class (RSP-5, 4.5). Only an owner-made rule ("classify" for this profession, level 3 or 4) lets a confident class be applied at once.
 	rule := a.ruleFor("classify", str(c, "prof"))
-	if cls.Confidence < a.settingFloat("min_confidence", 0.6) || rule == nil || num(rule, "level") < 3 {
+	trusted := rule != nil && num(rule, "level") >= 3
+	if cls.Confidence < a.settingFloat("min_confidence", 0.6) || (!trusted && !a.autopilotTake("classify", id)) {
 		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", id, "review_reply", "open", a.clock.ISO())
 		return cls, nil
 	}
+	a.auditAuto(rule, trusted, "auto_classified", map[string]any{"candidate": id, "intent": cls.Intent, "confidence": cls.Confidence,
+		"evidence": a.count("SELECT COUNT(*) n FROM decision WHERE kind='classify' AND prof=? AND outcome='accepted'", str(c, "prof"))})
 	a.applyIntent(c, cls.Intent, cls.RemindAt)
 	return cls, nil
 }
@@ -347,6 +390,7 @@ func (a *App) applyIntent(c Row, intent, remindAt string) {
 	case "no_such_person", "email_invalid", "left_practice":
 		setState("invalid_contact")
 		task("verify_contact", intent)
+		a.checkSource(str(c, "source"))
 	case "out_of_office": // eligible for automation: postpone the follow-up
 		if rule := a.ruleFor("ooo", str(c, "prof")); rule != nil && num(rule, "level") >= 4 {
 			a.run("UPDATE candidate SET due_at=? WHERE id=?", iso(addBusinessDays(now, 5)), id)
@@ -408,6 +452,12 @@ func (a *App) pollMail(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, m := range msgs {
+		if m.bounce { // the address does not work: the person goes to "verify contact", no reply is invented
+			if a.handleBounce(m.text) {
+				n++
+			}
+			continue
+		}
 		if c := a.one("SELECT * FROM candidate WHERE lower(email)=?", m.from); c != nil {
 			if _, err := a.ingestReply(ctx, c, m.text, "email"); err == nil {
 				n++
@@ -415,4 +465,63 @@ func (a *App) pollMail(ctx context.Context) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// editShare is the share of words that changed between the draft and the edited text: 1 - (common words in order) / (words in the longer text).
+func editShare(before, after string) float64 {
+	x, y := strings.Fields(before), strings.Fields(after)
+	prev := make([]int, len(y)+1)
+	for i := 1; i <= len(x); i++ {
+		cur := make([]int, len(y)+1)
+		for j := 1; j <= len(y); j++ {
+			if x[i-1] == y[j-1] {
+				cur[j] = prev[j-1] + 1
+			} else if prev[j] >= cur[j-1] {
+				cur[j] = prev[j]
+			} else {
+				cur[j] = cur[j-1]
+			}
+		}
+		prev = cur
+	}
+	longer := len(x)
+	if len(y) > longer {
+		longer = len(y)
+	}
+	if longer == 0 {
+		return 0
+	}
+	return 1 - float64(prev[len(y)])/float64(longer)
+}
+
+var reAddr = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+
+// handleBounce finds the failed recipient in a delivery-failure notice and treats it like a reply "email invalid".
+func (a *App) handleBounce(text string) bool {
+	for _, addr := range reAddr.FindAllString(text, -1) {
+		c := a.one("SELECT * FROM candidate WHERE lower(email)=? AND state IN ('sent','second_sent','matched','interested','verify')", strings.ToLower(addr))
+		if c == nil {
+			continue
+		}
+		id := num(c, "id")
+		a.run("UPDATE candidate SET state='invalid_contact', due_at=NULL WHERE id=?", id)
+		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", id, "verify_contact", "open", a.clock.ISO())
+		a.alert("bounce", "Email bounced: "+str(c, "name"), id)
+		a.audit("system", "email_bounced", Row{"candidate": id})
+		a.checkSource(str(c, "source"))
+		return true
+	}
+	return false
+}
+
+// auditAuto records an automatic action (NFR-11): by which rule, on which evidence, and who approved the rule. Without a rule the autopilot did it.
+func (a *App) auditAuto(rule Row, byRule bool, action string, detail map[string]any) {
+	actor := "autopilot"
+	if byRule && rule != nil {
+		actor = fmt.Sprintf("rule:%d", num(rule, "id"))
+		detail["rule"] = num(rule, "id")
+		detail["rule_kind"], detail["rule_level"] = str(rule, "kind"), num(rule, "level")
+		detail["rule_approved_by"] = num(rule, "owner_id")
+	}
+	a.audit(actor, action, detail)
 }

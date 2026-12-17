@@ -2,7 +2,7 @@
    Everything else stays the simulated mock and says so. The mock in ../recruiting-engine is untouched. */
 (function () {
 var h = RM.esc, L = function (a, b) { return RM.L(a, b); }, U = RM.U;
-var BE = RM.BE = { data: null, token: localStorage.getItem('praxis.token') || '', base: localStorage.getItem('praxis.api') || '', drafts: {}, err: '', busy: false };
+var BE = RM.BE = { pubs: {}, match: null, data: null, token: localStorage.getItem('praxis.token') || '', base: localStorage.getItem('praxis.api') || '', drafts: {}, err: '', busy: false };
 
 /* ---------- API client */
 BE.api = function (method, path, body) {
@@ -15,18 +15,28 @@ BE.api = function (method, path, body) {
     });
   });
 };
-BE.sync = function () {
+BE.seq = 0;
+// keep = background refresh: typed (not yet submitted) input survives the redraw. An older answer never overwrites a newer one.
+BE.sync = function (keep) {
+  var mine = ++BE.seq;
   var g = function (p) { return BE.api('GET', p); };
-  return Promise.all([g('/api/state'), g('/api/candidates'), g('/api/positions'), g('/api/messages'), g('/api/tasks'), g('/api/replies'), g('/api/suggestions'), g('/api/rules'), g('/api/decisions'), g('/api/usage'), g('/api/alerts')]).then(function (r) {
-    BE.data = { state: r[0], cands: r[1], positions: r[2], msgs: r[3], tasks: r[4], replies: r[5], suggestions: r[6], rules: r[7], decisions: r[8], usage: r[9], alerts: r[10] };
+  return Promise.all([g('/api/state'), g('/api/candidates'), g('/api/positions'), g('/api/messages'), g('/api/tasks'), g('/api/replies'), g('/api/suggestions'), g('/api/rules'), g('/api/decisions'), g('/api/usage'), g('/api/alerts'), g('/api/appointments'), BE.api('GET', '/api/contracts').catch(function () { return null; }), g('/api/templates'), g('/api/rules/stats'), g('/api/offers'), g('/api/usage/invoices'), g('/api/prices'), BE.api('GET', '/api/users').catch(function () { return null; })]).then(function (r) {
+    if (mine !== BE.seq) return;
+    var skip = {}; (Array.isArray(keep) ? keep : []).forEach(function (id) { skip[id] = 1; });
+    var snap = {}; if (keep) document.querySelectorAll('input[id],textarea[id],select[id]').forEach(function (e) { snap[e.id] = e.type === 'checkbox' ? e.checked : e.value; });
+    var focusId = keep && document.activeElement ? document.activeElement.id : '';
+    BE.data = { state: r[0], cands: r[1], positions: r[2], msgs: r[3], tasks: r[4], replies: r[5], suggestions: r[6], rules: r[7], decisions: r[8], usage: r[9], alerts: r[10], appts: r[11], contracts: r[12], templates: r[13], stats: r[14], offers: r[15], invoices: r[16], prices: r[17], users: r[18] };
     BE.err = '';
     RM.S.alerts = r[10].map(function (a) { return { id: 'b' + a.id, read: !!a.read, de: a.text, en: a.text, t: a.created_at, tone: a.kind === 'positive_reply' ? 'ok' : 'warn', view: a.kind === 'positive_reply' ? 'replies' : 'contact' }; });
     RM.render();
-  }).catch(function (e) { if (e.message !== 'unauthorized') { BE.err = e.message; RM.render(); } });
+    Object.keys(snap).forEach(function (id) { var e = document.getElementById(id); if (!skip[id] && e && e.type !== 'checkbox' && snap[id] !== '' && e.value !== snap[id]) e.value = snap[id]; });
+    if (focusId) { var f = document.getElementById(focusId); if (f && f.focus) f.focus(); }
+  }).catch(function (e) { if (e.message !== 'unauthorized' && mine === BE.seq) { BE.err = e.message; RM.render(); } });
 };
 // run an action against the backend, report the outcome, refresh
-BE.act = function (p, okMsg) {
-  return p.then(function (res) { if (okMsg) RM.toast('ok', typeof okMsg === 'function' ? okMsg(res) : okMsg); return BE.sync(); })
+// clear: ids of the form just submitted; other typed fields on the page are kept
+BE.act = function (p, okMsg, clear) {
+  return p.then(function (res) { if (okMsg) RM.toast('ok', typeof okMsg === 'function' ? okMsg(res) : okMsg); return BE.sync(clear || true); })
     .catch(function (e) { if (e.message !== 'unauthorized') RM.toast('bad', e.message + (e.issues ? ': ' + e.issues.join(', ') : '')); });
 };
 
@@ -52,7 +62,7 @@ document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.t
 RM.ACT.blogout = function () { BE.token = ''; BE.data = null; localStorage.removeItem('praxis.token'); RM.render(); };
 
 /* ---------- helpers */
-var STATE_MAP = { matched: 'matched', sent: 'sent', second_sent: 'second', verify: 'verify', invalid_contact: 'invalid', interested: 'interested', not_relevant: 'notrel', not_looking: 'notlooking', call_later: 'later', dnc: 'dnc' };
+var STATE_MAP = { found: 'found', filtered: 'notrel', screen: 'screen', matched: 'matched', sent: 'sent', second_sent: 'second', verify: 'verify', invalid_contact: 'invalid', interested: 'interested', not_relevant: 'notrel', not_looking: 'notlooking', call_later: 'later', dnc: 'dnc' };
 var stTag = function (s) { var k = STATE_MAP[s] || s; return U.tag(RM.stateLbl(k), RM.STATE_TONE[k]); };
 var CLS = { interested: ['Interessiert', 'Interested', 'ok'], not_relevant: ['Stelle nicht relevant', 'Role not relevant', ''], not_looking: ['Sucht nicht', 'Not looking', ''], call_later: ['Später melden', 'Call later', 'info'],
   no_such_person: ['Person gibt es nicht', 'No such person', 'bad'], email_invalid: ['E-Mail ungültig', 'Email invalid', 'bad'], left_practice: ['Hat die Praxis verlassen', 'Left the practice', 'bad'], out_of_office: ['Abwesenheit', 'Out of office', 'info'], unknown: ['Unklar', 'Unclear', 'warn'] };
@@ -70,7 +80,7 @@ var byId = function (arr, id) { return arr.filter(function (x) { return x.id ===
 var chanOf = function (c) { return c.channel === 'whatsapp' ? 'WhatsApp' : c.channel === 'email' ? 'E-Mail' : '–'; };
 
 /* ---------- Contact */
-RM.TABS.contact = [['people', 'Personen', 'People'], ['approval', 'Zur Freigabe', 'Approval'], ['followups', 'Nachfassen', 'Follow-ups'], ['waiting', 'Wartet', 'Waiting'], ['verifyinbox', 'Kontakt prüfen', 'Verify'], ['templates', 'Vorlagen', 'Templates']];
+RM.TABS.contact = [['people', 'Personen', 'People'], ['approval', 'Zur Freigabe', 'Approval'], ['followups', 'Nachfassen', 'Follow-ups'], ['appts', 'Termine', 'Appointments'], ['waiting', 'Wartet', 'Waiting'], ['verifyinbox', 'Kontakt prüfen', 'Verify'], ['offers', 'Interview & Angebot', 'Interview & offer'], ['templates', 'Vorlagen', 'Templates']];
 RM.V.contact = function () {
   var D = BE.data; if (!D) return loading(L('Ansprache & Nachfassen', 'Contact & follow-up'));
   var drafts = D.msgs.filter(function (m) { return m.state === 'draft'; }), fol = D.tasks.filter(function (t) { return t.kind === 'follow_up'; }),
@@ -83,7 +93,10 @@ RM.V.contact = function () {
     '<h3 style="margin-top:12px">' + L('Person hinzufügen', 'Add a person') + '</h3><div class="row"><input id="bc-name" placeholder="Name"><select id="bc-prof" style="width:auto"><option value="mfa">MFA</option><option value="doctor">' + L('Arzt', 'Doctor') + '</option></select>' +
     '<input id="bc-email" placeholder="E-Mail"><input id="bc-mobile" placeholder="' + h(L('Handy (49151…)', 'Mobile (49151…)')) + '"><input id="bc-source" placeholder="' + h(L('Quelle (Pflicht)', 'Source (required)')) + '" value="manual"><button class="btn pri sm" data-a="bcandNew">' + L('Hinzufügen', 'Add') + '</button></div>' +
     (D.cands.length ? '<table style="margin-top:10px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Status', 'Status') + '</th><th>' + L('Quelle', 'Source') + '</th><th></th></tr></thead><tbody>' + D.cands.map(function (c) {
-      return '<tr><td>' + h(c.name) + ' <span class="small muted">' + (c.prof === 'doctor' ? L('Arzt', 'doctor') : 'MFA') + '</span></td><td>' + stTag(c.state) + '</td><td class="small muted">' + h(c.source) + '</td><td>' +
+      var reg = c.register_status ? U.tag(c.register_status === 'verified' ? L('Register: bestätigt', 'Register: verified') : c.register_status === 'inactive' ? L('Register: inaktiv', 'Register: inactive') : L('Register: nicht gefunden', 'Register: not found'), c.register_status === 'verified' ? 'ok' : 'warn') : '';
+      var pubs = BE.pubs[c.id] ? '<div class="small muted">' + (BE.pubs[c.id].length ? BE.pubs[c.id].map(function (x) { return h(x.title) + ' (' + h(x.year) + ')'; }).join('; ') : L('Keine Veröffentlichungen gefunden', 'No publications found')) + '</div>' : '';
+      return '<tr><td>' + h(c.name) + ' <span class="small muted">' + (c.prof === 'doctor' ? L('Arzt', 'doctor') : 'MFA') + '</span> ' + reg + (c.score != null ? ' ' + U.tag(L('Passung ', 'Fit ') + c.score, c.score >= 60 ? 'ok' : '') : '') + (c.score_reason ? '<div class="small muted">' + h(c.score_reason) + '</div>' : '') + pubs + '</td><td>' + stTag(c.state) + '</td><td class="small muted">' + h(c.source) + '</td><td>' +
+        (c.prof === 'doctor' ? U.btn(L('Register prüfen', 'Check register'), 'bRegister', { id: c.id }, 'sm') + U.btn(L('Veröffentlichungen', 'Publications'), 'bPubs', { id: c.id }, 'sm') : '') +
         (c.state === 'matched' && !drafted[c.id] ? U.btn(L('Erste Nachricht entwerfen', 'Draft first message'), 'bDraft', { id: c.id }, 'sm') : '') + (c.state !== 'dnc' ? U.btn(L('Nicht kontaktieren', 'Do not contact'), 'bDnc', { id: c.id }, 'sm') : '') + '</td></tr>';
     }).join('') + '</tbody></table>' : '<p class="muted">' + L('Noch keine Personen. Füge oben eine Person hinzu.', 'No people yet. Add one above.') + '</p>') + '</div>';
   var approval = '<div class="card" id="approval"><h2>' + L('Zur Freigabe', 'Awaiting approval') + ' (' + drafts.length + ')</h2>' + (drafts.length ? drafts.map(function (m) {
@@ -91,26 +104,31 @@ RM.V.contact = function () {
       '<div class="row" style="margin-top:6px">' + U.btn(L('Freigeben und senden', 'Approve and send'), 'bApprove', { id: m.id }, 'pri sm') + '<span class="small muted">' + L('Die Engine sendet nichts ohne diese Freigabe.', 'The engine sends nothing without this approval.') + '</span></div></div>';
   }).join('') : '<p class="muted">' + L('Nichts zur Freigabe.', 'Nothing to approve.') + '</p>') + '</div>';
   var clock = D.state.test_mode ? '<div class="note row">' + L('Testmodus: ', 'Test mode: ') + RM.fmtDT(D.state.now) + U.btn('+1 ' + L('Werktag', 'business day'), 'bAdvance', null, 'sm') + U.btn(L('Worker jetzt ausführen', 'Run worker now'), 'bTick', null, 'sm') + '</div>' : '';
-  var followups = '<div class="card" id="followups"><h2>' + L('Nachfassen fällig', 'Follow-ups due') + ' (' + fol.length + ')</h2>' + clock + (fol.length ? fol.map(function (t) {
-    return '<div class="card" style="background:var(--panel2)"><b>' + h(t.cand_name) + '</b> ' + U.tag(L('Nachfassen', 'Follow-up'), 'warn') + '<textarea data-c="bdraft" data-id="t' + t.id + '" rows="4">' + h(BE.drafts['t' + t.id] != null ? BE.drafts['t' + t.id] : t.draft) + '</textarea><div class="row" style="margin-top:6px">' +
+  var followups = '<div class="card" id="followups"><h2>' + L('Nachfassen fällig', 'Follow-ups due') + ' (' + fol.length + ')</h2>' + clock + BE.batchBar(fol) + (fol.length ? fol.map(function (t) {
+    return '<div class="card" style="background:var(--panel2)"><b>' + h(t.cand_name) + '</b> ' + U.tag(L('Nachfassen', 'Follow-up'), 'warn') + ' ' + U.tag(L('Stufe ', 'Level ') + (t.level || 1), t.level >= 3 ? 'ok' : '') + '<textarea data-c="bdraft" data-id="t' + t.id + '" rows="4">' + h(BE.drafts['t' + t.id] != null ? BE.drafts['t' + t.id] : t.draft) + '</textarea><div class="row" style="margin-top:6px">' +
       U.btn(L('Freigeben und senden', 'Approve and send'), 'bFollow', { id: t.id }, 'pri sm') + U.btn(L('Überspringen', 'Skip'), 'bSkip', { id: t.id }, 'sm') + '</div></div>';
   }).join('') : '<p class="muted">' + L('Nichts fällig. Ein Nachfassen wird nach 2 Werktagen ohne Antwort vorbereitet.', 'Nothing due. A follow-up is prepared after 2 business days without a reply.') + '</p>') + '</div>';
   var waiting = '<div class="card" id="waiting"><h2>' + L('Wartet auf Antwort', 'Awaiting reply') + ' (' + wait.length + ')</h2>' + (wait.length ? '<table><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Versuch', 'Attempt') + '</th><th>' + L('Frist', 'Due') + '</th></tr></thead><tbody>' +
     wait.map(function (c) { return '<tr><td>' + h(c.name) + '</td><td>' + c.attempts + '</td><td>' + (c.due_at ? RM.fmtD(c.due_at) : '–') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') + '</div>';
   var verify = '<div class="card" id="verifyinbox"><h2>' + L('Kontakt prüfen', 'Verify contact') + ' (' + ver.length + ')</h2>' + (ver.length ? ver.map(function (c) {
     var t = vtasks.filter(function (x) { return x.candidate_id === c.id; })[0];
-    return '<div class="row" style="padding:5px 0;border-bottom:1px solid var(--line)"><b>' + h(c.name) + '</b>' + stTag(c.state) + '<span class="small muted">' + h(t && t.draft ? (CLS[t.draft] ? L(CLS[t.draft][0], CLS[t.draft][1]) : t.draft) : L('Zweimal ohne Antwort', 'Two attempts without reply')) + '</span><span class="spacer"></span>' + (t ? U.btn(L('Erledigt', 'Done'), 'bTaskDone', { id: t.id }, 'sm') : '') + '</div>';
+    return '<div class="row" style="padding:5px 0;border-bottom:1px solid var(--line)"><b>' + h(c.name) + '</b>' + stTag(c.state) + '<span class="small muted">' + h(t && t.draft ? (CLS[t.draft] ? L(CLS[t.draft][0], CLS[t.draft][1]) : t.draft) : L('Zweimal ohne Antwort', 'Two attempts without reply')) + '</span><span class="spacer"></span>' + U.btn(L('Kontaktdaten suchen', 'Find contact data'), 'bFindContact', { id: c.id }, 'sm ghost') + ' ' + (t ? U.btn(L('Erledigt', 'Done'), 'bTaskDone', { id: t.id }, 'sm') : '') + '</div>';
   }).join('') : '<p class="muted">–</p>') + '</div>';
-  var templates = '<div class="card" id="templates"><h2>' + L('Vorlagen', 'Templates') + '</h2><p class="small muted">' + L('Die Entwürfe erzeugt die Engine (Deutsch oder Englisch je Person) und hängt einen Abmelde-Link an. Vorlagen lassen sich in dieser Version noch nicht bearbeiten.', 'The engine creates the drafts (German or English per person) and appends an unsubscribe link. Templates cannot be edited in this version yet.') + '</p></div>';
-  return '<h1>' + L('Ansprache & Nachfassen', 'Contact & follow-up') + '</h1>' + people + approval + followups + waiting + verify + templates;
+  var templates = BE.tplCard(D);
+  var cOpts = D.cands.filter(function (c) { return c.state !== 'dnc'; }).map(function (c) { return '<option value="' + c.id + '">' + h(c.name) + '</option>'; }).join('');
+  var appts = '<div class="card" id="appts"><h2>' + L('Termine', 'Appointments') + ' (' + D.appts.length + ')</h2><div class="row"><select id="ba-c" style="width:auto">' + cOpts + '</select><input type="datetime-local" id="ba-t" style="width:auto"><input id="ba-m" value="30" style="width:70px" aria-label="minutes"><span class="small muted">min</span><button class="btn pri sm" data-a="bAppt">' + L('Termin buchen', 'Book') + '</button></div>' +
+    '<p class="small muted">' + L('Mo–Fr 8–18 Uhr (Berlin), ohne Feiertage und Mittagspause 12–13 Uhr. Der Kalender wird auf Konflikte geprüft.', 'Mon–Fri 8–18 (Berlin), no holidays, no lunch 12–13. The calendar is checked for conflicts.') + '</p>' +
+    (D.appts.length ? '<table><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Zeit', 'Time') + '</th><th>' + L('Status', 'Status') + '</th><th></th></tr></thead><tbody>' + D.appts.map(function (a) {
+      return '<tr><td>' + h(a.cand_name) + '</td><td>' + RM.fmtDT(a.start_at) + '</td><td>' + U.tag(a.state, a.state === 'booked' ? 'info' : a.state === 'done' ? 'ok' : a.state === 'no_show' ? 'bad' : '') + '</td><td>' + (a.state === 'booked' ? U.btn(L('Fand statt', 'Happened'), 'bApptDone', { id: a.id }, 'sm') + U.btn(L('Nicht erschienen', 'No-show'), 'bApptNo', { id: a.id }, 'sm') + U.btn(L('Absagen', 'Cancel'), 'bApptCancel', { id: a.id }, 'sm') : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') + '</div>';
+  return '<h1>' + L('Ansprache & Nachfassen', 'Contact & follow-up') + '</h1>' + people + approval + followups + appts + waiting + verify + BE.offersCard(D) + templates;
 };
 RM.CHG.bdraft = function (el) { BE.drafts[(el.dataset.id.charAt(0) === 't' ? '' : 'm') + el.dataset.id] = el.value; };
-RM.ACT.bposNew = function () { var t = val('bpos-t'); if (t) BE.act(BE.api('POST', '/api/positions', { title: t }), L('Stelle angelegt', 'Role created')); };
+RM.ACT.bposNew = function () { var t = val('bpos-t'); if (t) BE.act(BE.api('POST', '/api/positions', { title: t }), L('Stelle angelegt', 'Role created'), ['bpos-t']); };
 RM.ACT.bcandNew = function () {
   var b = { name: val('bc-name'), prof: val('bc-prof'), email: val('bc-email'), mobile: val('bc-mobile'), source: val('bc-source') };
   if (!b.name) return RM.toast('warn', L('Name fehlt', 'Name missing'));
   if (!b.email) delete b.email; if (!b.mobile) delete b.mobile;
-  BE.act(BE.api('POST', '/api/candidates', b), L('Person hinzugefügt', 'Person added'));
+  BE.act(BE.api('POST', '/api/candidates', b), L('Person hinzugefügt', 'Person added'), ['bc-name', 'bc-email', 'bc-mobile']);
 };
 RM.ACT.bDraft = function (el) { var p = val('bpos'); BE.act(BE.api('POST', '/api/candidates/' + el.dataset.id + '/propose-first', p ? { position_id: +p } : {}), L('Entwurf liegt in „Zur Freigabe“', 'Draft is in "Approval"')); };
 RM.ACT.bDnc = function (el) { BE.act(BE.api('POST', '/api/dnc', { candidate_id: +el.dataset.id }), L('Auf die Nicht-kontaktieren-Liste gesetzt', 'Added to the do-not-contact list')); };
@@ -143,15 +161,17 @@ RM.V.replies = function () {
   return '<h1>' + L('Antworten', 'Replies') + '</h1><div class="note">' + L('Antworten kommen per E-Mail (IMAP) und WhatsApp herein. Jede Einordnung ist ein Vorschlag: Du bestätigst sie hier. Nach vielen gleichen Bestätigungen kann der Inhaber eine Regel anlegen.', 'Replies arrive by email (IMAP) and WhatsApp. Every classification is a proposal: you confirm it here. After many identical confirmations the owner can create a rule.') + '</div>' + list + done;
 };
 RM.ACT.bClassify = function (el) { var s = document.getElementById('bcls' + el.dataset.id); BE.act(BE.api('POST', '/api/replies/' + el.dataset.id + '/classify', { intent: s.value }), L('Einordnung gespeichert', 'Class saved')); };
-RM.ACT.bReply = function () { var c = val('br-c'), t = val('br-t'); if (!c || !t) return; BE.act(BE.api('POST', '/api/replies', { candidate_id: +c, text: t, channel: 'manual' }), function (r) { return L('Eingeordnet als: ', 'Classified as: ') + L(CLS[r.intent][0], CLS[r.intent][1]); }); };
+RM.ACT.bReply = function () { var c = val('br-c'), t = val('br-t'); if (!c || !t) return; BE.act(BE.api('POST', '/api/replies', { candidate_id: +c, text: t, channel: 'manual' }), function (r) { return L('Eingeordnet als: ', 'Classified as: ') + L(CLS[r.intent][0], CLS[r.intent][1]); }, ['br-t']); };
 
 /* ---------- Decisions and rules */
-RM.TABS.decisions = [['kill', 'Schalter', 'Controls'], ['suggestions', 'Vorschläge', 'Suggestions'], ['rules', 'Regeln', 'Rules'], ['memory', 'Gedächtnis', 'Memory']];
+RM.TABS.decisions = [['kill', 'Schalter', 'Controls'], ['suggestions', 'Vorschläge', 'Suggestions'], ['rules', 'Regeln', 'Rules'], ['memory', 'Gedächtnis', 'Memory'], ['team', 'Team', 'Team']];
 RM.V.decisions = function () {
   var D = BE.data; if (!D) return loading(L('Entscheidungen & Regeln', 'Decisions & rules'));
   var sg = D.suggestions.filter(function (s) { return s.state === 'open'; });
   var kill = '<div class="card" id="kill"><div class="row" style="justify-content:space-between"><div><b>' + L('Notausschalter', 'Kill switch') + '</b><div class="small muted">' + L('Alle Regeln aus, alles wieder manuell.', 'All rules off, everything manual again.') + '</div></div><label class="row"><input type="checkbox" class="switch" data-c="bkill"' + (D.state.kill ? ' checked' : '') + ' aria-label="kill switch"> ' + (D.state.kill ? U.tag(L('alles manuell', 'all manual'), 'bad') : U.tag(L('Regeln aktiv', 'rules active'), 'ok')) + '</label></div>' +
-    '<p class="small muted">' + L('Angemeldet als ', 'Signed in as ') + h(D.state.user.name) + ' (' + h(D.state.user.role) + '). ' + L('Regeln und Vorschläge annehmen darf nur der Inhaber.', 'Only the owner may accept suggestions and change rules.') + ' ' + U.btn(L('Abmelden', 'Sign out'), 'blogout', null, 'sm') + '</p></div>';
+    '<p class="small muted">' + L('Angemeldet als ', 'Signed in as ') + h(D.state.user.name) + ' (' + h(D.state.user.role) + '). ' + L('Regeln und Vorschläge annehmen darf nur der Inhaber.', 'Only the owner may accept suggestions and change rules.') + ' ' + U.btn(L('Abmelden', 'Sign out'), 'blogout', null, 'sm') + '</p>' +
+    '<div class="row"><label class="row"><input type="checkbox" class="switch" data-c="bllm"' + (D.state.use_llm ? ' checked' : '') + (D.state.llm_available && isOwner() ? '' : ' disabled') + ' aria-label="ai model"> <b>' + L('KI-Modell für Antworten und Bewertung', 'AI model for replies and scoring') + '</b></label>' +
+    '<span class="small muted">' + (D.state.llm_available ? L('Jede Einordnung bleibt ein Vorschlag. Fällt das Modell aus, gelten die eingebauten Regeln.', 'Every class stays a proposal. If the model fails, the built-in rules apply.') : L('Kein Schlüssel eingerichtet (ANTHROPIC_API_KEY).', 'No key configured (ANTHROPIC_API_KEY).')) + '</span></div>' + BE.apCard(D) + '</div>';
   var sug = '<div class="card" id="suggestions"><h2>' + L('Vorschläge', 'Suggestions') + ' (' + sg.length + ')</h2>' + (sg.length ? sg.map(function (s) {
     var off = /^switch_off/.test(s.kind);
     return '<div class="card" style="background:var(--panel2)"><b>' + (off ? L('Regel ausschalten?', 'Switch the rule off?') : L('Muster erkannt: ', 'Pattern found: ')) + '<code>' + h(s.kind) + ' / ' + h(s.prof) + '</code></b> ' + U.tag(s.evidence + '×', 'info') +
@@ -160,15 +180,17 @@ RM.V.decisions = function () {
       '<button class="btn pri sm" data-a="bSugOk" data-id="' + s.id + '"' + ownerOnly() + '>' + (off ? L('Regel ausschalten', 'Switch rule off') : L('Regel anlegen', 'Create rule')) + '</button>' + U.btn(L('Verwerfen', 'Dismiss'), 'bSugNo', { id: s.id }, 'sm') + '</div></div>';
   }).join('') : '<p class="muted">' + L('Noch keine Vorschläge. Ab 8 gleichen Freigaben in Folge schlägt die Engine eine Regel vor.', 'No suggestions yet. After 8 identical approvals in a row the engine suggests a rule.') + '</p>') + '</div>';
   var sched = D.msgs.filter(function (m) { return m.state === 'scheduled'; });
-  var rules = '<div class="card" id="rules"><h2>' + L('Regeln', 'Rules') + ' (' + D.rules.length + ')</h2>' + (D.rules.length ? '<table><thead><tr><th>' + L('Regel', 'Rule') + '</th><th>' + L('Stufe', 'Level') + '</th><th>' + L('Aktiv', 'On') + '</th><th>' + L('Prüfen bis', 'Review by') + '</th></tr></thead><tbody>' + D.rules.map(function (r) {
-    return '<tr><td><code>' + h(r.kind) + ' / ' + h(r.prof) + '</code></td><td>' + r.level + '</td><td><input type="checkbox" class="switch" data-c="bpause" data-id="' + r.id + '"' + (r.paused ? '' : ' checked') + ownerOnly() + ' aria-label="rule active"></td><td>' + h(r.review_date || '') + '</td></tr>';
+  var rules = '<div class="card" id="rules"><h2>' + L('Regeln', 'Rules') + ' (' + D.rules.length + ')</h2>' + (D.rules.length ? '<table><thead><tr><th>' + L('Regel', 'Rule') + '</th><th>' + L('Stufe', 'Level') + '</th><th>' + L('Aktiv', 'On') + '</th><th>' + L('Prüfen bis', 'Review by') + '</th><th>' + L('Erledigt', 'Handled') + '</th><th>' + L('Überstimmt', 'Overridden') + '</th><th>' + L('Fehler', 'Errors') + '</th><th>' + L('Zeit gespart', 'Time saved') + '</th></tr></thead><tbody>' + D.rules.map(function (r) {
+    var st = (D.stats.rules.filter(function (x) { return x.id === r.id; })[0]) || {};
+    return '<tr><td><code>' + h(r.kind) + ' / ' + h(r.prof) + '</code></td><td>' + r.level + '</td><td><input type="checkbox" class="switch" data-c="bpause" data-id="' + r.id + '"' + (r.paused ? '' : ' checked') + ownerOnly() + ' aria-label="rule active"></td><td>' + h(r.review_date || '') + '</td><td>' + (st.handled || 0) + '</td><td>' + (st.overrides || 0) + '</td><td>' + (st.errors || 0) + '</td><td>' + (st.minutes_saved || 0) + ' min</td></tr>';
   }).join('') + '</tbody></table>' : '<p class="muted">–</p>') +
     (sched.length ? '<h3 style="margin-top:12px">' + L('Automatische Aktionen mit Rückgängig-Frist', 'Automatic actions with an undo window') + '</h3><table><tbody>' + sched.map(function (m) { return '<tr><td>' + h(m.cand_name) + '</td><td>' + L('sendet um ', 'sends at ') + RM.fmtDT(m.send_after) + '</td><td>' + U.btn(L('Rückgängig', 'Undo'), 'bUndo', { id: m.id }, 'sm') + '</td></tr>'; }).join('') + '</tbody></table>' : '') + '</div>';
-  var memory = '<div class="card" id="memory"><div class="row" style="justify-content:space-between"><h2>' + L('Entscheidungsgedächtnis', 'Decision memory') + ' (' + D.decisions.length + ')</h2><span>' + U.btn(L('Exportieren (JSON)', 'Export (JSON)'), 'bExport', null, 'sm') + (D.decisions.length ? U.btn(L('Alle löschen', 'Delete all'), 'bMemClear', null, 'sm danger') : '') + '</span></div>' +
+  var memory = '<div class="card" id="memory"><div class="row" style="justify-content:space-between"><h2>' + L('Entscheidungsgedächtnis', 'Decision memory') + ' (' + D.decisions.length + ')</h2><span>' + U.btn(L('Exportieren (JSON)', 'Export (JSON)'), 'bExport', null, 'sm') + (D.decisions.length ? '<button class="btn sm danger" data-a="bMemClear"' + (D.state.user.role === 'owner' ? '' : ' disabled title="' + h(L('Nur der Inhaber', 'Owner only')) + '"') + '>' + L('Alle löschen', 'Delete all') + '</button>' : '') + '</span></div>' +
     '<p class="small muted">' + L('Gespeichert werden nur Art, Zusammenhang und Ergebnis, keine Nachrichtentexte.', 'Only the kind, context and result are stored, no message texts.') + '</p>' + (D.decisions.length ? '<table><thead><tr><th>' + L('Art', 'Kind') + '</th><th>' + L('Gruppe', 'Group') + '</th><th>' + L('Kanal', 'Channel') + '</th><th>' + L('Ergebnis', 'Outcome') + '</th><th>' + L('Zeit', 'Time') + '</th></tr></thead><tbody>' + D.decisions.slice().reverse().slice(0, 40).map(function (d) {
       return '<tr><td><code>' + h(d.kind) + '</code></td><td>' + h(d.prof) + '</td><td>' + h(d.channel) + '</td><td>' + U.tag(d.outcome, d.outcome === 'accepted' ? 'ok' : d.outcome === 'rejected' ? 'bad' : 'warn') + '</td><td class="small muted">' + RM.fmtDT(d.created_at) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') + '</div>';
-  return '<h1>' + L('Entscheidungen & Regeln', 'Decisions & rules') + '</h1>' + kill + sug + rules + memory;
+  return '<h1>' + L('Entscheidungen & Regeln', 'Decisions & rules') + '</h1>' + kill + sug + rules + memory + BE.teamCard(D);
 };
+RM.CHG.bllm = function (el) { BE.act(BE.api('POST', '/api/settings', { use_llm: el.checked ? 1 : 0 })); };
 RM.CHG.bkill = function (el) { BE.act(BE.api('POST', '/api/kill', { on: el.checked })); };
 RM.CHG.bpause = function (el) { BE.act(BE.api('POST', '/api/rules/' + el.dataset.id + '/pause', { paused: !el.checked })); };
 RM.ACT.bSugOk = function (el) { var s = document.getElementById('bsl' + el.dataset.id); BE.act(BE.api('POST', '/api/suggestions/' + el.dataset.id + '/accept', { level: s ? +s.value : 2 }), L('Regel angelegt', 'Rule created')); };
@@ -178,25 +200,78 @@ RM.ACT.bMemClear = function () { BE.act(BE.api('DELETE', '/api/decisions'), L('G
 RM.ACT.bExport = function () { BE.api('GET', '/api/export/decisions').then(function (j) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' })); a.download = 'decisions-and-rules.json'; a.click(); }); };
 
 /* ---------- Usage */
+RM.TABS.usage = [['usage-table', 'Verbrauch', 'Usage'], ['prices', 'Preise', 'Prices'], ['invoice', 'Rechnung', 'Invoice'], ['usagelog', 'Protokoll', 'Log']];
 RM.V.usage = function () {
   var D = BE.data; if (!D) return loading(L('Nutzung & Rechnungen', 'Usage & billing'));
   var rows = D.usage.rows, by = D.usage.by_integration;
   var table = '<div class="card" id="usage-table"><h2>' + L('Verbrauch nach Anbieter', 'Usage by provider') + '</h2>' + (by.length ? '<table><thead><tr><th>' + L('Anbieter', 'Provider') + '</th><th>' + L('Aufrufe', 'Calls') + '</th><th>' + L('Geschätzte Kosten', 'Estimated cost') + '</th></tr></thead><tbody>' + by.map(function (b) { return '<tr><td>' + h(b.integration) + '</td><td>' + b.calls + '</td><td>' + RM.eur(b.cents / 100) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Noch kein Verbrauch.', 'No usage yet.') + '</p>') +
     '<p class="small muted">' + L('Jeder kostenpflichtige Aufruf wird vor dem Aufruf erfasst. Schlägt die Erfassung fehl, findet der Aufruf nicht statt. Die Protokolle enthalten nur Kennungen, keine Kandidatentexte.', 'Every billable call is recorded before the call. If recording fails, the call is not made. The records hold identifiers only, no candidate text.') + '</p></div>';
-  var inv = '<div class="card" id="invoice"><h2>' + L('Rechnung', 'Invoice') + '</h2>' + simNote() + '</div>';
+  var inv = BE.invoiceCard(D) + BE.pricesCard(D);
   var log = '<div class="card" id="usagelog"><h2>' + L('Protokoll (nur anhängen)', 'Log (append only)') + ' (' + rows.length + ')</h2>' + (rows.length ? '<table><thead><tr><th>#</th><th>' + L('Anbieter', 'Provider') + '</th><th>' + L('Einheit', 'Unit') + '</th><th>' + L('Kennung', 'Reference') + '</th><th>' + L('Ergebnis', 'Result') + '</th><th>' + L('Zeit', 'Time') + '</th></tr></thead><tbody>' + rows.slice().reverse().slice(0, 60).map(function (r) {
     return '<tr><td>' + r.id + '</td><td>' + h(r.integration) + '</td><td>' + h(r.unit) + '</td><td class="small muted">' + h(r.ref) + '</td><td>' + U.tag(r.last_state, r.last_state === 'done' ? 'ok' : r.last_state === 'failed' ? 'bad' : 'warn') + '</td><td class="small muted">' + RM.fmtDT(r.created_at) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') + '</div>';
   return '<h1>' + L('Nutzung & Rechnungen', 'Usage & billing') + '</h1>' + table + inv + log;
 };
 
+
+RM.ACT.bRegister = function (el) { BE.act(BE.api('POST', '/api/candidates/' + el.dataset.id + '/verify-register', {}), function (r) { return r.status === 'verified' ? L('Im Register gefunden und aktiv', 'Found in the register and active') : L('Register-Prüfung: ', 'Register check: ') + r.status; }); };
+RM.ACT.bPubs = function (el) { BE.api('GET', '/api/candidates/' + el.dataset.id + '/publications').then(function (r) { BE.pubs[el.dataset.id] = r.publications || []; return BE.sync(); }).catch(function (e) { RM.toast('bad', e.message); }); };
+RM.ACT.bAppt = function () {
+  var c = val('ba-c'), t = val('ba-t'); if (!c || !t) return RM.toast('warn', L('Person und Zeit wählen', 'Choose a person and a time'));
+  BE.act(BE.api('POST', '/api/candidates/' + c + '/appointments', { start: new Date(t).toISOString(), minutes: +val('ba-m') || 30 }), L('Termin gebucht und im Kalender eingetragen', 'Booked and added to the calendar'), ['ba-t']);
+};
+RM.ACT.bApptCancel = function (el) { BE.act(BE.api('POST', '/api/appointments/' + el.dataset.id + '/cancel', {}), L('Abgesagt, Kalendereintrag gelöscht', 'Cancelled, calendar entry removed')); };
+RM.ACT.bApptDone = function (el) { BE.act(BE.api('POST', '/api/appointments/' + el.dataset.id + '/outcome', { state: 'done' })); };
+RM.ACT.bApptNo = function (el) { BE.act(BE.api('POST', '/api/appointments/' + el.dataset.id + '/outcome', { state: 'no_show' })); };
+
+/* ---------- Roles: details and matching */
+RM.TABS.roles = [['rlist', 'Stellen', 'Roles'], ['rmatch', 'Kandidaten finden', 'Find candidates']];
+var RF = [['specialty', 'Fachrichtung', 'Specialty'], ['hours', 'Stunden', 'Hours'], ['salary', 'Gehalt', 'Salary'], ['must_have', 'Muss (Komma-getrennt)', 'Must-have (comma separated)'], ['nice_have', 'Wunsch', 'Nice to have']];
+RM.V.roles = function () {
+  var D = BE.data; if (!D) return loading(L('Stellen', 'Roles'));
+  var list = '<div class="card" id="rlist"><h2>' + L('Stellen', 'Roles') + ' (' + D.positions.length + ')</h2><div class="row"><input id="bpos-t" placeholder="' + h(L('Neue Stelle, z. B. Fachärztin Innere Medizin', 'New role, e.g. Internist')) + '" style="flex:1"><button class="btn sm" data-a="bposNew">' + L('Stelle anlegen', 'Create role') + '</button></div>' +
+    D.positions.map(function (p) {
+      return '<div class="card" style="background:var(--panel2)"><div class="row" style="justify-content:space-between"><b>' + h(p.title) + '</b>' + U.tag(p.state, p.state === 'open' ? 'ok' : '') + '</div><div class="row">' +
+        RF.map(function (f) { return '<label class="f" style="flex:1;min-width:140px"><span>' + L(f[1], f[2]) + '</span><input id="rp' + p.id + '-' + f[0] + '" value="' + h(p[f[0]] || '') + '"></label>'; }).join('') + '</div><div class="row" style="margin-top:6px">' + U.btn(L('Speichern', 'Save'), 'bPosSave', { id: p.id }, 'pri sm') + '</div></div>';
+    }).join('') + (D.positions.length ? '' : '<p class="muted">' + L('Noch keine Stellen.', 'No roles yet.') + '</p>') + '</div>';
+  var rs = BE.match && BE.match.results || [];
+  var match = '<div class="card" id="rmatch"><h2>' + L('Kandidaten finden', 'Find candidates') + '</h2><p class="small muted">' + L('Websuche, Duplikate werden übersprungen, fehlende Muss-Kriterien filtern aus, das KI-Modell bewertet (wenn aktiviert unter Entscheidungen & Regeln). Jede Person bekommt eine Quelle.', 'Web search, duplicates are skipped, a missing must-have filters out, the AI model scores (when switched on under Decisions & rules). Every person gets a source.') + '</p>' +
+    '<div class="row"><select id="bm-p" style="width:auto">' + D.positions.map(function (p) { return '<option value="' + p.id + '">' + h(p.title) + '</option>'; }).join('') + '</select><input id="bm-q" placeholder="' + h(L('Suche, z. B. Internist Düsseldorf', 'Query, e.g. Internist Düsseldorf')) + '" style="flex:1"><select id="bm-prof" style="width:auto"><option value="doctor">' + L('Arzt', 'Doctor') + '</option><option value="mfa">MFA</option></select><button class="btn pri sm" data-a="bMatch">' + L('Suchen', 'Search') + '</button></div>' +
+    (BE.match ? (rs.length ? '<table style="margin-top:8px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Ergebnis', 'Result') + '</th><th>' + L('Passung', 'Fit') + '</th><th>' + L('Grund', 'Reason') + '</th></tr></thead><tbody>' + rs.map(function (x) {
+      return '<tr><td>' + h(x.name) + '</td><td>' + (x.skipped ? U.tag(L('Duplikat, übersprungen', 'Duplicate, skipped'), '') : stTag(x.state)) + '</td><td>' + (x.score != null ? x.score : '–') + '</td><td class="small muted">' + h(x.reason || '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine Treffer.', 'No results.') + '</p>') : '') + '</div>';
+  return '<h1>' + L('Stellen', 'Roles') + '</h1>' + list + match;
+};
+RM.ACT.bPosSave = function (el) { var id = el.dataset.id, b = {}; RF.forEach(function (f) { b[f[0]] = val('rp' + id + '-' + f[0]); }); BE.act(BE.api('POST', '/api/positions/' + id + '/update', b), L('Gespeichert', 'Saved')); };
+RM.ACT.bMatch = function () {
+  var p = val('bm-p'); if (!p) return RM.toast('warn', L('Zuerst eine Stelle anlegen', 'Create a role first'));
+  RM.toast('info', L('Suche läuft …', 'Searching …'));
+  BE.api('POST', '/api/positions/' + p + '/match', { q: val('bm-q'), prof: val('bm-prof') }).then(function (r) { BE.match = r; return BE.sync(); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+
+/* ---------- Contracts: owner only */
+RM.V.contracts = function () {
+  var D = BE.data; if (!D) return loading(L('Verträge', 'Contracts'));
+  if (!D.contracts) return '<h1>' + L('Verträge', 'Contracts') + '</h1><div class="card"><div class="note">' + L('Verträge sieht und verwaltet nur der Inhaber.', 'Only the owner sees and manages contracts.') + '</div></div>';
+  var opts = D.cands.map(function (c) { return '<option value="' + c.id + '">' + h(c.name) + '</option>'; }).join('');
+  var docs = '<div class="card" id="vault-docs"><h2>' + L('Dokumente', 'Documents') + ' (' + D.contracts.length + ')</h2><div class="row"><select id="bk-c" style="width:auto">' + opts + '</select><input id="bk-t" placeholder="' + h(L('Titel, z. B. Arbeitsvertrag', 'Title, e.g. Employment contract')) + '" style="flex:1"><button class="btn pri sm" data-a="bContractNew">' + L('Anlegen', 'Create') + '</button></div>' +
+    (D.contracts.length ? '<table style="margin-top:8px"><thead><tr><th>' + L('Titel', 'Title') + '</th><th>' + L('Status', 'Status') + '</th><th>' + L('Signiert', 'Signed') + '</th><th></th></tr></thead><tbody>' + D.contracts.map(function (c) {
+      return '<tr><td>' + h(c.title) + '</td><td>' + U.tag(c.state, c.state === 'signed' ? 'ok' : 'info') + '</td><td class="small muted">' + (c.signed_at ? RM.fmtDT(c.signed_at) : '–') + '</td><td>' + (c.state === 'draft' ? U.btn(L('Signieren', 'Sign'), 'bContractSign', { id: c.id }, 'pri sm') : '') + U.btn(L('Exportieren (Wasserzeichen)', 'Export (watermarked)'), 'bContractExport', { id: c.id }, 'sm') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') + '</div>';
+  var aud = '<div class="card" id="vault-audit"><h2>' + L('Protokoll', 'Audit log') + '</h2><p class="small muted">' + L('Anlegen, Signieren und Exportieren werden mit Person und Zeit protokolliert (Einstellungen: Audit).', 'Creating, signing and exporting are logged with person and time.') + '</p></div>';
+  return '<h1>' + L('Verträge', 'Contracts') + '</h1>' + docs + aud;
+};
+RM.ACT.bContractNew = function () { var c = val('bk-c'), t = val('bk-t'); if (!c || !t) return; BE.act(BE.api('POST', '/api/contracts', { candidate_id: +c, title: t, kind: 'employment' }), L('Angelegt', 'Created'), ['bk-t']); };
+RM.ACT.bContractSign = function (el) { BE.act(BE.api('POST', '/api/contracts/' + el.dataset.id + '/sign', {}), function (r) { return L('Signiert, Zeitstempel ', 'Signed, timestamp ') + r.timestamp; }); };
+RM.ACT.bContractExport = function (el) {
+  BE.api('POST', '/api/contracts/' + el.dataset.id + '/export', {}).then(function (r) { var a = document.createElement('a'); a.href = 'data:text/plain;base64,' + r.content_b64; a.download = 'contract-' + el.dataset.id + '.txt'; a.click(); RM.toast('ok', L('Exportiert: ', 'Exported: ') + r.watermark); return BE.sync(); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+
 /* ---------- the other pages stay simulated, and say so */
-['overview', 'roles', 'search', 'ads', 'pipeline', 'contracts', 'metrics', 'settings'].forEach(function (v) {
+['overview', 'search', 'ads', 'pipeline', 'metrics', 'settings'].forEach(function (v) {
   var f = RM.V[v]; if (!f) return; RM.V[v] = function () { return simNote() + f.apply(this, arguments); };
 });
 
 /* ---------- keep data fresh: on navigation, and every 15 s while nothing is being typed */
-var nav = RM.ACT.nav; RM.ACT.nav = function (el, e) { nav(el, e); if (BE.token) BE.sync(); };
-setInterval(function () { var a = document.activeElement; if (BE.token && BE.data && !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) BE.sync(); }, 15000);
-var start = function () { if (BE.token) BE.sync(); };
+var nav = RM.ACT.nav; RM.ACT.nav = function (el, e) { nav(el, e); if (BE.token) BE.sync(true); };
+setInterval(function () { var a = document.activeElement; if (BE.token && BE.data && !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) BE.sync(true); }, 15000);
+var start = function () { if (BE.token) BE.sync(true); };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(start, 0); }); else setTimeout(start, 0);
 })();

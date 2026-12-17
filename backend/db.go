@@ -47,6 +47,87 @@ ALTER TABLE candidate ADD COLUMN pubs_json TEXT;
 CREATE TABLE suppression (hash TEXT PRIMARY KEY, reason TEXT, created_at TEXT);
 CREATE TABLE appointment (id INTEGER PRIMARY KEY, candidate_id INTEGER NOT NULL, kind TEXT, start_at TEXT NOT NULL, end_at TEXT NOT NULL, event_id TEXT, state TEXT NOT NULL DEFAULT 'booked', r24 INTEGER DEFAULT 0, r1 INTEGER DEFAULT 0, noshow_alerted INTEGER DEFAULT 0, created_at TEXT);
 CREATE TABLE contract (id INTEGER PRIMARY KEY, candidate_id INTEGER, title TEXT, kind TEXT, remote_id TEXT, state TEXT NOT NULL DEFAULT 'draft', hash TEXT, signed_at TEXT, created_at TEXT);
+`, `
+-- 3: encrypted secrets, scorecards, eligibility checklist, offers
+CREATE TABLE secret (name TEXT PRIMARY KEY, nonce BLOB NOT NULL, ct BLOB NOT NULL, last4 TEXT, updated_at TEXT);
+CREATE TABLE scorecard (id INTEGER PRIMARY KEY, candidate_id INTEGER NOT NULL, user_id INTEGER, scores TEXT NOT NULL, avg REAL NOT NULL, notes TEXT, created_at TEXT);
+CREATE TABLE eligibility (candidate_id INTEGER NOT NULL, item TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, done_at TEXT, PRIMARY KEY(candidate_id, item));
+CREATE TABLE offer (id INTEGER PRIMARY KEY, candidate_id INTEGER NOT NULL, position_id INTEGER, salary TEXT, start_date TEXT, valid_days INTEGER DEFAULT 7, state TEXT NOT NULL DEFAULT 'draft', sent_at TEXT, expires_at TEXT, warned INTEGER DEFAULT 0, created_at TEXT);
+`, `
+-- 4: invoices for validating the usage estimate
+CREATE TABLE invoice (id INTEGER PRIMARY KEY, integration TEXT NOT NULL, month TEXT NOT NULL, cents REAL NOT NULL, est_cents REAL NOT NULL, diff_pct REAL, state TEXT NOT NULL, created_at TEXT, UNIQUE(integration, month));
+-- 5: editable message templates
+CREATE TABLE template (kind TEXT NOT NULL, lang TEXT NOT NULL, body TEXT NOT NULL, updated_by INTEGER, updated_at TEXT, PRIMARY KEY(kind, lang));
+-- 6: named users (several per role, can be disabled); the two users from the environment are marked seeded
+ALTER TABLE user ADD COLUMN disabled INTEGER DEFAULT 0;
+ALTER TABLE user ADD COLUMN seeded INTEGER DEFAULT 0;
+ALTER TABLE user ADD COLUMN created_at TEXT;
+UPDATE user SET seeded=1;
+`, `
+-- 7: size of a human edit (share of changed words), for the accuracy metric
+ALTER TABLE decision ADD COLUMN edit_pct REAL;
+`, `
+-- 8: response time of each metered call (ms)
+ALTER TABLE usage_event ADD COLUMN ms INTEGER;
+`, `
+-- 9: when a candidate was rejected or declined (retention)
+ALTER TABLE candidate ADD COLUMN state_at TEXT;
+`, `
+-- 10: after the decision (AFT-1..4)
+CREATE TABLE aftercare (candidate_id INTEGER PRIMARY KEY, stage TEXT NOT NULL, start_date TEXT, notice_until TEXT, next_contact TEXT, updated_at TEXT);
+CREATE TABLE onboarding (candidate_id INTEGER NOT NULL, item TEXT NOT NULL, done INTEGER DEFAULT 0, done_at TEXT, PRIMARY KEY(candidate_id, item));
+CREATE TABLE talent_pool (candidate_id INTEGER PRIMARY KEY, consent_at TEXT NOT NULL, until TEXT NOT NULL, recontact_at TEXT, added_by INTEGER);
+`, `
+-- 11: a person may have many finished tasks of one kind over time; only one OPEN task of a kind at a time
+CREATE TABLE task_new (id INTEGER PRIMARY KEY, candidate_id INTEGER, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open', draft TEXT, created_at TEXT);
+INSERT INTO task_new SELECT id, candidate_id, kind, state, draft, created_at FROM task;
+DROP TABLE task;
+ALTER TABLE task_new RENAME TO task;
+CREATE UNIQUE INDEX task_one_open ON task(candidate_id, kind) WHERE state='open';
+`, `
+-- 12: saved searches (SRC-28) and search history (SRC-15)
+CREATE TABLE saved_search (id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL, uses INTEGER DEFAULT 0, last_used_at TEXT, created_by INTEGER, created_at TEXT);
+CREATE TABLE search_history (id INTEGER PRIMARY KEY, user_id INTEGER, q TEXT NOT NULL, hits INTEGER, created_at TEXT);
+`, `
+-- 13: duplicate detection (SRC-5): keys for cheap pairing, review queue, merge log (so a merge can be undone)
+ALTER TABLE candidate ADD COLUMN name_key TEXT;
+ALTER TABLE candidate ADD COLUMN phon_key TEXT;
+ALTER TABLE candidate ADD COLUMN mobile_norm TEXT;
+CREATE INDEX candidate_name_key ON candidate(name_key);
+CREATE INDEX candidate_phon_key ON candidate(phon_key);
+CREATE INDEX candidate_mobile_norm ON candidate(mobile_norm);
+CREATE INDEX candidate_email ON candidate(lower(email));
+CREATE TABLE name_token (candidate_id INTEGER NOT NULL, token TEXT NOT NULL, PRIMARY KEY(candidate_id, token));
+CREATE INDEX name_token_token ON name_token(token);
+CREATE TABLE dup_pair (id INTEGER PRIMARY KEY, a_id INTEGER NOT NULL, b_id INTEGER NOT NULL, verdict TEXT NOT NULL, reason TEXT, pairing TEXT, state TEXT NOT NULL DEFAULT 'open', merge_id INTEGER, decided_by INTEGER, decided_at TEXT, created_at TEXT, UNIQUE(a_id, b_id));
+CREATE TABLE merge_log (id INTEGER PRIMARY KEY, keep_id INTEGER NOT NULL, dropped_id INTEGER NOT NULL, dropped TEXT NOT NULL, before_keep TEXT NOT NULL, taken TEXT, moved TEXT NOT NULL, keyed TEXT NOT NULL, by_user INTEGER, created_at TEXT, undone INTEGER DEFAULT 0);
+`, `
+-- 14: the candidate profile (SRC-25) and the search defaults of a role (SRC-17, SRC-19)
+ALTER TABLE candidate ADD COLUMN title TEXT;
+ALTER TABLE candidate ADD COLUMN specialty TEXT;
+ALTER TABLE candidate ADD COLUMN employer TEXT;
+ALTER TABLE candidate ADD COLUMN town TEXT;
+ALTER TABLE candidate ADD COLUMN languages TEXT;
+ALTER TABLE candidate ADD COLUMN own_practice TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE candidate ADD COLUMN notes TEXT;
+ALTER TABLE position ADD COLUMN radius_km INTEGER;
+ALTER TABLE position ADD COLUMN centre TEXT;
+ALTER TABLE position ADD COLUMN own_practice TEXT NOT NULL DEFAULT 'any';
+`, `
+-- 15: results from outside are saved only when a person adds them; saving starts the information-duty clock (spec 7)
+ALTER TABLE candidate ADD COLUMN info_due_at TEXT;
+ALTER TABLE candidate ADD COLUMN info_sent_at TEXT;
+ALTER TABLE candidate ADD COLUMN legal_basis TEXT;
+ALTER TABLE candidate ADD COLUMN badges TEXT;
+`, `
+-- 16: alerts for new matches of a saved search
+ALTER TABLE saved_search ADD COLUMN notify INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE saved_search ADD COLUMN seen_ids TEXT NOT NULL DEFAULT '[]';
+`, `
+-- 17: a model's second opinion on a duplicate pair (never decides, never merges)
+ALTER TABLE dup_pair ADD COLUMN ai_verdict TEXT;
+ALTER TABLE dup_pair ADD COLUMN ai_reason TEXT;
+ALTER TABLE dup_pair ADD COLUMN ai_at TEXT;
 `}
 
 const schemaVersion = 1

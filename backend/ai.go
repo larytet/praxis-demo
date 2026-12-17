@@ -50,7 +50,7 @@ func jsonObject(s string, v any) error {
 
 // llmOn: a model is used when the owner switched it on (setting use_llm) and a key or an explicit base URL exists.
 func (a *App) llmOn() bool {
-	return a.settingInt("use_llm", 0) == 1 && (env("ANTHROPIC_API_KEY", "") != "" || env("LLM_BASE", "") != "")
+	return a.settingInt("use_llm", 0) == 1 && a.llmAvailable()
 }
 
 var validIntent = map[string]bool{"interested": true, "not_relevant": true, "not_looking": true, "call_later": true, "no_such_person": true, "email_invalid": true, "left_practice": true, "out_of_office": true, "unknown": true}
@@ -217,4 +217,22 @@ func (a *App) suppressed(email, mobile string) bool {
 		}
 	}
 	return false
+}
+
+func (a *App) llmAvailable() bool {
+	return a.cred("ANTHROPIC_API_KEY", "") != "" || env("LLM_BASE", "") != ""
+}
+
+// authorSearch: people in a publication database (OpenAlex authors) with their last known institution (SRC-22). Doctors only.
+func (ad *Adapters) authorSearch(ctx context.Context, q string) ([]map[string]any, error) {
+	res, err := ad.do(ctx, "publications", q, "GET", fmt.Sprintf("%s/openalex/authors?search=%s", ad.base["publications"], url.QueryEscape(q)), nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []map[string]any
+	for _, r := range list(res.JSON["results"]) {
+		inst, _ := r["last_known_institution"].(map[string]any)
+		out = append(out, map[string]any{"name": r["display_name"], "orcid": r["orcid"], "employer": inst["display_name"]})
+	}
+	return out, nil
 }

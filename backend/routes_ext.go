@@ -45,6 +45,8 @@ func (a *App) routesExt() []route {
 				a.run("UPDATE position SET "+k+"=? WHERE id=?", s, num(p, "id"))
 			}
 		}
+		checkPositionSearch(r.Body)
+		a.setPositionSearch(num(p, "id"), r.Body)
 		a.audit(actor(r), "position_updated", Row{"id": num(p, "id")})
 		return a.posOr404(r.P["id"])
 	})
@@ -98,6 +100,7 @@ func (a *App) routesExt() []route {
 			}
 			id := newCandidateRow(a, name, prof, "", "", "", link, rid(), false, score)
 			a.run("UPDATE candidate SET state=?, score_reason=? WHERE id=?", state, reason, id)
+			a.startInfoDuty(id, []string{"google"}) // saving a person found outside starts the information-duty clock, as when a person adds a result
 			a.run("INSERT OR IGNORE INTO candidate_position VALUES (?,?)", id, num(pos, "id"))
 			out = append(out, Row{"id": id, "name": name, "state": state, "score": score, "reason": reason})
 		}

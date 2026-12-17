@@ -2,7 +2,7 @@
 #   podman play kube e2e/sims-pod.yaml          or          kubectl apply -f e2e/sims-pod.yaml
 # Build the image first:  docker build -t praxis-sim e2e/sim
 # Ports (inside the pod and on the pod's service): google 9101, meta 9102, whatsapp 9103, linkedin 9104, jobboards 9105,
-#   llm 9106, calendar 9107, vault 9108, registers 9109, publications 9110. Point the app at http://<pod>:<port>.
+#   llm 9106, calendar 9107, vault 9108, registers 9109, publications 9110, emailfinder 9111, phonedir 9112. Point the app at http://<pod>:<port>.
 apiVersion: v1
 kind: Pod
 metadata: { name: praxis-sims, labels: { app: praxis-sims } }
@@ -68,6 +68,18 @@ spec:
       env: [{ name: SERVICES, value: publications }, { name: PORT, value: "9110" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
       ports: [{ containerPort: 9110 }]
       readinessProbe: { httpGet: { path: /healthz, port: 9110 } }
+    - name: emailfinder
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: emailfinder }, { name: PORT, value: "9111" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9111 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9111 } }
+    - name: phonedir
+      image: praxis-sim
+      imagePullPolicy: IfNotPresent
+      env: [{ name: SERVICES, value: phonedir }, { name: PORT, value: "9112" }, { name: WEBHOOK_BASE, value: "http://praxis-app:8080/webhooks" }]
+      ports: [{ containerPort: 9112 }]
+      readinessProbe: { httpGet: { path: /healthz, port: 9112 } }
 ---
 apiVersion: v1
 kind: Service
@@ -85,3 +97,5 @@ spec:
     - { name: vault, port: 9108 }
     - { name: registers, port: 9109 }
     - { name: publications, port: 9110 }
+    - { name: emailfinder, port: 9111 }
+    - { name: phonedir, port: 9112 }

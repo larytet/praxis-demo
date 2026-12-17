@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,8 +37,8 @@ func newAdapters(app *App) *Adapters {
 	return &Adapters{app: app, hc: &http.Client{}, base: map[string]string{
 		"google": env("GOOGLE_BASE", "https://www.googleapis.com"), "meta": env("META_BASE", "https://graph.facebook.com"),
 		"whatsapp": env("WHATSAPP_BASE", "https://graph.facebook.com"), "linkedin": env("LINKEDIN_BASE", "https://api.linkedin.com"),
-		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid"),
-		"llm":       env("LLM_BASE", "https://api.anthropic.com"), "calendar": env("CALENDAR_BASE", "https://www.googleapis.com"), "vault": env("VAULT_BASE", "https://vault.invalid"),
+		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid"), "emailfinder": env("EMAILFINDER_BASE", "https://emailfinder.invalid"), "phonedir": env("PHONEDIR_BASE", "https://phonedir.invalid"),
+		"llm": env("LLM_BASE", "https://api.anthropic.com"), "calendar": env("CALENDAR_BASE", "https://www.googleapis.com"), "vault": env("VAULT_BASE", "https://vault.invalid"),
 		"registers": env("REGISTERS_BASE", "https://registers.invalid"), "publications": env("PUBLICATIONS_BASE", "https://eutils.ncbi.nlm.nih.gov")}}
 }
 
@@ -59,9 +60,9 @@ func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, 
 			defer cancel()
 			req, _ := http.NewRequestWithContext(rctx, method, u, rd)
 			req.Header.Set("content-type", "application/json")
-			req.Header.Set("authorization", "Bearer "+env(strings.ToUpper(integration)+"_TOKEN", "none"))
+			req.Header.Set("authorization", "Bearer "+ad.app.cred(strings.ToUpper(integration)+"_TOKEN", "none"))
 			if integration == "llm" { // Anthropic Messages API
-				req.Header.Set("x-api-key", env("ANTHROPIC_API_KEY", "none"))
+				req.Header.Set("x-api-key", ad.app.cred("ANTHROPIC_API_KEY", "none"))
 				req.Header.Set("anthropic-version", "2023-06-01")
 			}
 			r, err := ad.hc.Do(req)
@@ -101,12 +102,12 @@ func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, 
 }
 
 func (ad *Adapters) googleSearch(ctx context.Context, q, ref string) (*HTTPResult, error) {
-	return ad.do(ctx, "google", ref, "GET", fmt.Sprintf("%s/customsearch/v1?q=%s&cx=%s&key=%s", ad.base["google"], url.QueryEscape(q), env("GOOGLE_CX", "cx"), env("GOOGLE_KEY", "key")), nil)
+	return ad.do(ctx, "google", ref, "GET", fmt.Sprintf("%s/customsearch/v1?q=%s&cx=%s&key=%s", ad.base["google"], url.QueryEscape(q), ad.app.cred("GOOGLE_CX", "cx"), ad.app.cred("GOOGLE_KEY", "key")), nil)
 }
 func (ad *Adapters) waSend(ctx context.Context, to string, payload map[string]any, ref string) (*HTTPResult, error) {
 	payload["messaging_product"] = "whatsapp"
 	payload["to"] = to
-	return ad.do(ctx, "whatsapp", ref, "POST", fmt.Sprintf("%s/v21.0/%s/messages", ad.base["whatsapp"], env("WHATSAPP_PHONE_ID", "111")), payload)
+	return ad.do(ctx, "whatsapp", ref, "POST", fmt.Sprintf("%s/v21.0/%s/messages", ad.base["whatsapp"], ad.app.cred("WHATSAPP_PHONE_ID", "111")), payload)
 }
 func (ad *Adapters) metaCreateCampaign(ctx context.Context, name, ref string) (*HTTPResult, error) {
 	return ad.do(ctx, "meta", ref, "POST", fmt.Sprintf("%s/v21.0/act_%s/campaigns", ad.base["meta"], env("META_ACCOUNT", "1")),
@@ -128,16 +129,27 @@ func (ad *Adapters) boardApplicants(ctx context.Context, board string) (*HTTPRes
 // ---- email out: SMTP without auth or TLS (enough for GreenMail and an internal relay; production adds TLS and auth)
 func (ad *Adapters) smtpSend(ctx context.Context, ref, from, to, subject, text string, headers map[string]string) error {
 	_, err := ad.app.metered(ctx, "email", ref, 1, func() (any, error) {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(env("SMTP_HOST", "localhost"), env("SMTP_PORT", "25")), 10*time.Second)
+		host := env("SMTP_HOST", "localhost")
+		conn, err := dialMail(host, env("SMTP_PORT", "25"), env("SMTP_TLS", "") == "implicit")
 		if err != nil {
 			return nil, err
 		}
 		conn.SetDeadline(time.Now().Add(15 * time.Second))
-		c, err := smtp.NewClient(conn, env("SMTP_HOST", "localhost"))
+		c, err := smtp.NewClient(conn, host)
 		if err != nil {
 			return nil, err
 		}
 		defer c.Close()
+		if env("SMTP_TLS", "") == "starttls" {
+			if err := c.StartTLS(tlsConfig(host)); err != nil {
+				return nil, err
+			}
+		}
+		if user := ad.app.cred("SMTP_USER", ""); user != "" { // the password is only ever sent over TLS (PlainAuth refuses otherwise, except on localhost)
+			if err := c.Auth(smtp.PlainAuth("", user, ad.app.cred("SMTP_PASS", ""), host)); err != nil {
+				return nil, err
+			}
+		}
 		if err := c.Mail(from); err != nil {
 			return nil, err
 		}
@@ -169,7 +181,10 @@ func (ad *Adapters) smtpSend(ctx context.Context, ref, from, to, subject, text s
 }
 
 // ---- email in: minimal IMAP (LOGIN, SELECT, SEARCH UNSEEN, FETCH, STORE). Returns {from, text} of unseen messages.
-type inMail struct{ from, text string }
+type inMail struct {
+	from, text string
+	bounce     bool // a delivery-failure notice (mailer-daemon, postmaster, multipart/report), not a person's reply
+}
 
 type imapConn struct {
 	c   net.Conn
@@ -245,7 +260,7 @@ func (m *imapConn) cmd(c string) (lines []string, literals [][]byte, err error) 
 }
 
 func (ad *Adapters) imapFetchUnseen() ([]inMail, error) {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(os.Getenv("IMAP_HOST"), env("IMAP_PORT", "143")), 10*time.Second)
+	conn, err := dialMail(os.Getenv("IMAP_HOST"), env("IMAP_PORT", "143"), env("IMAP_TLS", "") == "1")
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +270,7 @@ func (ad *Adapters) imapFetchUnseen() ([]inMail, error) {
 	if _, err := m.readLine(); err != nil { // greeting
 		return nil, err
 	}
-	if _, _, err := m.cmd("LOGIN " + env("IMAP_USER", "recruiting@praxis.test") + " " + env("IMAP_PASS", "secret")); err != nil {
+	if _, _, err := m.cmd("LOGIN " + quoteIMAP(env("IMAP_USER", "recruiting@praxis.test")) + " " + quoteIMAP(ad.app.cred("IMAP_PASS", "secret"))); err != nil {
 		return nil, err
 	}
 	if _, _, err := m.cmd("SELECT INBOX"); err != nil {
@@ -286,9 +301,36 @@ func (ad *Adapters) imapFetchUnseen() ([]inMail, error) {
 			from = strings.ToLower(a.Address)
 		}
 		body, _ := io.ReadAll(msg.Body)
-		out = append(out, inMail{from, strings.TrimSpace(string(body))})
+		out = append(out, inMail{from, strings.TrimSpace(string(body)), isBounce(from, msg.Header)})
 		m.cmd("STORE " + id + " +FLAGS (\\Seen)")
 	}
 	m.cmd("LOGOUT")
 	return out, nil
+}
+
+// ---- mail over TLS. Certificates are verified unless TLS_INSECURE=1, which is for the self-signed test server only.
+func tlsConfig(host string) *tls.Config {
+	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: env("TLS_INSECURE", "") == "1"}
+}
+
+func dialMail(host, port string, implicitTLS bool) (net.Conn, error) {
+	d := &net.Dialer{Timeout: 10 * time.Second}
+	if implicitTLS {
+		return tls.DialWithDialer(d, "tcp", net.JoinHostPort(host, port), tlsConfig(host))
+	}
+	return d.Dial("tcp", net.JoinHostPort(host, port))
+}
+
+func quoteIMAP(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+// isBounce recognises a delivery-failure notice by its sender or its report type.
+func isBounce(from string, h mail.Header) bool {
+	local := from
+	if i := strings.IndexByte(from, '@'); i >= 0 {
+		local = from[:i]
+	}
+	ct := strings.ToLower(h.Get("Content-Type"))
+	return local == "mailer-daemon" || local == "postmaster" || strings.Contains(ct, "report-type=delivery-status") || strings.HasPrefix(strings.ToLower(h.Get("Auto-Submitted")), "auto-replied") && strings.Contains(strings.ToLower(h.Get("Subject")), "undeliver")
 }

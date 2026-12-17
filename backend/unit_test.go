@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"net/mail"
+	"net/textproto"
 	"os"
 	"strings"
 	"testing"
@@ -106,4 +108,79 @@ func TestSchemaNewerThanCode(t *testing.T) { // OPS-2
 		t.Errorf("must refuse, got %v", err)
 	}
 	_ = os.Remove(f)
+}
+
+func TestCSVCell(t *testing.T) {
+	for in, want := range map[string]string{"plain": "plain", "a,b": `"a,b"`, `say "hi"`: `"say ""hi"""`, "=SUM(A1)": "'=SUM(A1)", "+1": "'+1", "@x": "'@x"} {
+		if got := csvCell(in); got != want {
+			t.Errorf("csvCell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestQuoteIMAP(t *testing.T) {
+	for in, want := range map[string]string{"secret": `"secret"`, `pa"ss`: `"pa\"ss"`, `a\b`: `"a\\b"`, "with space": `"with space"`} {
+		if got := quoteIMAP(in); got != want {
+			t.Errorf("quoteIMAP(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestEditShare(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want float64
+	}{{"a b c d e", "a b c d e", 0}, {"a b c d e", "a b c d x", 0.2}, {"a b c d", "x y z w", 1}, {"", "", 0}, {"a b", "a b c d", 0.5}} {
+		if got := editShare(c.a, c.b); got < c.want-1e-9 || got > c.want+1e-9 {
+			t.Errorf("editShare(%q,%q)=%v want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestIsBounce(t *testing.T) {
+	h := func(kv ...string) mail.Header {
+		m := mail.Header{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[textproto.CanonicalMIMEHeaderKey(kv[i])] = []string{kv[i+1]}
+		}
+		return m
+	}
+	for _, c := range []struct {
+		from string
+		h    mail.Header
+		want bool
+	}{{"mailer-daemon@x.test", h(), true}, {"postmaster@x.test", h(), true}, {"a@x.test", h("Content-Type", "multipart/report; report-type=delivery-status; boundary=x"), true},
+		{"a@x.test", h("Subject", "Re: Stelle"), false}, {"mailer-daemonette@x.test", h(), false}} {
+		if got := isBounce(c.from, c.h); got != c.want {
+			t.Errorf("isBounce(%q)=%v want %v", c.from, got, c.want)
+		}
+	}
+}
+
+func TestKoelner(t *testing.T) {
+	same := [][]string{{"Meyer", "Maier", "Meier", "Mayer"}, {"Müller", "Mueller"}, {"Schmidt", "Schmitt"}, {"Weiß", "Weiss"}}
+	for _, g := range same {
+		for _, w := range g[1:] {
+			if koelner(g[0]) != koelner(w) {
+				t.Errorf("%s=%s but %s=%s", g[0], koelner(g[0]), w, koelner(w))
+			}
+		}
+	}
+	if koelner("Meier") == koelner("Schneider") {
+		t.Error("different names got the same code")
+	}
+	if got := koelner("Müller"); got != "657" {
+		t.Errorf("Müller = %s, want 657", got)
+	}
+}
+
+func TestMobileNorm(t *testing.T) {
+	for _, in := range []string{"0151 2345678", "+49 151 2345678", "0049 151 2345678", "(0151) 234-5678"} {
+		if got := mobileNorm(in); got != "491512345678" {
+			t.Errorf("mobileNorm(%q)=%q", in, got)
+		}
+	}
+	if mobileNorm("123") != "" {
+		t.Error("a short number must not count as a contact")
+	}
 }

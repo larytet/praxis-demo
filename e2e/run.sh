@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Usage: [SIMS=split] ./run.sh mock|backend|real [playwright args, e.g. --grep @smoke]
+# Usage: [SIMS=split] ./run.sh mock|backend|real|backup [playwright args, e.g. --grep @smoke]
 set -euo pipefail
 cd "$(dirname "$0")"
 phase="${1:-mock}"; shift || true
+if [ "$phase" = backup ]; then exec ./scripts/backup-restore.sh; fi   # backup/restore test: its own compose file
 mkdir -p report
 export PHASE="$phase"
 files="-f docker-compose.e2e.yml"

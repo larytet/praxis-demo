@@ -2,7 +2,7 @@
 // One image. SERVICES selects what a container simulates (one service per container in compose and in the pod),
 // or "all" to run everything on one port. Every container records requests and supports fault injection.
 //
-// Services: google, meta, whatsapp, linkedin, jobboards, llm, calendar, vault, registers, publications
+// Services: google, meta, whatsapp, linkedin, jobboards, llm, calendar, vault, registers, publications, emailfinder, phonedir
 // Control API (tests only, on every container):
 //   GET /__sim/requests          what the app sent          POST /__sim/reset
 //   POST /__sim/fault {service?, mode:"500"|"429"|"timeout"|"off"}   (no service = all)
@@ -49,6 +49,14 @@ function llmRespond(b) { // deterministic stand-in for a model: keyword rules ke
     const words = (s) => new Set(String(s).toLowerCase().match(/[a-zäöüß]{4,}/g) || []); const prof = words((/PROFILE:([\s\S]*?)ROLE:/.exec(user) || [])[1] || ''), role = words((/ROLE:([\s\S]*)/.exec(user) || [])[1] || '');
     let hits = 0; role.forEach((w) => prof.has(w) && hits++); const score = Math.max(20, Math.min(98, 40 + hits * 12));
     out = JSON.stringify({ score, reason: `${hits} Übereinstimmungen mit der Stelle` });
+  } else if (/TASK:duplicates/.test(sys)) {
+    const f = (line, k) => ((new RegExp(k + '=([^;]*)').exec(line) || [])[1] || '').trim().toLowerCase(); const [A, B] = user.split('\n');
+    const emp = [f(A, 'employer'), f(B, 'employer')], spec = [f(A, 'specialty'), f(B, 'specialty')], town = [f(A, 'town'), f(B, 'town')];
+    if (emp[0] && emp[1] && emp[0] !== emp[1] && town[0] && town[1] && town[0] !== town[1]) out = JSON.stringify({ verdict: 'different', reason: 'different employer and town' });
+    else if (emp[0] && emp[0] === emp[1]) out = JSON.stringify({ verdict: 'same', reason: 'same employer' });
+    else if (spec[0] && spec[1] && spec[0] !== spec[1]) out = JSON.stringify({ verdict: 'different', reason: 'different specialty' });
+    else if (/garbage/.test(t)) out = 'this is not json';
+    else out = JSON.stringify({ verdict: 'unsure', reason: 'the data does not settle it' });
   } else if (/TASK:draft/.test(sys)) out = 'Guten Tag, wir haben eine passende Stelle. Dürfen wir Sie anrufen?';
   else out = '{}';
   return { id: 'msg_sim' + seq++, type: 'message', role: 'assistant', model: b.model || 'sim', content: [{ type: 'text', text: out }], usage: { input_tokens: Math.ceil((sys.length + user.length) / 4), output_tokens: Math.ceil(out.length / 4) }, stop_reason: 'end_turn' };
@@ -109,6 +117,12 @@ async function handle(svc, req, res, p, b, q) {
       if (m && req.method === 'GET') return docs[m[1]] ? send(res, 200, docs[m[1]]) : send(res, 404, { error: 'unknown' });
       if (p === '/vault/v1/audit') return send(res, 200, vaultAudit);
       break; }
+    case 'emailfinder': { // Hunter-style: a found address with a confidence and a status
+      if (p === '/emailfinder/find') { const n = (q.get('name') || '').toLowerCase(); if (n.includes('beispiel')) return send(res, 200, { data: { email: 'anna.beispiel@praxis-beispiel.example', confidence: 92, status: 'valid' } }); if (n.includes('muster')) return send(res, 200, { data: { email: 'j.muster@klinik-beispiel.example', confidence: 40, status: 'accept_all' } }); return send(res, 200, { data: { email: null } }); }
+      break; }
+    case 'phonedir': { // a phone directory: mobile numbers start with +491
+      if (p === '/phonedir/search') { const n = (q.get('name') || '').toLowerCase(); if (n.includes('muster')) return send(res, 200, { results: [{ name: 'Jonas Muster', phone: '+49 172 5550101', match: 88 }] }); if (n.includes('festnetz')) return send(res, 200, { results: [{ name: 'Fritz Festnetz', phone: '+49 211 5550102', match: 80 }] }); return send(res, 200, { results: [] }); }
+      break; }
     case 'registers': {
       const m = /^\/registers\/v1\/([\w-]+)\/search$/.exec(p);
       if (m) { const n = (q.get('name') || '').toLowerCase().replace(/dr\.|med\./g, '').trim(); return send(res, 200, { register: m[1], results: REGISTER.filter((r) => n && r.name.toLowerCase().includes(n.split(' ').pop())) }); }
@@ -116,7 +130,7 @@ async function handle(svc, req, res, p, b, q) {
     case 'publications': {
       if (p === '/entrez/eutils/esearch.fcgi') { const t = (q.get('term') || '').toLowerCase(); const hit = Object.keys(PUBS).find((k) => t.includes(k.split(' ')[1])); return send(res, 200, { esearchresult: { count: hit ? String(PUBS[hit].length) : '0', idlist: hit ? PUBS[hit].map((x) => x.pmid) : [] } }); }
       if (p === '/entrez/eutils/esummary.fcgi') { const ids = (q.get('id') || '').split(','); const all = [].concat(...Object.values(PUBS)); return send(res, 200, { result: Object.fromEntries(ids.map((i) => { const x = all.find((y) => y.pmid === i); return [i, x ? { uid: i, title: x.title, pubdate: String(x.year), source: x.journal } : { uid: i }]; })) }); }
-      if (p === '/openalex/authors') { const s = (q.get('search') || '').toLowerCase(); return send(res, 200, { results: s.includes('demir') ? [{ display_name: 'Aylin Demir', orcid: 'https://orcid.org/0000-0001-0000-0001', last_known_institution: { display_name: 'Herzzentrum Rheinbogen' } }, { display_name: 'Aylin Demir', orcid: null, last_known_institution: { display_name: 'Universität Beispiel' } }] : [] }); }
+      if (p === '/openalex/authors') { const s = (q.get('search') || '').toLowerCase(); if (s.includes('beispiel')) return send(res, 200, { results: [{ display_name: 'Dr. Anna Beispiel', orcid: 'https://orcid.org/0000-0002-0000-0002', last_known_institution: { display_name: 'Praxis Beispiel' } }] }); return send(res, 200, { results: s.includes('demir') ? [{ display_name: 'Aylin Demir', orcid: 'https://orcid.org/0000-0001-0000-0001', last_known_institution: { display_name: 'Herzzentrum Rheinbogen' } }, { display_name: 'Aylin Demir', orcid: null, last_known_institution: { display_name: 'Universität Beispiel' } }] : [] }); }
       break; }
   }
   return send(res, 404, { error: 'not simulated: ' + svc + ' ' + p });
@@ -129,6 +143,8 @@ function classify(p) { // when several services share one port ("all")
   if (p.startsWith('/calendar')) return 'calendar';
   if (p.startsWith('/vault')) return 'vault';
   if (p.startsWith('/registers')) return 'registers';
+  if (p.startsWith('/emailfinder')) return 'emailfinder';
+  if (p.startsWith('/phonedir')) return 'phonedir';
   if (p.startsWith('/entrez') || p.startsWith('/openalex')) return 'publications';
   if (p.startsWith('/v21.0') || p.startsWith('/meta')) return 'meta';
   if (p.startsWith('/linkedin') || p.startsWith('/v2/') || p.startsWith('/rest/')) return 'linkedin';

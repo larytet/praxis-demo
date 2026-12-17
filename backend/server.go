@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,12 +10,15 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -28,6 +32,10 @@ type Req struct {
 	Q    url.Values
 	Ctx  context.Context
 }
+
+// Raw is a handler result that is sent as it is, not as JSON.
+type Raw struct{ Type, Name, Body string }
+
 type opts struct{ public, owner, webhook bool }
 type route struct {
 	method string
@@ -86,10 +94,10 @@ func (a *App) seedUsers() {
 		log.Fatal("OWNER_TOKEN and MANAGER_TOKEN are required (outside TEST_MODE)")
 	}
 	for _, u := range []struct{ role, name, tok string }{{"owner", "Owner", o}, {"manager", "Practice manager", m}} {
-		if a.exists("SELECT 1 x FROM user WHERE role=?", u.role) {
-			a.run("UPDATE user SET token_hash=? WHERE role=?", a.sha(u.tok), u.role)
+		if a.exists("SELECT 1 x FROM user WHERE role=? AND seeded=1", u.role) { // only the users made from the environment; named users are not touched
+			a.run("UPDATE user SET token_hash=?, disabled=0 WHERE role=? AND seeded=1", a.sha(u.tok), u.role)
 		} else {
-			a.run("INSERT INTO user(name,role,token_hash) VALUES (?,?,?)", u.name, u.role, a.sha(u.tok))
+			a.run("INSERT INTO user(name,role,token_hash,seeded,created_at) VALUES (?,?,?,1,?)", u.name, u.role, a.sha(u.tok), a.clock.ISO())
 		}
 	}
 }
@@ -104,6 +112,9 @@ func (a *App) candOr404(id any) Row {
 func uid(r *Req) int64    { return num(r.User, "id") }
 func actor(r *Req) string { return fmt.Sprintf("user:%d", uid(r)) }
 func newCandidateRow(a *App, name, prof, email, mobile, lang, source, token string, verified bool, score any) int64 {
+	if a.sourcePaused(source) {
+		bad(409, "source_paused")
+	}
 	if a.suppressed(email, mobile) {
 		bad(409, "on the do-not-contact list")
 	}
@@ -121,7 +132,9 @@ func newCandidateRow(a *App, name, prof, email, mobile, lang, source, token stri
 	if verified {
 		v = 1
 	}
-	return a.run("INSERT INTO candidate(name,prof,email,email_verified,mobile,lang,source,state,score,optout_token,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", name, prof, em, v, mo, lang, source, "matched", score, token, a.clock.ISO())
+	id := a.run("INSERT INTO candidate(name,prof,email,email_verified,mobile,lang,source,state,score,optout_token,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", name, prof, em, v, mo, lang, source, "matched", score, token, a.clock.ISO())
+	a.dupCheck(id) // SRC-5: runs when a new result arrives
+	return id
 }
 
 var (
@@ -177,7 +190,9 @@ func (a *App) routes() []route {
 			st = "open"
 		}
 		req, _ := json.Marshal(r.Body["requirements"])
+		checkPositionSearch(r.Body)
 		id := a.run("INSERT INTO position(title,state,requirements,created_at) VALUES (?,?,?,?)", bs(r.Body, "title"), st, string(req), a.clock.ISO())
+		a.setPositionSearch(id, r.Body)
 		a.audit(actor(r), "position_created", Row{"id": id})
 		return Row{"id": id}
 	})
@@ -216,7 +231,9 @@ func (a *App) routes() []route {
 		if v, has := r.Body["score"]; has {
 			score = v
 		}
+		checkProfile(r.Body)
 		id := newCandidateRow(a, bs(r.Body, "name"), prof, bs(r.Body, "email"), bs(r.Body, "mobile"), bs(r.Body, "lang"), bs(r.Body, "source"), rid(), bb(r.Body, "email_verified"), score)
+		a.setProfile(id, r.Body)
 		if ps, ok := r.Body["position_ids"].([]any); ok {
 			for _, p := range ps {
 				a.run("INSERT OR IGNORE INTO candidate_position VALUES (?,?)", id, p)
@@ -224,23 +241,10 @@ func (a *App) routes() []route {
 		}
 		return Row{"id": id}
 	})
-	add("GET", "/api/candidates", ANY, func(r *Req) any {
-		return a.all("SELECT id,name,prof,state,source,score,attempts,due_at FROM candidate")
-	})
+	add("GET", "/api/candidates", ANY, func(r *Req) any { return a.searchPool(r) })
 	add("GET", "/api/candidates/:id", ANY, func(r *Req) any { return a.candOr404(r.P["id"]) })
 	add("DELETE", "/api/candidates/:id", OWNER, func(r *Req) any { // right to deletion (NFR-4)
-		c := a.candOr404(r.P["id"])
-		for _, t := range []string{"message", "task", "reply", "alert"} {
-			a.run("DELETE FROM "+t+" WHERE candidate_id=?", num(c, "id"))
-		}
-		a.run("DELETE FROM candidate_position WHERE candidate_id=?", num(c, "id"))
-		a.run("DELETE FROM appointment WHERE candidate_id=?", num(c, "id"))
-		if a.exists("SELECT 1 x FROM dnc WHERE candidate_id=?", num(c, "id")) { // the person stays blocked: only a hash of the contact is kept
-			a.suppress(str(c, "email"), str(c, "mobile"), "deleted_while_dnc")
-		}
-		a.run("DELETE FROM dnc WHERE candidate_id=?", num(c, "id"))
-		a.run("DELETE FROM candidate WHERE id=?", num(c, "id"))
-		a.audit(actor(r), "candidate_deleted", Row{"id": num(c, "id")}) // the audit row holds the id only
+		a.eraseCandidate(a.candOr404(r.P["id"]), actor(r))
 		return ok()
 	})
 	add("POST", "/api/candidates/:id/propose-first", ANY, func(r *Req) any {
@@ -284,25 +288,30 @@ func (a *App) routes() []route {
 	})
 	add("GET", "/api/tasks", ANY, func(r *Req) any {
 		q := "SELECT t.*, c.name AS cand_name, c.prof AS cand_prof FROM task t LEFT JOIN candidate c ON c.id=t.candidate_id WHERE t.state='open'"
+		var rows []Row
 		if k := r.Q.Get("kind"); k != "" {
-			return a.all(q+" AND t.kind=? ORDER BY t.id", k)
+			rows = a.all(q+" AND t.kind=? ORDER BY t.id", k)
+		} else {
+			rows = a.all(q + " ORDER BY t.id")
 		}
-		return a.all(q + " ORDER BY t.id")
+		for _, t := range rows { // autonomy level of the rule for this kind and profession: 1 manual, 2 one click, 3 batch (HIL-5)
+			t["level"] = int64(1)
+			if rl := a.ruleFor(str(t, "kind"), str(t, "cand_prof")); rl != nil {
+				t["level"] = num(rl, "level")
+			}
+		}
+		return rows
 	})
 	add("POST", "/api/tasks/:id/approve", ANY, func(r *Req) any {
 		t := a.one("SELECT * FROM task WHERE id=? AND state='open'", r.P["id"])
 		if t == nil {
 			bad(404, "task")
 		}
-		c := a.candOr404(num(t, "candidate_id"))
 		if str(t, "kind") != "follow_up" {
 			a.run("UPDATE task SET state='done' WHERE id=?", num(t, "id"))
 			return ok()
 		}
-		mid := a.run("INSERT INTO message(candidate_id,kind,channel,body,state,created_at) VALUES (?,?,?,?,?,?)", num(c, "id"), "follow", channelOf(c), str(t, "draft"), "draft", a.clock.ISO())
-		res := a.approveMessage(r.Ctx, mid, uid(r), bs(r.Body, "body"))
-		a.run("UPDATE task SET state='done' WHERE id=?", num(t, "id"))
-		return deliverJSON(res)
+		return deliverJSON(a.approveTask(r.Ctx, t, uid(r), bs(r.Body, "body")))
 	})
 	add("POST", "/api/tasks/:id/reject", ANY, func(r *Req) any {
 		t := a.one("SELECT * FROM task WHERE id=? AND state='open'", r.P["id"])
@@ -401,14 +410,16 @@ func (a *App) routes() []route {
 
 	// ---- decisions, suggestions, rules, kill switch
 	add("GET", "/api/decisions", ANY, func(r *Req) any { return a.all("SELECT * FROM decision") })
-	add("DELETE", "/api/decisions", ANY, func(r *Req) any { a.run("DELETE FROM decision"); return ok() }) // NFR-13
 	add("GET", "/api/suggestions", ANY, func(r *Req) any { return a.all("SELECT * FROM suggestion") })
 	add("POST", "/api/suggestions/:id/accept", OWNER, func(r *Req) any {
 		s := a.one("SELECT * FROM suggestion WHERE id=? AND state='open'", r.P["id"])
 		if s == nil {
 			bad(404, "suggestion")
 		}
-		if strings.HasPrefix(str(s, "kind"), "switch_off") {
+		if str(s, "kind") == "switch_off_autopilot" {
+			a.setSetting("autopilot", 0)
+			a.audit(actor(r), "autopilot_off", Row{"reason": "suggestion"})
+		} else if strings.HasPrefix(str(s, "kind"), "switch_off") {
 			a.run("UPDATE rule SET paused=1 WHERE kind='follow_up' AND prof=?", str(s, "prof"))
 		} else {
 			lvl := int(bi(r.Body, "level"))
@@ -448,7 +459,7 @@ func (a *App) routes() []route {
 	})
 	add("GET", "/api/state", ANY, func(r *Req) any {
 		return Row{"user": r.User, "kill": a.settingInt("kill", 0) == 1, "test_mode": a.test, "now": a.clock.ISO(), "follow_days": a.followDays(),
-			"quiet_from": a.settingInt("quiet_from", 20), "quiet_to": a.settingInt("quiet_to", 8), "daily_limit_email": a.settingInt("daily_limit_email", 50)}
+			"quiet_from": a.settingInt("quiet_from", 20), "quiet_to": a.settingInt("quiet_to", 8), "daily_limit_email": a.settingInt("daily_limit_email", 50), "use_llm": a.settingInt("use_llm", 0) == 1, "autopilot": a.settingInt("autopilot", 0) == 1, "autopilot_today": a.autopilotUsed(), "autopilot_limit": a.settingInt("autopilot_limit", 20), "autopilot_min_score": a.settingInt("autopilot_min_score", 85), "llm_available": a.llmAvailable()}
 	})
 	add("POST", "/api/settings/loosen", OWNER, func(r *Req) any {
 		v := 0
@@ -460,10 +471,13 @@ func (a *App) routes() []route {
 		return ok()
 	})
 	add("POST", "/api/settings", ANY, func(r *Req) any {
-		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true, "use_llm": true, "llm_model": true, "min_score": true, "role_open_days": true}
+		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true, "use_llm": true, "llm_model": true, "min_score": true, "role_open_days": true, "retention_months": true, "waterfall_order": true, "waterfall_min_quality": true, "waterfall_stop": true, "info_duty_days": true, "default_search": true, "saved_search_order": true, "notice_reminder_days": true, "talent_recontact_months": true, "decision_retention_months": true, "source_min_sample": true, "source_min_accuracy": true}
 		for k := range r.Body {
-			if !allowed[k] && !strings.HasPrefix(k, "budget_cents_") {
+			if !allowed[k] && !strings.HasPrefix(k, "budget_cents_") && !strings.HasPrefix(k, "daily_calls_") && k != "search_approval_cents" {
 				bad(400, "unknown setting "+k)
+			}
+			if sv, _ := r.Body[k].(string); (k == "default_search" && sv != "most_used" && sv != "recent" && sv != "none") || (k == "saved_search_order" && sv != "uses" && sv != "recent") || (k == "waterfall_stop" && sv != "first_hit" && sv != "all") || (k == "waterfall_order" && !validWaterfall(sv)) {
+				bad(400, k+": invalid value")
 			}
 		}
 		for k, v := range r.Body {
@@ -483,19 +497,48 @@ func (a *App) routes() []route {
 
 	// ---- search, sources, ads
 	add("POST", "/api/search", ANY, func(r *Req) any {
-		q := bs(r.Body, "q")
-		if q == "" {
-			bad(400, "q")
+		qs := []string{}
+		if q := bs(r.Body, "q"); q != "" {
+			qs = append(qs, q)
 		}
-		res, err := a.adapters.googleSearch(r.Ctx, q, "search")
-		if err != nil {
-			panic(err)
+		if l, ok := r.Body["queries"].([]any); ok {
+			for _, x := range l {
+				if q, ok := x.(string); ok && q != "" {
+					qs = append(qs, q)
+				}
+			}
 		}
-		items := []Row{}
-		for _, i := range list(res.JSON["items"]) {
-			items = append(items, Row{"title": i["title"], "link": i["link"], "snippet": i["snippet"]})
+		if len(qs) == 0 || len(qs) > 100 {
+			bad(400, "q, or 1 to 100 queries")
 		}
-		return Row{"items": items}
+		// SET-15: a search whose estimated cost is above the threshold needs a person's approval first (the estimate itself costs nothing).
+		est := float64(len(qs)) * a.priceCents("google")
+		limit := a.settingFloat("search_approval_cents", 10)
+		if len(qs) > 1 && est > limit && !bb(r.Body, "approved") {
+			panic(&HTTPError{Status: 409, Msg: "approval_required", Issues: []string{fmt.Sprintf("estimated %.2f cents for %d queries, above the limit of %.2f cents", est, len(qs), limit)}})
+		}
+		seen := map[string]bool{}
+		results := []Row{}
+		for _, q := range qs {
+			res, err := a.adapters.googleSearch(r.Ctx, q, "search")
+			if err != nil {
+				panic(err)
+			}
+			items := []Row{}
+			for _, i := range list(res.JSON["items"]) {
+				link, _ := i["link"].(string)
+				if len(qs) > 1 && link != "" && seen[link] { // the same page found by two queries is listed once
+					continue
+				}
+				seen[link] = true
+				items = append(items, Row{"title": i["title"], "link": i["link"], "snippet": i["snippet"]})
+			}
+			results = append(results, Row{"q": q, "items": items})
+		}
+		if len(qs) == 1 {
+			return Row{"items": results[0]["items"], "estimated_cents": est}
+		}
+		return Row{"results": results, "estimated_cents": est}
 	})
 	add("GET", "/api/linkedin/search", ANY, func(r *Req) any {
 		res, err := a.adapters.linkedinSearch(r.Ctx, r.Q.Get("q"))
@@ -579,6 +622,20 @@ func (a *App) routes() []route {
 		return Row{"decisions": a.all("SELECT kind,prof,channel,stage,outcome,created_at FROM decision"), "rules": a.all("SELECT * FROM rule")}
 	})
 	rs = append(rs, a.routesExt()...)
+	rs = append(rs, a.routesExt2()...)
+	rs = append(rs, a.routesExt3()...)
+	rs = append(rs, a.routesUsers()...)
+	rs = append(rs, a.routesAutopilot()...)
+	rs = append(rs, a.routesMetrics()...)
+	rs = append(rs, a.routesSources()...)
+	rs = append(rs, a.routesData()...)
+	rs = append(rs, a.routesAfter()...)
+	rs = append(rs, a.routesIntegrations()...)
+	rs = append(rs, a.routesPool()...)
+	rs = append(rs, a.routesDup()...)
+	rs = append(rs, a.routesProfile()...)
+	rs = append(rs, a.routesExternal()...)
+	rs = append(rs, a.routesWaterfall()...)
 	return rs
 }
 
@@ -608,6 +665,8 @@ func clsJSON(c Classification) any {
 }
 
 type Server struct {
+	mu     sync.Mutex
+	fails  map[string][]time.Time // failed logins per client address, last minute
 	a      *App
 	routes []route
 }
@@ -630,8 +689,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				send(e.Status, r)
 			case *Blocked: // the provider call was not made
 				code := 503
-				if e.Reason == "budget_exceeded" {
+				switch e.Reason {
+				case "budget_exceeded":
 					code = 402
+				case "daily_limit_exceeded":
+					code = 429
 				}
 				send(code, Row{"error": e.Reason})
 			case *StatusErr:
@@ -672,21 +734,44 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		var user Row
 		if !rt.o.public && !rt.o.webhook {
+			ip := clientIP(req)
+			if s.limited(ip) {
+				w.Header().Set("retry-after", "60")
+				bad(429, "too many failed logins, try again in a minute")
+			}
 			tok := strings.TrimPrefix(req.Header.Get("authorization"), "Bearer ")
 			if tok != "" {
-				user = s.a.one("SELECT id,name,role FROM user WHERE token_hash=?", s.a.sha(tok))
+				user = s.a.one("SELECT id,name,role FROM user WHERE token_hash=? AND disabled=0", s.a.sha(tok))
 			}
 			if user == nil {
+				s.fail(ip)
 				bad(401, "unauthorized")
 			}
 			if rt.o.owner && str(user, "role") != "owner" {
 				bad(403, "owner only")
 			}
 		}
+		if rt.o.webhook {
+			if app := os.Getenv("APP_SECRET"); app != "" { // Meta and WhatsApp sign the raw body: X-Hub-Signature-256 = sha256=HMAC(app secret, body)
+				mac := hmac.New(sha256.New, []byte(app))
+				mac.Write(raw)
+				if !hmac.Equal([]byte(req.Header.Get("x-hub-signature-256")), []byte("sha256="+hex.EncodeToString(mac.Sum(nil)))) {
+					bad(401, "bad webhook signature")
+				}
+			}
+		}
 		if sec := os.Getenv("WEBHOOK_SECRET"); rt.o.webhook && sec != "" && req.Header.Get("x-webhook-secret") != sec {
 			bad(401, "bad webhook secret")
 		}
-		send(200, rt.fn(&Req{Body: body, User: user, P: params, Q: req.URL.Query(), Ctx: ctx}))
+		out := rt.fn(&Req{Body: body, User: user, P: params, Q: req.URL.Query(), Ctx: ctx})
+		if raw, isRaw := out.(*Raw); isRaw { // not JSON: for example a CSV download
+			w.Header().Set("content-type", raw.Type)
+			w.Header().Set("content-disposition", `attachment; filename="`+raw.Name+`"`)
+			w.Header().Set("x-content-type-options", "nosniff")
+			w.Write([]byte(raw.Body))
+			return
+		}
+		send(200, out)
 		return
 	}
 	bad(404, "not found")
@@ -733,4 +818,57 @@ func main() {
 		log.Fatal(err)
 	}
 	db.Close()
+}
+
+// ---- failed-login throttle: AUTH_FAIL_LIMIT failures per minute and client address (default 30) block that address for the rest of the minute.
+func clientIP(req *http.Request) string {
+	if os.Getenv("TRUST_PROXY") == "1" { // behind Caddy: the first X-Forwarded-For entry is the client
+		if x := strings.TrimSpace(strings.Split(req.Header.Get("x-forwarded-for"), ",")[0]); x != "" {
+			return x
+		}
+	}
+	h, _, err := net.SplitHostPort(req.RemoteAddr)
+	if err != nil {
+		return req.RemoteAddr
+	}
+	return h
+}
+
+func (s *Server) failLimit() int {
+	if n, err := strconv.Atoi(os.Getenv("AUTH_FAIL_LIMIT")); err == nil && n > 0 {
+		return n
+	}
+	return 30
+}
+
+func (s *Server) recent(ip string) []time.Time {
+	cut := time.Now().Add(-time.Minute)
+	var keep []time.Time
+	for _, t := range s.fails[ip] {
+		if t.After(cut) {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) == 0 {
+		delete(s.fails, ip)
+	} else {
+		s.fails[ip] = keep
+	}
+	return keep
+}
+
+func (s *Server) limited(ip string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.recent(ip)) >= s.failLimit()
+}
+
+func (s *Server) fail(ip string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fails == nil {
+		s.fails = map[string][]time.Time{}
+	}
+	s.recent(ip)
+	s.fails[ip] = append(s.fails[ip], time.Now())
 }

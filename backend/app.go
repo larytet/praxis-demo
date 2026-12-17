@@ -8,15 +8,18 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 type Row = map[string]any
 
 type App struct {
-	db       *sql.DB
-	clock    *Clock
-	adapters *Adapters
-	test     bool
+	reserveMu sync.Mutex // the budget and daily-limit checks and the reservation row are one step: concurrent calls must not all pass the check
+	db        *sql.DB
+	clock     *Clock
+	adapters  *Adapters
+	test      bool
 }
 
 // ---- errors
@@ -183,7 +186,7 @@ type price struct {
 	cents float64
 }
 
-var prices = map[string]price{"google": {"query", 0.5}, "whatsapp": {"message", 6}, "meta": {"call", 0}, "linkedin": {"call", 0}, "jobboards": {"call", 0}, "llm": {"ktoken", 0.3}, "email": {"message", 0}, "calendar": {"call", 0}, "vault": {"call", 0}, "registers": {"call", 0}, "publications": {"call", 0}}
+var prices = map[string]price{"google": {"query", 0.5}, "whatsapp": {"message", 6}, "meta": {"call", 0}, "linkedin": {"call", 0}, "jobboards": {"call", 0}, "llm": {"ktoken", 0.3}, "email": {"message", 0}, "calendar": {"call", 0}, "vault": {"call", 0}, "registers": {"call", 0}, "publications": {"call", 0}, "emailfinder": {"call", 3}, "phonedir": {"call", 1}}
 
 func (a *App) month() string { return a.clock.ISO()[:7] }
 func (a *App) spent(integration string) float64 {
@@ -202,7 +205,14 @@ func (a *App) reserve(ctx context.Context, integration, ref string, qty float64)
 	if !ok {
 		p = price{"call", 0}
 	}
+	if v, has := a.setting("price_cents_" + integration); has { // the owner can overrule the built-in price (USE price table)
+		if f, isNum := v.(float64); isNum {
+			p.cents = f
+		}
+	}
 	est := p.cents * qty
+	a.reserveMu.Lock()
+	defer a.reserveMu.Unlock()
 	defer func() {
 		if r := recover(); r != nil { // any failure to write the reservation blocks the call
 			err = &Blocked{"metering_failed"}
@@ -216,8 +226,21 @@ func (a *App) reserve(ctx context.Context, integration, ref string, qty float64)
 			return 0, &Blocked{"budget_exceeded"}
 		}
 	}
+	if l, ok := a.setting("daily_calls_" + integration); ok { // SET-8: a limit of calls per day for this provider
+		if lf, isNum := l.(float64); isNum && float64(a.callsToday(integration)) >= lf {
+			return 0, &Blocked{"daily_limit_exceeded"}
+		}
+	}
 	id = a.run("INSERT INTO usage(integration,unit,qty,est_cents,ref,month,created_at) VALUES (?,?,?,?,?,?,?)", integration, p.unit, qty, est, ref, a.month(), a.clock.ISO())
 	a.run("INSERT INTO usage_event(usage_id,state,created_at) VALUES (?,?,?)", id, "reserved", a.clock.ISO())
+	if b, ok := a.setting("budget_cents_" + integration); ok { // one warning per provider and month at 80 % of the budget (USE-4)
+		if bf, isNum := b.(float64); isNum && bf > 0 && a.spent(integration) >= 0.8*bf {
+			text := fmt.Sprintf("Budget 80%% reached: %s (%s)", integration, a.month())
+			if !a.exists("SELECT 1 x FROM alert WHERE kind='budget_80' AND text=?", text) {
+				a.alert("budget_80", text, 0)
+			}
+		}
+	}
 	return id, nil
 }
 
@@ -226,16 +249,18 @@ func (a *App) metered(ctx context.Context, integration, ref string, qty float64,
 	if err != nil {
 		return nil, err // the call is NOT made
 	}
+	t0 := time.Now()
 	res, ferr := fn()
+	ms := time.Since(t0).Milliseconds()
 	if ferr != nil {
 		d := ferr.Error()
 		if len(d) > 200 {
 			d = d[:200]
 		}
-		a.db.Exec("INSERT INTO usage_event(usage_id,state,detail,created_at) VALUES (?,?,?,?)", id, "failed", d, a.clock.ISO())
+		a.db.Exec("INSERT INTO usage_event(usage_id,state,detail,created_at,ms) VALUES (?,?,?,?,?)", id, "failed", d, a.clock.ISO(), ms)
 		return nil, ferr
 	}
-	a.run("INSERT INTO usage_event(usage_id,state,created_at) VALUES (?,?,?)", id, "done", a.clock.ISO())
+	a.run("INSERT INTO usage_event(usage_id,state,created_at,ms) VALUES (?,?,?,?)", id, "done", a.clock.ISO(), ms)
 	return res, nil
 }
 
@@ -250,3 +275,13 @@ func (a *App) reconcile() int {
 
 func llmQty(text string) float64 { return math.Max(1, math.Ceil(float64(len(text))/4000)) }
 func lower(s string) string      { return strings.ToLower(s) }
+
+func (a *App) callsToday(integration string) int {
+	today, n := dayKey(a.clock.Now()), 0
+	for _, r := range a.all("SELECT created_at FROM usage WHERE integration=? AND month=?", integration, a.month()) {
+		if t, err := time.Parse(isoFmt, str(r, "created_at")); err == nil && dayKey(t) == today {
+			n++
+		}
+	}
+	return n
+}
