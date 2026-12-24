@@ -20,6 +20,7 @@ services:
   sim-publications: { <<: *sim, environment: { <<: *simenv, SERVICES: publications } }
   sim-emailfinder:  { <<: *sim, environment: { <<: *simenv, SERVICES: emailfinder } }
   sim-phonedir:     { <<: *sim, environment: { <<: *simenv, SERVICES: phonedir } }
+  sim-recruitingki: { <<: *sim, environment: { <<: *simenv, SERVICES: recruitingki } }
   app:
     environment:
       GOOGLE_BASE: http://sim-google:9000
@@ -34,6 +35,7 @@ services:
       PUBLICATIONS_BASE: http://sim-publications:9000
       EMAILFINDER_BASE: http://sim-emailfinder:9000
       PHONEDIR_BASE: http://sim-phonedir:9000
+      RECRUITINGKI_BASE: http://sim-recruitingki:9000/recruitingki/v1
     depends_on:
       sim-google: { condition: service_healthy }
       sim-meta: { condition: service_healthy }
@@ -47,6 +49,7 @@ services:
       sim-publications: { condition: service_healthy }
       sim-emailfinder: { condition: service_healthy }
       sim-phonedir: { condition: service_healthy }
+      sim-recruitingki: { condition: service_healthy }
   e2e:
     environment:
       SIM_GOOGLE_URL: http://sim-google:9000
@@ -61,6 +64,7 @@ services:
       SIM_PUBLICATIONS_URL: http://sim-publications:9000
       SIM_EMAILFINDER_URL: http://sim-emailfinder:9000
       SIM_PHONEDIR_URL: http://sim-phonedir:9000
+      SIM_RECRUITINGKI_URL: http://sim-recruitingki:9000
     depends_on:
       sim-google: { condition: service_healthy }
       sim-llm: { condition: service_healthy }

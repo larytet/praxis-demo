@@ -37,7 +37,7 @@ func newAdapters(app *App) *Adapters {
 	return &Adapters{app: app, hc: &http.Client{}, base: map[string]string{
 		"google": env("GOOGLE_BASE", "https://www.googleapis.com"), "meta": env("META_BASE", "https://graph.facebook.com"),
 		"whatsapp": env("WHATSAPP_BASE", "https://graph.facebook.com"), "linkedin": env("LINKEDIN_BASE", "https://api.linkedin.com"),
-		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid"), "emailfinder": env("EMAILFINDER_BASE", "https://emailfinder.invalid"), "phonedir": env("PHONEDIR_BASE", "https://phonedir.invalid"),
+		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid"), "emailfinder": env("EMAILFINDER_BASE", "https://emailfinder.invalid"), "phonedir": env("PHONEDIR_BASE", "https://phonedir.invalid"), "recruitingki": env("RECRUITINGKI_BASE", "https://connect.recruiting.ki/v1"),
 		"llm": env("LLM_BASE", "https://api.anthropic.com"), "calendar": env("CALENDAR_BASE", "https://www.googleapis.com"), "vault": env("VAULT_BASE", "https://vault.invalid"),
 		"registers": env("REGISTERS_BASE", "https://registers.invalid"), "publications": env("PUBLICATIONS_BASE", "https://eutils.ncbi.nlm.nih.gov")}}
 }

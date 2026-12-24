@@ -31,6 +31,14 @@ type Req struct {
 	P    map[string]string
 	Q    url.Values
 	Ctx  context.Context
+	H    http.Header
+}
+
+func (r *Req) Hdr(k string) string {
+	if r.H == nil {
+		return ""
+	}
+	return r.H.Get(k)
 }
 
 // Raw is a handler result that is sent as it is, not as JSON.
@@ -471,7 +479,7 @@ func (a *App) routes() []route {
 		return ok()
 	})
 	add("POST", "/api/settings", ANY, func(r *Req) any {
-		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true, "use_llm": true, "llm_model": true, "min_score": true, "role_open_days": true, "retention_months": true, "waterfall_order": true, "waterfall_min_quality": true, "waterfall_stop": true, "info_duty_days": true, "inbound_sla_days": true, "default_search": true, "saved_search_order": true, "notice_reminder_days": true, "talent_recontact_months": true, "decision_retention_months": true, "source_min_sample": true, "source_min_accuracy": true}
+		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true, "use_llm": true, "llm_model": true, "min_score": true, "role_open_days": true, "retention_months": true, "waterfall_order": true, "waterfall_min_quality": true, "waterfall_stop": true, "info_duty_days": true, "inbound_sla_days": true, "rki_sync_minutes": true, "default_search": true, "saved_search_order": true, "notice_reminder_days": true, "talent_recontact_months": true, "decision_retention_months": true, "source_min_sample": true, "source_min_accuracy": true}
 		for k := range r.Body {
 			if !allowed[k] && !strings.HasPrefix(k, "budget_cents_") && !strings.HasPrefix(k, "daily_calls_") && k != "search_approval_cents" {
 				bad(400, "unknown setting "+k)
@@ -637,6 +645,7 @@ func (a *App) routes() []route {
 	rs = append(rs, a.routesExternal()...)
 	rs = append(rs, a.routesWaterfall()...)
 	rs = append(rs, a.routesInbound()...)
+	rs = append(rs, a.routesRecruitingKi()...)
 	return rs
 }
 
@@ -764,7 +773,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if sec := os.Getenv("WEBHOOK_SECRET"); rt.o.webhook && sec != "" && req.Header.Get("x-webhook-secret") != sec {
 			bad(401, "bad webhook secret")
 		}
-		out := rt.fn(&Req{Body: body, User: user, P: params, Q: req.URL.Query(), Ctx: ctx})
+		out := rt.fn(&Req{Body: body, User: user, P: params, Q: req.URL.Query(), Ctx: ctx, H: req.Header})
 		if raw, isRaw := out.(*Raw); isRaw { // not JSON: for example a CSV download
 			w.Header().Set("content-type", raw.Type)
 			w.Header().Set("content-disposition", `attachment; filename="`+raw.Name+`"`)

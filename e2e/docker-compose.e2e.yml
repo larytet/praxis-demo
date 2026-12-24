@@ -58,6 +58,7 @@ services:
       PUBLICATIONS_BASE: http://sim:9000
       EMAILFINDER_BASE: http://sim:9000
       PHONEDIR_BASE: http://sim:9000
+      RECRUITINGKI_BASE: http://sim:9000/recruitingki/v1
       SMTP_HOST: greenmail
       SMTP_PORT: "3025"
       IMAP_HOST: greenmail

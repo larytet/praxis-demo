@@ -324,6 +324,7 @@ func (a *App) tick(ctx context.Context) map[string]int {
 	a.infoDutyTimers()
 	a.savedSearchTimers()
 	a.inboundTimers()
+	a.rkiTick()
 	a.timersExt(ctx)
 	a.offerTimers()
 	return out

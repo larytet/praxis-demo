@@ -2,11 +2,13 @@
 // One image. SERVICES selects what a container simulates (one service per container in compose and in the pod),
 // or "all" to run everything on one port. Every container records requests and supports fault injection.
 //
-// Services: google, meta, whatsapp, linkedin, jobboards, llm, calendar, vault, registers, publications, emailfinder, phonedir
+// Services: google, meta, whatsapp, linkedin, jobboards, llm, calendar, vault, registers, publications, emailfinder, phonedir, recruitingki
 // Control API (tests only, on every container):
 //   GET /__sim/requests          what the app sent          POST /__sim/reset
 //   POST /__sim/fault {service?, mode:"500"|"429"|"timeout"|"off"}   (no service = all)
 //   POST /__sim/whatsapp/inbound {from,text}   POST /__sim/meta/lead {leadgen_id,name,email}   (push webhooks to the app)
+//   POST /__sim/recruitingki/applicants {applicants:[...]}   POST /__sim/recruitingki/push {data, secret?}   (the vendor's applicant list and its webhook)
+// recruitingki: the field names are ASSUMED (see backend/recruitingki.go); they must be checked against the vendor's real documentation.
 // Webhooks go to WEBHOOK_BASE (the app), signed with HMAC SHA-256 when APP_SECRET is set (X-Hub-Signature-256).
 const http = require('http');
 const crypto = require('crypto');
@@ -15,8 +17,9 @@ const WEBHOOK_BASE = process.env.WEBHOOK_BASE || 'http://app:8080/webhooks';
 const APP_SECRET = process.env.APP_SECRET || '';
 const ENABLED = (process.env.SERVICES || 'all').split(',').map((s) => s.trim());
 
-let log = [], faults = {}, leads = {}, wa24h = new Set(), seq = 1, docs = {}, vaultAudit = [], events = {};
-const reset = () => { log = []; faults = {}; leads = {}; wa24h = new Set(); seq = 1; docs = {}; vaultAudit = []; events = {}; };
+let log = [], faults = {}, leads = {}, wa24h = new Set(), seq = 1, docs = {}, vaultAudit = [], events = {}, rki = [];
+const RKI_KEY = process.env.RKI_KEY || 'rki-test-key';
+const reset = () => { rki = []; log = []; faults = {}; leads = {}; wa24h = new Set(); seq = 1; docs = {}; vaultAudit = []; events = {}; };
 
 const body = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(d ? JSON.parse(d) : {}); } catch (e) { ok({ _raw: d }); } }); });
 const send = (res, code, obj, h) => { res.writeHead(code, Object.assign({ 'content-type': 'application/json', 'access-control-allow-origin': '*' }, h)); res.end(JSON.stringify(obj)); };
@@ -131,6 +134,13 @@ async function handle(svc, req, res, p, b, q) {
     case 'emailfinder': { // Hunter-style: a found address with a confidence and a status
       if (p === '/emailfinder/find') { const n = (q.get('name') || '').toLowerCase(); if (n.includes('beispiel')) return send(res, 200, { data: { email: 'anna.beispiel@praxis-beispiel.example', confidence: 92, status: 'valid' } }); if (n.includes('muster')) return send(res, 200, { data: { email: 'j.muster@klinik-beispiel.example', confidence: 40, status: 'accept_all' } }); return send(res, 200, { data: { email: null } }); }
       break; }
+    case 'recruitingki': { // the practice's existing recruiting software: Bearer key, applicants in pages
+      if (req.headers.authorization !== 'Bearer ' + RKI_KEY) return send(res, 401, { error: 'invalid api key' });
+      if (p === '/recruitingki/v1/applicants' && req.method === 'GET') {
+        const page = Math.max(1, parseInt(q.get('page') || '1', 10)), per = Math.min(100, parseInt(q.get('per_page') || '50', 10));
+        return send(res, 200, { data: rki.slice((page - 1) * per, page * per), has_more: page * per < rki.length, page });
+      }
+      break; }
     case 'phonedir': { // a phone directory: mobile numbers start with +491
       if (p === '/phonedir/search') { const n = (q.get('name') || '').toLowerCase(); if (n.includes('muster')) return send(res, 200, { results: [{ name: 'Jonas Muster', phone: '+49 172 5550101', match: 88 }] }); if (n.includes('festnetz')) return send(res, 200, { results: [{ name: 'Fritz Festnetz', phone: '+49 211 5550102', match: 80 }] }); return send(res, 200, { results: [] }); }
       break; }
@@ -156,6 +166,7 @@ function classify(p) { // when several services share one port ("all")
   if (p.startsWith('/registers')) return 'registers';
   if (p.startsWith('/emailfinder')) return 'emailfinder';
   if (p.startsWith('/phonedir')) return 'phonedir';
+  if (p.startsWith('/recruitingki')) return 'recruitingki';
   if (p.startsWith('/entrez') || p.startsWith('/openalex')) return 'publications';
   if (p.startsWith('/v21.0') || p.startsWith('/meta')) return 'meta';
   if (p.startsWith('/linkedin') || p.startsWith('/v2/') || p.startsWith('/rest/')) return 'linkedin';
@@ -174,6 +185,13 @@ http.createServer(async (req, res) => {
     wa24h.add(b.from);
     const code = await post(WEBHOOK_BASE + '/whatsapp', { object: 'whatsapp_business_account', entry: [{ changes: [{ value: { messages: [{ from: b.from, id: 'wamid.in' + seq++, type: 'text', text: { body: b.text } }] } }] }] });
     return send(res, 200, { delivered_to_app: code });
+  }
+  if (p === '/__sim/recruitingki/applicants') { rki = b.applicants || []; return send(res, 200, { count: rki.length }); }
+  if (p === '/__sim/recruitingki/push') {
+    const raw = JSON.stringify({ event: b.event || 'applicant.created', data: b.data }), h = { 'content-type': 'application/json', 'x-rki-secret': b.secret === undefined ? 'rki-hook-secret' : b.secret };
+    if (APP_SECRET) h['x-hub-signature-256'] = 'sha256=' + crypto.createHmac('sha256', APP_SECRET).update(raw).digest('hex');
+    const r = await fetch(WEBHOOK_BASE + '/recruitingki', { method: 'POST', headers: h, body: raw }).catch((e) => ({ status: 'ERR ' + e.message }));
+    return send(res, 200, { delivered_to_app: r.status });
   }
   if (p === '/__sim/meta/lead') {
     leads[b.leadgen_id] = { id: b.leadgen_id, field_data: [{ name: 'full_name', values: [b.name] }, { name: 'email', values: [b.email] }].concat(b.profession ? [{ name: 'profession', values: [b.profession] }] : []) };

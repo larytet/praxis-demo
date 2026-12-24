@@ -4,7 +4,7 @@ import * as net from 'net';
 export const API = process.env.API_URL || 'http://app:8080';
 export const SIM = process.env.SIM_URL || 'http://sim:9000';
 // With docker-compose.sims.yml every service has its own container: SIM_<SERVICE>_URL. Without it everything is on SIM.
-export const SERVICES = ['google', 'meta', 'whatsapp', 'linkedin', 'jobboards', 'llm', 'calendar', 'vault', 'registers', 'publications', 'emailfinder', 'phonedir'];
+export const SERVICES = ['google', 'meta', 'whatsapp', 'linkedin', 'jobboards', 'llm', 'calendar', 'vault', 'registers', 'publications', 'emailfinder', 'phonedir', 'recruitingki'];
 export const simBase = (svc: string) => process.env['SIM_' + svc.toUpperCase() + '_URL'] || SIM;
 export const MAIL = process.env.MAIL_URL || 'http://greenmail:8080';
 export const OWNER = 'owner-token', MANAGER = 'manager-token';

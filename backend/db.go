@@ -133,6 +133,11 @@ ALTER TABLE dup_pair ADD COLUMN ai_at TEXT;
 CREATE TABLE inbound (id INTEGER PRIMARY KEY, channel TEXT NOT NULL, from_name TEXT, from_email TEXT, from_mobile TEXT, subject TEXT, text TEXT,
   kind TEXT, prof TEXT, extracted TEXT NOT NULL DEFAULT '{}', summary TEXT, missing TEXT NOT NULL DEFAULT '[]', suggested_role_id INTEGER, role_reason TEXT,
   ai INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'new', candidate_id INTEGER, dismiss_reason TEXT, decided_by INTEGER, decided_at TEXT, alerted INTEGER NOT NULL DEFAULT 0, created_at TEXT);
+`, `
+-- 19: messages from other systems (recruiting.ki): the source and the id there; the same pair is stored once
+ALTER TABLE inbound ADD COLUMN source TEXT;
+ALTER TABLE inbound ADD COLUMN ext_id TEXT;
+CREATE UNIQUE INDEX inbound_ext ON inbound(source, ext_id) WHERE ext_id IS NOT NULL;
 `}
 
 const schemaVersion = 1

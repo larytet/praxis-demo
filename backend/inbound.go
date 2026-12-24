@@ -269,81 +269,7 @@ func (a *App) routesInbound() []route {
 
 	// A message arrives (pasted by staff, or handed over by a mailbox or form). It is read and stored as "new". Nothing is sent.
 	add("POST", "/api/applications/inbound", ANY, func(r *Req) any {
-		text := strings.TrimSpace(bs(r.Body, "text"))
-		if text == "" || len(text) > 20000 {
-			bad(400, "text: 1 to 20000 characters")
-		}
-		ch := bs(r.Body, "channel")
-		if ch == "" {
-			ch = "email"
-		}
-		if ch != "email" && ch != "whatsapp" && ch != "web" && ch != "post" {
-			bad(400, "channel must be email, whatsapp, web or post")
-		}
-		name, email, mobile := contactFrom(r.Body, text)
-		if a.suppressed(email, mobile) { // the person asked not to be contacted: keep nothing but the fact
-			a.audit(actor(r), "inbound_suppressed", Row{"channel": ch})
-			return Row{"state": "suppressed", "id": nil}
-		}
-		var files []string
-		if l, ok := r.Body["attachments"].([]any); ok {
-			for _, x := range l {
-				if s, ok := x.(string); ok {
-					files = append(files, s)
-				}
-			}
-		}
-		facts, viaModel, note := a.modelFacts(r, text, name)
-		if !viaModel {
-			facts = rulesFacts(text)
-		}
-		prof := facts.Prof
-		if prof == "" {
-			prof = rulesFacts(text).Prof
-		}
-		facts.Prof = prof
-		facts.Missing = missingItems(facts, text, email, mobile, files) // a model cannot see the attachments, so this is always computed here
-		var role int64
-		reason := ""
-		if facts.Kind == "application" || facts.Kind == "inquiry" {
-			role, reason = a.suggestRole(facts)
-		}
-		ex, _ := json.Marshal(facts)
-		ms, _ := json.Marshal(facts.Missing)
-		var roleArg any
-		if role > 0 {
-			roleArg = role
-		}
-		ai := 0
-		if viaModel {
-			ai = 1
-		}
-		id := a.run(`INSERT INTO inbound(channel,from_name,from_email,from_mobile,subject,text,kind,prof,extracted,summary,missing,suggested_role_id,role_reason,ai,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?)`,
-			ch, name, email, mobile, bs(r.Body, "subject"), text, facts.Kind, prof, string(ex), facts.Summary, string(ms), roleArg, reason, ai, a.clock.ISO())
-		out := a.inboundView(a.one("SELECT * FROM inbound WHERE id=?", id))
-		out["model_note"] = note
-		// a message from someone we already know joins that person's history and does not make a second record
-		var known Row
-		if email != "" {
-			known = a.one("SELECT * FROM candidate WHERE lower(email)=?", email)
-		}
-		if known == nil && mobile != "" {
-			for _, c := range a.all("SELECT * FROM candidate WHERE mobile IS NOT NULL") {
-				if mobileNorm(str(c, "mobile")) == mobileNorm(mobile) {
-					known = c
-					break
-				}
-			}
-		}
-		if known != nil {
-			cid := num(known, "id")
-			a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", cid, ch, text, "unknown", 0.0, a.clock.ISO())
-			a.run("UPDATE inbound SET state='linked', candidate_id=? WHERE id=?", cid, id)
-			a.alert("inbound_known", "Message from a known person: "+str(known, "name"), cid)
-			out["state"], out["candidate_id"] = "linked", cid
-		}
-		a.audit(actor(r), "inbound_received", Row{"id": id, "kind": facts.Kind, "ai": ai})
-		return out
+		return a.ingestInbound(r, r.Body, "", "")
 	})
 
 	add("GET", "/api/applications", ANY, func(r *Req) any {
@@ -481,3 +407,96 @@ func (a *App) inboundRetention() int {
 }
 
 var _ = fmt.Sprintf
+
+// ingestInbound is the one entry point for every way a message arrives (pasted, mailbox, form, another system). source and ext identify a
+// message from another system ("recruiting.ki", its applicant id); the same pair is never stored twice.
+func (a *App) ingestInbound(r *Req, body map[string]any, source, ext string) Row {
+	text := strings.TrimSpace(bs(body, "text"))
+	if text == "" || len(text) > 20000 {
+		bad(400, "text: 1 to 20000 characters")
+	}
+	who := actor(r)
+	var srcArg, extArg any
+	if source != "" {
+		who, srcArg = "source:"+source, source
+		if ext != "" {
+			extArg = ext
+			if old := a.one("SELECT * FROM inbound WHERE source=? AND ext_id=?", source, ext); old != nil { // the same message again: nothing new
+				out := a.inboundView(old)
+				out["duplicate"] = true
+				return out
+			}
+		}
+	}
+	ch := bs(body, "channel")
+	if ch == "" {
+		ch = "email"
+	}
+	if ch != "email" && ch != "whatsapp" && ch != "web" && ch != "post" {
+		bad(400, "channel must be email, whatsapp, web or post")
+	}
+	name, email, mobile := contactFrom(body, text)
+	if a.suppressed(email, mobile) { // the person asked not to be contacted: keep nothing but the fact
+		a.audit(who, "inbound_suppressed", Row{"channel": ch})
+		return Row{"state": "suppressed", "id": nil}
+	}
+	var files []string
+	if l, ok := body["attachments"].([]any); ok {
+		for _, x := range l {
+			if s, ok := x.(string); ok {
+				files = append(files, s)
+			}
+		}
+	}
+	facts, viaModel, note := a.modelFacts(r, text, name)
+	if !viaModel {
+		facts = rulesFacts(text)
+	}
+	prof := facts.Prof
+	if prof == "" {
+		prof = rulesFacts(text).Prof
+	}
+	facts.Prof = prof
+	facts.Missing = missingItems(facts, text, email, mobile, files) // a model cannot see the attachments, so this is always computed here
+	var role int64
+	reason := ""
+	if facts.Kind == "application" || facts.Kind == "inquiry" {
+		role, reason = a.suggestRole(facts)
+	}
+	ex, _ := json.Marshal(facts)
+	ms, _ := json.Marshal(facts.Missing)
+	var roleArg any
+	if role > 0 {
+		roleArg = role
+	}
+	ai := 0
+	if viaModel {
+		ai = 1
+	}
+	id := a.run(`INSERT INTO inbound(source,ext_id,channel,from_name,from_email,from_mobile,subject,text,kind,prof,extracted,summary,missing,suggested_role_id,role_reason,ai,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?)`,
+		srcArg, extArg, ch, name, email, mobile, bs(body, "subject"), text, facts.Kind, prof, string(ex), facts.Summary, string(ms), roleArg, reason, ai, a.clock.ISO())
+	out := a.inboundView(a.one("SELECT * FROM inbound WHERE id=?", id))
+	out["model_note"] = note
+	// a message from someone we already know joins that person's history and does not make a second record
+	var known Row
+	if email != "" {
+		known = a.one("SELECT * FROM candidate WHERE lower(email)=?", email)
+	}
+	if known == nil && mobile != "" {
+		for _, c := range a.all("SELECT * FROM candidate WHERE mobile IS NOT NULL") {
+			if mobileNorm(str(c, "mobile")) == mobileNorm(mobile) {
+				known = c
+				break
+			}
+		}
+	}
+	if known != nil {
+		cid := num(known, "id")
+		a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", cid, ch, text, "unknown", 0.0, a.clock.ISO())
+		a.run("UPDATE inbound SET state='linked', candidate_id=? WHERE id=?", cid, id)
+		a.alert("inbound_known", "Message from a known person: "+str(known, "name"), cid)
+		out["state"], out["candidate_id"] = "linked", cid
+	}
+	a.audit(who, "inbound_received", Row{"id": id, "kind": facts.Kind, "ai": ai, "source": source})
+	return out
+}
