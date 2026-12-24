@@ -45,7 +45,8 @@ services:
       GOOGLE_CX: "${GOOGLE_CX:-}"
       WHATSAPP_TOKEN: "${WHATSAPP_TOKEN:-}"
       WHATSAPP_PHONE_ID: "${WHATSAPP_PHONE_ID:-}"
-  litestream:                       # continuous backup of the SQLite file to an EU S3 bucket
+  litestream:                       # continuous backup of the SQLite file to an EU S3 bucket; optional: docker compose --profile backup up -d
+    profiles: [backup]
     image: litestream/litestream:0.3
     restart: unless-stopped
     command: replicate
