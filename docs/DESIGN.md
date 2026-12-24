@@ -177,7 +177,7 @@ the schema is newer than the code.
 ## 7. Testability built into the design
 
 - **Clock interface** and a test-only endpoint `POST /test/clock` (enabled only when `TEST_MODE=1`, refused otherwise, checked by a test).
-- **Base URLs per adapter** are configuration. In tests they point to WireMock and GreenMail.
+- **Base URLs per adapter** are configuration. In tests they point to the Node simulators (`e2e/sim`) and GreenMail.
 - **Deterministic LLM:** in tests `LlmClient` points to a stub that returns canned answers by prompt fingerprint.
 - **Seed command:** `app seed --fixture <name>` loads fictional data. Never real data.
 - **Fault injection:** a header or setting makes an adapter fail or time out, for NFR-14 and retry tests.

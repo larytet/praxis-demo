@@ -14,7 +14,7 @@ The mock also shows unsolicited applications (a simulated reader proposes, a per
 
 ## Backend (Go, SQLite) and tests
 
-The mock above is static. The backend in `backend/` is the real engine: Go (standard library plus `modernc.org/sqlite`), one process for the API and the background worker, one SQLite file. Design: `docs/DESIGN.md`. Test plan: `docs/TEST-PLAN.md`.
+The mock above is static. The backend in `backend/` is the real engine: Go (standard library plus `modernc.org/sqlite`), one process for the API and the background worker, one SQLite file. Design: `docs/DESIGN.md`. Test plan: `docs/TEST-PLAN.md`. Work order and open items: `docs/IMPLEMENTATION-PLAN.md`.
 
 ### Run the tests
 

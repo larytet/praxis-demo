@@ -1,7 +1,7 @@
 # Test plan: recruiting engine
 
-Status: draft. Covers the mock (exists today) and the backend (`docs/DESIGN.md`, not built yet).
-Spec: `SYSTEM-REQUIREMENTS.md`. Tests live in `e2e/`.
+Status: 24 Dec 2026. Covers the mock, the backend (`docs/DESIGN.md`, built), the backend-connected UI (`app/`), operations and the real-service phase.
+Spec: `SYSTEM-REQUIREMENTS.md`. Work order: `docs/IMPLEMENTATION-PLAN.md`. Tests live in `e2e/`.
 
 ## 1. Goals
 
@@ -12,12 +12,14 @@ Spec: `SYSTEM-REQUIREMENTS.md`. Tests live in `e2e/`.
 
 ## 2. Scope by phase
 
-| Phase | Target | Status |
-|---|---|---|
-| **A. Mock** | the static site `recruiting-engine/` served by nginx | tests exist now (`e2e/tests/mock/`) |
-| **B. Backend API** | `app` container, SQLite | tests written as `test.fixme` placeholders, enabled when the backend exists |
-| **C. UI against backend** | same Playwright flows, API mode | after B |
-| **D. Operations** | backup, restore, upgrade, VPS sizing | after B |
+| Phase | Target | Run with | Status |
+|---|---|---|---|
+| **A. Mock** | the static site `recruiting-engine/` served by nginx | `./run.sh mock` | done: 90 tests in the desktop project, 1 expected failure there (NAV-7, contrast); NAV-9 and the phone menu test are known defects too (section 10) |
+| **B. Backend API** | `app` container, SQLite, simulators, GreenMail | `./run.sh backend` | done: about 160 tests (`tests/backend`), plus Go unit tests |
+| **C. UI against backend** | `app/` clone of the mock wired to the API | `./run.sh backend` (`tests/app`) | done: 33 tests |
+| **D. Operations** | backup and restore, upgrade, load, VPS sizing, TLS | `./run.sh backup`, `load.spec.ts` | backup and restore done; load done (threshold depends on the host, section 9); real VPS (OPS-5) open |
+| **E. Real services** | model, Google search, PubMed, WhatsApp to your own number | `./run.sh real` (keys in `e2e/.env.real`) | 5 tests, skip without keys; not run yet (no keys) |
+| **F. Planned** | recruiting.ki connector (simulator first), mailbox polling for applications, channel rule in the send guard | `./run.sh backend` | not written; see `docs/IMPLEMENTATION-PLAN.md` |
 
 ## 3. Test levels
 
@@ -26,7 +28,7 @@ Spec: `SYSTEM-REQUIREMENTS.md`. Tests live in `e2e/`.
 | L0 Static checks | HTML loads, no console errors, i18n key parity, no secrets in repo | Playwright, small scripts | compose, profile `mock` |
 | L1 UI end to end | user flows in a real browser (Chromium, plus WebKit for iPhone, NFR-10) | Playwright | compose |
 | L2 API | contract and rules against the backend, without the browser | Playwright `request` | compose, profile `backend` |
-| L3 Integration with stubs | mail out and in, LLM, PubMed, OpenAlex, Meta, vault | WireMock, GreenMail | compose, profile `backend` |
+| L3 Integration with simulators | mail out and in, model, registers, publications, Meta, WhatsApp, calendar, vault, email finder, phone directory | Node simulators (`e2e/sim`, one container or one per service with `SIMS=split`, or a pod), GreenMail | compose, profile `backend` |
 | L4 Non-functional | accessibility, contrast, phone viewport, backup and restore, crash during metering, load | axe-core, scripts | compose |
 
 Unit tests of pure logic (scoring, business days, rule detection, guards) belong next to the code and are not in this plan.
@@ -314,7 +316,7 @@ accounts after the terms are checked. They are not part of this suite.
 |---|---|
 | Simulators drift from the real APIs | Record real responses once (manual), copy them into the simulator, re-check every quarter |
 | LLM answers are not deterministic | Tests use the stub. A small separate "eval" set measures real model quality (accept, edit, reject rates), outside this suite |
-| SQLite single writer under load | OPS-7 on CX22 limits. WAL, short transactions, `busy_timeout` |
+| SQLite single writer under load | OPS-7 on CX22 limits. WAL, short transactions, `busy_timeout`. The p95 limit (1.5 s) is host dependent: it passes on the EC2 reference host and fails on a busy 12-core laptop (write p95 1.9 to 2.0 s, the same before and after the latest changes). Run OPS-7 on the reference host only, or set the limit per host |
 | EC2 differs from the VPS (CPU, disk) | Compose resource limits copy the CX22. Final restore and load tests run once on a real Hetzner machine |
 
 ## 10. Findings from the first run of phase A (mock)
@@ -324,7 +326,20 @@ accounts after the terms are checked. They are not part of this suite.
 | E2E-NAV-7 | Colour contrast 4.03:1 for accent text (#1f6feb on #e6f0ff) in the default light theme; AA needs 4.5:1 | SET-14 |
 | E2E-NAV-9 | iPhone 13 viewport: the page is 77 px wider than the screen, so it scrolls sideways | NFR-10 |
 
-Both tests fail today on purpose. They are real defects of the mock, not test errors.
+Both tests fail today on purpose. They are real defects of the mock, not test errors. A third known failure is the phone menu test (UI-MOB). Fixing the three is work package WP12 in the implementation plan.
+
+## 10a. Test gaps (known, 24 Dec 2026)
+
+| Gap | Why | Plan |
+|---|---|---|
+| recruiting.ki connector (fetch, webhook, no duplicates, nothing created before accept, a failing API does not block the inbox) | No simulator and no adapter yet (spec SET-16, INB-8) | WP2: simulator first, tests RKI-1..5 |
+| Mailbox polling for applications | Not built (INB-8) | WP3: tests with GreenMail |
+| Channel rule in the send guard (spec section 7) | The rule is not decided with a lawyer yet | WP4 |
+| Reading attachments (CV text) | Not built | WP5 |
+| Real services: model, Google, WhatsApp, email finder, phone directory, recruiting.ki | No keys; no provider chosen for the finder and the directory | WP6 |
+| Real VPS (OPS-5), real restore on Hetzner | No server or domain | WP7 |
+| Model quality (accept, edit, reject rates of a real model on classification, scoring, application reading) | The stub model is deterministic | A small eval set outside this suite, once a key exists (WP6) |
+| Legal notes and open questions | Need a lawyer and the practice owner | Not automated (section 7) |
 
 ## 11. Status (24 Dec 2026)
 
