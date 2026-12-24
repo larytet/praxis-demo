@@ -1,6 +1,6 @@
 // Phase C: the backend-connected UI (app/) against the real backend, simulators and GreenMail.
 import { test, expect, Page } from '@playwright/test';
-import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog } from '../backend/helpers';
+import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog, simBase } from '../backend/helpers';
 
 const URL = '/app/';
 const go = async (page: Page, v: string) => { await page.locator(`nav [data-v="${v}"]`).click(); await page.waitForLoadState('networkidle'); };   // wait for the refresh a page change starts, so it cannot redraw under a click
@@ -408,4 +408,18 @@ test('APP-32 unsolicited applications: paste a message, the proposal is shown, a
   await expect.poll(async () => (await call(request, 'GET', '/api/candidates')).json.some((c: any) => c.name.includes('Beispielfrau') && c.state === 'applied')).toBe(true);
   expect((await call(request, 'GET', '/api/messages?state=draft')).json.some((m: any) => m.kind === 'ack')).toBe(true);
   expect((await call(request, 'GET', '/api/messages?state=sent')).json.some((m: any) => m.kind === 'ack')).toBe(false);                  // nothing sent
+});
+
+test('APP-33 recruiting.ki: the Replies page shows the connection, "Read now" brings its applicants in as proposals with the source, a refused key shows the error @p1', async ({ page, request }) => {
+  await open(page); await go(page, 'replies');
+  await expect(page.locator('#rki-line')).toHaveCount(0);                                                                    // no key: no line
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [{ id: 'ap-1', name: 'Testbewerber Eins', email: 'eins@mail.example', position: { title: 'MFA (m/w/d)' }, message: 'Ich bewerbe mich als MFA in Neuss.', files: [{ name: 'Lebenslauf.pdf' }] }] } });
+  await open(page); await go(page, 'replies');
+  const line = page.locator('#rki-line'); await expect(line).toContainText(/connected|verbunden/);
+  await line.locator('[data-a="bRkiSync"]').click(); await expect(toast(page)).toContainText(/recruiting.ki (read|gelesen): 1/);
+  const row = page.locator('#applications tr[data-app]'); await expect(row).toHaveCount(1); await expect(row).toContainText('Testbewerber Eins'); await expect(row).toContainText('recruiting.ki');
+  expect((await call(request, 'GET', '/api/candidates')).json.some((c: any) => c.name.includes('Testbewerber'))).toBe(false);   // a proposal only
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'wrong' });
+  await line.locator('[data-a="bRkiSync"]').click(); await expect(toast(page)).toContainText(/could not be read|konnte nicht gelesen/);
 });

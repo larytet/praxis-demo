@@ -236,9 +236,10 @@ RM.ACT.bSavedDel = function (el) { savedRefresh(BE.api('DELETE', '/api/saved-sea
 
 
 /* ---------- unsolicited applications (Replies page): a model reads, a person decides */
-BE.apps = null;
+BE.apps = null; BE.rki = null;
 var appsLoad = function () {
   if (!BE.token || BE.apps || BE.appsLoading) return; BE.appsLoading = true;
+  BE.api('GET', '/api/recruitingki').then(function (k) { BE.rki = k; }).catch(function () {});
   BE.api('GET', '/api/applications').then(function (r) { BE.apps = r; BE.appsLoading = false; RM.render(); }).catch(function () { BE.appsLoading = false; BE.apps = []; });
 };
 var KIND = { application: ['Bewerbung', 'Application'], inquiry: ['Anfrage', 'Inquiry'], agency_or_spam: ['Agentur / Werbung', 'Agency / spam'], other: ['Sonstiges', 'Other'] };
@@ -246,7 +247,7 @@ BE.appsCard = function () {
   appsLoad(); var list = BE.apps || [];
   var rows = list.map(function (x) {
     var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; });
-    return '<tr data-app="' + x.id + '"><td><b>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</b><div class="small muted">' + h(x.from_email || x.from_mobile || '') + ' · ' + h(x.channel) + '</div></td>' +
+    return '<tr data-app="' + x.id + '"><td><b>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</b><div class="small muted">' + h(x.from_email || x.from_mobile || '') + ' · ' + h(x.channel) + (x.source ? ' · ' + U.tag(x.source, 'info') : '') + '</div></td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof ? ' ' + U.tag(x.prof === 'mfa' ? 'MFA' : L('Ärztin/Arzt', 'Doctor'), '') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + h([e.specialty, e.town, e.languages].filter(Boolean).join(' · ')) + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
       (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
@@ -254,6 +255,7 @@ BE.appsCard = function () {
   }).join('');
   return '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
     '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
+    (BE.rki && BE.rki.connected ? '<p class="small" id="rki-line">recruiting.ki: ' + (BE.rki.last_error ? U.tag(L('Fehler beim Lesen', 'Could not be read'), 'bad') + ' ' + h(BE.rki.last_error) : U.tag(L('verbunden', 'connected'), 'ok')) + ' · ' + L('zuletzt gelesen: ', 'last read: ') + h(BE.rki.last_sync || '–') + ' ' + U.btn(L('Jetzt lesen', 'Read now'), 'bRkiSync', {}, 'sm ghost') + '</p>' : '') +
     (rows ? '<table><tbody>' + rows + '</tbody></table>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
     '<details style="margin-top:8px"><summary>' + L('Nachricht einfügen', 'Paste a message') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
     '<textarea id="ba-text" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
@@ -264,6 +266,9 @@ var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.t
 RM.ACT.bAppAdd = function () {
   var t = val('ba-text'); if (!t) return RM.toast('warn', L('Bitte Text einfügen', 'Please paste the text'));
   appsRefresh(BE.api('POST', '/api/applications/inbound', { text: t, from_email: val('ba-email'), channel: val('ba-ch') || 'email' }), function (r) { return r.state === 'suppressed' ? L('Auf der Liste "nicht kontaktieren": nichts gespeichert', 'On the do-not-contact list: nothing stored') : r.state === 'linked' ? L('Bekannte Person: der Text wurde ihrem Verlauf zugefügt', 'Known person: added to their history') : L('Gelesen: ', 'Read: ') + L(KIND[r.kind][0], KIND[r.kind][1]); });
+};
+RM.ACT.bRkiSync = function () {
+  appsRefresh(BE.api('POST', '/api/recruitingki/sync', {}), function (r) { return r.ok ? L('recruiting.ki gelesen: ', 'recruiting.ki read: ') + r.imported + L(' neu', ' new') : L('recruiting.ki konnte nicht gelesen werden: ', 'recruiting.ki could not be read: ') + r.error; });
 };
 RM.ACT.bAppAccept = function (el) {
   appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/accept', {}), L('Übernommen. Der Dank liegt als Entwurf bereit (Entscheidungen).', 'Accepted. The thank-you waits as a draft (Decisions).'));
