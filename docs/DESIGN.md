@@ -52,8 +52,8 @@ Nothing becomes a `candidate` and nothing is sent before a person accepts.
 | Source | State |
 |---|---|
 | Pasted by staff (UI) | built |
-| `recruitingki` adapter: pull applicants with `GET connect.recruiting.ki/v1/...` (Bearer key, 100 requests a minute) and receive webhooks | planned; needs an API key from the practice's account and a look at the vendor's terms. A simulator `recruitingki` (like the other services in `e2e/sim`) comes first |
-| Mailbox polling (IMAP) of the application address | planned (the inbox poller of 2.1 already exists for replies) |
+| `recruitingki` adapter: pull applicants (Bearer key, 100 requests a minute) and receive webhooks (`backend/recruitingki.go`) | built against the simulator `recruitingki`; field names are assumed until checked against the real reference; needs a real key and the vendor's terms |
+| Mailbox polling (IMAP) of the application address (`pollMail`, `mailparse.go`) | built: unknown senders become proposals, known candidates stay replies |
 | Web form | planned |
 
 The model reads only redacted text (no name, address, number or link, NFR-15). Applicant

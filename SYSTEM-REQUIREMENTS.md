@@ -245,7 +245,12 @@ the engine suggests switching that rule off.
   candidate until a person accepts. Needs: an API key from the practice group's account and a
   look at the vendor's terms of use (a competing use may be restricted). The
   mock simulates the connection, keeps no key and delivers fictional
-  applicants (fetch and webhook).
+  applicants (fetch and webhook). **Backend (24 Dec 2026):** built against a
+  simulator: key stored as an encrypted secret (owner only), applicants read by
+  page and every 15 minutes (setting `rki_sync_minutes`), webhook refused unless
+  a secret is configured, each applicant stored once. The vendor's real field
+  names, webhook signature and paging are **assumed** and must be checked against
+  its API reference before a real key is used.
 - SET-17 **Job ad channels [P1 simulated].** A list of places where a role's ad
   can be published, separate from the sources where people are searched
   (SET-2): Indeed and StepStone (paid, partner interfaces), Google Jobs (free,
@@ -574,9 +579,11 @@ more frequent than outbound search. It is not confirmed with the owner.
   point as pasted messages and follow the same rules (INB-1..6): read, proposed,
   decided by a person. The source is shown on the proposal (for example
   "recruiting.ki"). A person known already (same email or mobile number) joins
-  that person's history. Planned feeds: the recruiting.ki connector (SET-16),
-  mailbox polling (IMAP) for the practice's application address, a web form.
-  Not built yet: reading attachments (CVs are only listed by file name).
+  that person's history. Built: the recruiting.ki connector (SET-16) and mailbox
+  reading (IMAP): mail from an unknown sender becomes a proposal (subject,
+  text, attachment names); automatic and bulk mail and bounce notices do not;
+  setting `mailbox_applications` turns it off. Planned: a web form. Not built:
+  reading attachments (CVs are only listed by file name).
 - INB-9 **Applications and the legal basis.** The person sent their data, so the
   basis is the application itself (GDPR Art. 6(1)(b), and section 26 BDSG for
   employment), and the information (Art. 13) goes in the thank-you message. This

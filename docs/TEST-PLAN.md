@@ -16,10 +16,10 @@ Spec: `SYSTEM-REQUIREMENTS.md`. Work order: `docs/IMPLEMENTATION-PLAN.md`. Tests
 |---|---|---|---|
 | **A. Mock** | the static site `recruiting-engine/` served by nginx | `./run.sh mock` | done: 90 tests in the desktop project, 1 expected failure there (NAV-7, contrast); NAV-9 and the phone menu test are known defects too (section 10) |
 | **B. Backend API** | `app` container, SQLite, simulators, GreenMail | `./run.sh backend` | done: about 160 tests (`tests/backend`), plus Go unit tests |
-| **C. UI against backend** | `app/` clone of the mock wired to the API | `./run.sh backend` (`tests/app`) | done: 33 tests |
+| **C. UI against backend** | `app/` clone of the mock wired to the API | `./run.sh backend` (`tests/app`) | done: 34 tests (run locally; not passing on the rootless Podman test host, see the implementation plan 4a) |
 | **D. Operations** | backup and restore, upgrade, load, VPS sizing, TLS | `./run.sh backup`, `load.spec.ts` | backup and restore done; load done (threshold depends on the host, section 9); real VPS (OPS-5) open |
 | **E. Real services** | model, Google search, PubMed, WhatsApp to your own number | `./run.sh real` (keys in `e2e/.env.real`) | 5 tests, skip without keys; not run yet (no keys) |
-| **F. Planned** | recruiting.ki connector (simulator first), mailbox polling for applications, channel rule in the send guard | `./run.sh backend` | not written; see `docs/IMPLEMENTATION-PLAN.md` |
+| **F. Planned** | channel rule in the send guard, attachments, recruiting.ki against the real API | `./run.sh backend` | not written; see `docs/IMPLEMENTATION-PLAN.md` |
 
 ## 3. Test levels
 
@@ -296,7 +296,7 @@ IDs: `E2E-<area>-<n>`. Tag `@smoke`, `@p1`, `@p2`. "A" = phase A (mock) exists. 
 | 5.12 USE | USE |
 | 5.13 VLT | VLT |
 | 5.14 ADS | ADS |
-| 1.1, 5.5.1 INB, SET-16, SET-17, ADS-13 | INB-1..7 (backend), APP-32, UI-APP-1..3, UI-SET-POST, UI-SET-RKI (mock). Planned: RKI-1..5 against a `recruitingki` simulator (fetch, webhook with signature, no duplicates, nothing created before accept, a failing API does not block the inbox) |
+| 1.1, 5.5.1 INB, SET-16, SET-17, ADS-13 | INB-1..7, RKI-1..6, MBX-1..3 (backend), APP-32, APP-33, UI-APP-1..3, UI-SET-POST, UI-SET-RKI (mock) |
 | NFR-1..17 | NAV, SET, HIL, USE, VLT, OPS |
 | 8.2, 8.3, DEMO, UI | NAV, DEMO |
 
@@ -332,8 +332,7 @@ Both tests fail today on purpose. They are real defects of the mock, not test er
 
 | Gap | Why | Plan |
 |---|---|---|
-| recruiting.ki connector (fetch, webhook, no duplicates, nothing created before accept, a failing API does not block the inbox) | No simulator and no adapter yet (spec SET-16, INB-8) | WP2: simulator first, tests RKI-1..5 |
-| Mailbox polling for applications | Not built (INB-8) | WP3: tests with GreenMail |
+| recruiting.ki against the real API (field names, webhook signature, paging) | The simulator's field names are assumed; the real reference was not readable | WP2 follow-up: compare with the real reference, then `./run.sh real` with a key |
 | Channel rule in the send guard (spec section 7) | The rule is not decided with a lawyer yet | WP4 |
 | Reading attachments (CV text) | Not built | WP5 |
 | Real services: model, Google, WhatsApp, email finder, phone directory, recruiting.ki | No keys; no provider chosen for the finder and the directory | WP6 |
@@ -369,10 +368,12 @@ Both tests fail today on purpose. They are real defects of the mock, not test er
 | Search outside the pool (`extended12`, EXT-1..9, SRC-13/16/22/23/24, spec 7) | Cost preview and approval; all sources in parallel with per-source status, "not supported" shown, one failing source does not block, publications for doctors only; merge with badges, common names stay two people; results are NOT saved until a person adds them, the role chosen in the search is assigned, saving starts the information-duty clock (list, alert 7 days before and when overdue, cleared by the first message or by hand); result already in the pool is marked and makes a duplicate pair; search from a role pre-fills the filters, a search becomes a draft role; a saved search can alert on new matches (once per batch, not for people already there, no history entries) |
 | Source waterfall (`extended13`, WF-1..5, SET-9, CON-10) | Email finder, phone directory and places tried in a set order; a hit below the minimum quality does not count; stop at the first hit or run on (setting); a hit replaces a bounced address, sets the verified flag only for a "valid" finding, closes the verify_contact task and returns the person to matched; a landline is kept as a note, not a channel; misses leave the person in the inbox; every step metered; a failing or blocked step does not stop the next; do-not-contact refused; DUP-AI-1..3: a model's second opinion on "possible" duplicate pairs (off unless the model is on, metered, only profile fields sent, a nonsense answer dropped, never merges or closes a pair) |
 | Unsolicited applications (`extended14`, INB-1..7; UI: APP-32) | A message is read by rules or by the model and proposed, not acted on: kind, profession, specialty, town, languages, fitting open role, missing documents; the model gets no name, address, number or link and a nonsense answer falls back to rules; accept creates the candidate (lawful basis "application", state applied), assigns the role and only DRAFTS the thank-you, which is sent on approval without starting a follow-up clock; a known person joins their history; a do-not-contact person leaves nothing; spam keeps no data, dismissed text is purged after the retention period, deleting a candidate removes the text; one alert for a message that waits too long; input checks |
+| recruiting.ki connector (`extended15`, RKI-1..6; UI: APP-33) | Key owner-only and never shown; applicants become proposals with the source, not candidates; stored once across repeat reads, pages (120) and webhook; webhook fails closed (no secret, wrong secret, unsigned); do-not-contact and known people respected; failing or refusing API does not block the inbox, error shown once, recovery on the next read; scheduled read (15 minutes, setting `rki_sync_minutes`) |
+| Mailbox applications (`extended16`, MBX-1..3) | Unknown sender becomes a proposal with subject, sender, MIME text and attachment names (content not read); known candidates' mail stays a reply; bounces and automatic or bulk mail are skipped; agency pitch told apart; setting `mailbox_applications` turns it off |
 | Unsolicited applications in the mock (`ui.spec`, UI-APP-1..3) | Five fictional messages on the Replies page as proposals (kind, profession, fitting role, missing documents); the model's view has no name or address; accept creates the candidate (state applied) and only drafts the thank-you, a person sends it; spam keeps no text; a known person goes to duplicate review; a pasted or example message is read, added and metered |
 | Job ad channels and recruiting.ki in the mock (`ui.spec`, UI-SET-POST, UI-SET-RKI) | Indeed, StepStone and Google Jobs (free, not Google Ads) can be switched and tested, other boards are examples and not a confirmed list; recruiting.ki connects without keeping the key, applicants arrive by fetch and by a simulated webhook as proposals on the Replies page, none twice, nothing created until a person accepts |
 | Phase D, real services (`tests/real`) | 5 tests, skip without keys: real model classify and score, real Google search, PubMed, one WhatsApp template to your own number. Run with `./run.sh real` |
 | Backup and restore (`./run.sh backup`, `scripts/backup-restore.sh`) | BKP-1/2 done: data written, Litestream replicates to an S3 bucket, the app volume is deleted, the database is restored into a fresh volume, the app starts on it and holds all candidates, the do-not-contact state, the stored secret and the audit log, and accepts new data. Passed on the EC2 |
-| Not yet | recruiting.ki connector (spec SET-16: simulator, RKI-1..5, then a real key), mailbox polling for applications (INB-8), reading attachments, the channel rule in the send guard (spec section 7: no first cold call to a private number), E2E-OPS-5 (Caddy on a real host), E2E-OPS-7/8 (load), real vault, SMTP login against a server that enforces it |
+| Not yet | recruiting.ki against the real API (check assumed field names, then a real key), reading attachments, the channel rule in the send guard (spec section 7: no first cold call to a private number), E2E-OPS-5 (Caddy on a real host), E2E-OPS-7/8 (load), real vault, SMTP login against a server that enforces it |
 
 Run on the EC2 test host (8 CPU, 30 GB): all phases, 290 tests, 1.7 minutes.

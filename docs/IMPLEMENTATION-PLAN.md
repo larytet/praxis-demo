@@ -14,6 +14,8 @@ Update it when a work package (WP) is finished: move it to section 1 with the te
 | Pool | Free-text search, filters, profile, radius from a town, saved searches with alerts, duplicate detection and review, model second opinion on a pair | `extended9` to `extended11`, DUP-AI |
 | Outside search | Google, publications, LinkedIn, job boards, registers in parallel; per-source status, cost preview and approval, results saved only when a person adds them, information-duty timers | `extended12` |
 | Contact data | Waterfall: email finder, phone directory, places; quality threshold; a bounced address is replaced | `extended13` |
+| recruiting.ki connector | Key as an encrypted secret, applicants read by page and on a schedule (15 min), webhook that fails closed, source on every proposal, stored once, errors shown once; **field names of the vendor API are assumed** | `extended15`, APP-33 |
+| Mailbox applications | Mail from unknown senders becomes a proposal (subject, MIME text, attachment names), automatic mail and bounces skipped, stored once | `extended16` |
 | Unsolicited applications | `POST /api/applications/inbound`: read by model or rules, proposal only, accept drafts the thank-you, retention, known people, do-not-contact, waiting alert | `extended14`, APP-32 |
 | UI on the backend (`app/`) | Clone of the mock wired to the API: contact, replies, decisions, usage, search page, saved searches, applications | Phase C, 33 tests |
 | Simulators | One Node image for 12 services (google, meta, whatsapp, linkedin, job boards, model, calendar, vault, registers, publications, email finder, phone directory), fault modes, one container per service or a pod | compose files in `e2e/` |
@@ -27,8 +29,8 @@ Size: S = under a day, M = a few days, L = a week or more. "Blocked" means someo
 | WP | Goal | Depends on | Size | Test | State |
 |---|---|---|---|---|---|
 | WP1 | Redeploy the trial host with the latest commit and run the smoke checks | The trial EC2 is up | S | smoke curl checks, `tests/app` against the node | open (host was unreachable at the last check) |
-| WP2 | **recruiting.ki connector** (spec SET-16, INB-8): `recruitingki` simulator, adapter (pull applicants, webhook receiver with signature), key stored as a secret, source shown on the proposal, nothing created before accept | Read the vendor's applicant and webhook schemas (public docs); the vendor's terms; later a real API key | M | RKI-1..5 (see test plan 10a) | open |
-| WP3 | **Mailbox polling** for the practice's application address (IMAP), same entry point as a pasted message | None (GreenMail exists) | M | INB tests with GreenMail | open |
+| WP2 | **recruiting.ki connector** (spec SET-16, INB-8): simulator, adapter, webhook, key as a secret, source on the proposal, nothing created before accept | Done against the simulator. **Still needed:** check the assumed field names, the webhook signature scheme and the paging against the vendor's real API reference (the public page loads its content by script and could not be read); the vendor's terms; a real key | M | RKI-1..6, APP-33 | **done (simulated); real check open** |
+| WP3 | **Mailbox polling** for the practice's application address (IMAP), same entry point as a pasted message | None | M | MBX-1..3 | **done** (attachments: names only, WP5) |
 | WP4 | **Channel rule in the send guard**: which channels a first cold contact may use (spec section 7) | A decision with a lawyer (open question 21) | S to M | guard tests: blocked reason per channel | blocked |
 | WP5 | **Reading attachments**: text from a CV or certificate, only what the proposal needs, then deleted with the application | A privacy decision (what may be read and kept) | M | INB tests with sample files | open, decision first |
 | WP6 | **Real-service phase**: keys for the model, Google search, WhatsApp number; choose and wire a provider for the email finder and the phone directory; add a small model eval set | Keys in `e2e/.env.real` (never in chat), provider choice | S per service | `./run.sh real` | blocked on keys |
@@ -43,8 +45,8 @@ Size: S = under a day, M = a few days, L = a week or more. "Blocked" means someo
 
 ## 3. Suggested order
 
-1. **Now, without anyone:** WP1 (when the host is up), WP12, WP13, WP9, WP10.
-2. **Next, small decisions first:** WP2 (simulator and adapter), then WP3.
+1. **Now, without anyone:** WP1 (when the host is up), WP12, WP13, WP9, WP10. (WP2 and WP3 are done against simulators.)
+2. **Next:** check WP2's assumptions against the real API reference when the key arrives.
 3. **In parallel, outside the code:** WP8 (lawyer) and the questions to the practice (spec section 10). The answers set WP4, WP5, WP11 and the defaults of the guard.
 4. **When keys or a server arrive:** WP6, then WP7.
 5. **Only if wanted:** WP14.
@@ -63,9 +65,14 @@ Critical path to a pilot with real data: WP8 (legal basis and retention) → WP2
 | Which roles first, which sources, application volume, who answers replies | the practice owner | WP11, defaults |
 | Decision: complement or replace the existing ad system | the practice owner | WP14 |
 
+## 4a. Where tests run
+
+- Local Docker (`cd e2e && ./run.sh backend ...`): everything, including `tests/app`.
+- Shared test host `agents-01-ny5` (rootless Podman, no Go): `tests/backend` run there (copy the repo to a private directory, replace the tmpfs option `uid=10001` by `mode=1777`, keep the fixtures). The `tests/app` UI suite does not pass on that host (sign-in error not shown; not analysed yet), so run it locally. Do not prune images or volumes on shared hosts.
+
 ## 5. Rules for every work package
 
-- A work package ends with tests that pass in `./run.sh backend` (and `./run.sh mock` when the mock changes) and a line in the test-plan status table.
+- Work in steps: one step, its tests, one commit, one push. A work package ends with tests that pass in `./run.sh backend` (and `./run.sh mock` when the mock changes) and a line in the test-plan status table.
 - Every new requirement gets a spec ID before code. The spec, the design and the test plan change in the same commit as the code.
 - Nothing is sent, created as a candidate, deleted or paid for without a person, unless an owner rule says so (spec 4.5). A new feature starts as a proposal.
 - No real service is called by the suite. Real calls only in `./run.sh real`, with keys from `e2e/.env.real`.
