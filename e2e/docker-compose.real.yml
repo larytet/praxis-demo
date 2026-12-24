@@ -1,0 +1,26 @@
+# Final integration tests against REAL services. Needs keys in the environment (see .env.real.example); tests without a key skip themselves.
+#   set -a; . ./.env.real; set +a; ./run.sh real
+# The app keeps GreenMail for mail (never send real mail from a test) but talks to the real provider endpoints.
+# Costs real money (small): the tests make a handful of calls. Budgets are capped in the tests (budget_cents_*).
+name: praxis-e2e
+services:
+  app:
+    environment:
+      LLM_BASE: ""            # empty = built-in default (https://api.anthropic.com)
+      GOOGLE_BASE: ""
+      WHATSAPP_BASE: ""
+      META_BASE: ""
+      CALENDAR_BASE: ""
+      PUBLICATIONS_BASE: ""   # PubMed E-utilities need no key
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
+      GOOGLE_KEY: ${GOOGLE_KEY:-}
+      GOOGLE_CX: ${GOOGLE_CX:-}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
+  e2e:
+    environment:
+      HAVE_ANTHROPIC: ${ANTHROPIC_API_KEY:+1}
+      HAVE_GOOGLE: ${GOOGLE_KEY:+1}
+      HAVE_WHATSAPP: ${WHATSAPP_TOKEN:+1}
+      REAL_WHATSAPP_TO: ${REAL_WHATSAPP_TO:-}

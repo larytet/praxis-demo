@@ -1,0 +1,191 @@
+// Simulators of external APIs for the e2e tests. Node built-ins only, no dependencies.
+// One image. SERVICES selects what a container simulates (one service per container in compose and in the pod),
+// or "all" to run everything on one port. Every container records requests and supports fault injection.
+//
+// Services: google, meta, whatsapp, linkedin, jobboards, llm, calendar, vault, registers, publications, emailfinder, phonedir
+// Control API (tests only, on every container):
+//   GET /__sim/requests          what the app sent          POST /__sim/reset
+//   POST /__sim/fault {service?, mode:"500"|"429"|"timeout"|"off"}   (no service = all)
+//   POST /__sim/whatsapp/inbound {from,text}   POST /__sim/meta/lead {leadgen_id,name,email}   (push webhooks to the app)
+// Webhooks go to WEBHOOK_BASE (the app), signed with HMAC SHA-256 when APP_SECRET is set (X-Hub-Signature-256).
+const http = require('http');
+const crypto = require('crypto');
+const PORT = process.env.PORT || 9000;
+const WEBHOOK_BASE = process.env.WEBHOOK_BASE || 'http://app:8080/webhooks';
+const APP_SECRET = process.env.APP_SECRET || '';
+const ENABLED = (process.env.SERVICES || 'all').split(',').map((s) => s.trim());
+
+let log = [], faults = {}, leads = {}, wa24h = new Set(), seq = 1, docs = {}, vaultAudit = [], events = {};
+const reset = () => { log = []; faults = {}; leads = {}; wa24h = new Set(); seq = 1; docs = {}; vaultAudit = []; events = {}; };
+
+const body = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(d ? JSON.parse(d) : {}); } catch (e) { ok({ _raw: d }); } }); });
+const send = (res, code, obj, h) => { res.writeHead(code, Object.assign({ 'content-type': 'application/json', 'access-control-allow-origin': '*' }, h)); res.end(JSON.stringify(obj)); };
+const post = (url, obj) => {
+  const raw = JSON.stringify(obj), h = { 'content-type': 'application/json' };
+  if (APP_SECRET) h['x-hub-signature-256'] = 'sha256=' + crypto.createHmac('sha256', APP_SECRET).update(raw).digest('hex');
+  return fetch(url, { method: 'POST', headers: h, body: raw }).then((r) => r.status).catch((e) => 'ERR ' + e.message);
+};
+
+// ---- one place per service
+const REGISTER = [
+  { name: 'Dr. med. Katharina Brandt', specialty: 'Allgemeinmedizin', address: 'Königsallee 10, 40212 Düsseldorf', phone: '0211 555 0101', status: 'active' },
+  { name: 'Dr. med. Jörg Fehling', specialty: 'Allgemeinmedizin', address: 'Marktplatz 3, 41460 Neuss', phone: '02131 555 0102', status: 'active' },
+  { name: 'Dr. med. Aylin Demir', specialty: 'Kardiologie', address: 'Domstraße 5, 50667 Köln', phone: '0221 555 0103', status: 'active' },
+];
+const PUBS = { 'aylin demir': [{ pmid: '1001', title: 'Strain-Echokardiographie in der Praxis', year: 2025, journal: 'Beispiel-Journal Kardiologie' }], 'jörg fehling': [{ pmid: '1002', title: 'Diabetes-Versorgung in Hausarztpraxen', year: 2023, journal: 'Beispiel-Journal Allgemeinmedizin' }] };
+
+function llmRespond(b) { // deterministic stand-in for a model: keyword rules keyed by "TASK:" in the system prompt
+  const sys = String(b.system || ''), user = (b.messages || []).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'), t = user.toLowerCase();
+  let out;
+  if (/TASK:classify/.test(sys)) {
+    const m = /(?:im |ab |in )(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)/.exec(t);
+    const rules = [[/abwesenheit|automatische antwort|out of office/, 'out_of_office'], [/existiert nicht|ungültig|undeliverable/, 'email_invalid'], [/gibt es (?:\w+ ){0,3}(?:nicht|keine)/, 'no_such_person'],
+      [/arbeitet (?:nicht mehr|hier nicht mehr)|nicht mehr (?:bei uns|in der praxis)/, 'left_practice'], [/im (januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)|später melden/, 'call_later'],
+      [/nicht (?:auf der suche|auf jobsuche)|bin zufrieden|nicht wechseln/, 'not_looking'], [/nicht relevant|passt (?:leider )?nicht/, 'not_relevant'], [/interessiert|gerne|klingt gut|rufen sie mich an|\bja\b/, 'interested']];
+    const hit = rules.find(([re]) => re.test(t)); const o = { intent: hit ? hit[1] : 'unknown', confidence: hit ? 0.9 : 0.35 };
+    if (o.intent === 'call_later' && m) { const names = ['januar', 'februar', 'märz', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'dezember']; const idx = names.indexOf(m[1].replace('maerz', 'märz')); const now = new Date(); let y = now.getUTCFullYear(); if (idx <= now.getUTCMonth()) y++; o.remind_at = new Date(Date.UTC(y, idx, 1, 8)).toISOString(); }
+    out = JSON.stringify(o);
+  } else if (/TASK:score/.test(sys)) {
+    const words = (s) => new Set(String(s).toLowerCase().match(/[a-zäöüß]{4,}/g) || []); const prof = words((/PROFILE:([\s\S]*?)ROLE:/.exec(user) || [])[1] || ''), role = words((/ROLE:([\s\S]*)/.exec(user) || [])[1] || '');
+    let hits = 0; role.forEach((w) => prof.has(w) && hits++); const score = Math.max(20, Math.min(98, 40 + hits * 12));
+    out = JSON.stringify({ score, reason: `${hits} Übereinstimmungen mit der Stelle` });
+  } else if (/TASK:duplicates/.test(sys)) {
+    const f = (line, k) => ((new RegExp(k + '=([^;]*)').exec(line) || [])[1] || '').trim().toLowerCase(); const [A, B] = user.split('\n');
+    const emp = [f(A, 'employer'), f(B, 'employer')], spec = [f(A, 'specialty'), f(B, 'specialty')], town = [f(A, 'town'), f(B, 'town')];
+    if (emp[0] && emp[1] && emp[0] !== emp[1] && town[0] && town[1] && town[0] !== town[1]) out = JSON.stringify({ verdict: 'different', reason: 'different employer and town' });
+    else if (emp[0] && emp[0] === emp[1]) out = JSON.stringify({ verdict: 'same', reason: 'same employer' });
+    else if (spec[0] && spec[1] && spec[0] !== spec[1]) out = JSON.stringify({ verdict: 'different', reason: 'different specialty' });
+    else if (/garbage/.test(t)) out = 'this is not json';
+    else out = JSON.stringify({ verdict: 'unsure', reason: 'the data does not settle it' });
+  } else if (/TASK:applications/.test(sys)) { // reads the redacted text of a message to the practice
+    if (/garbage-answer/.test(t)) out = 'not json at all';
+    else {
+      const agency = /personalvermittlung|backlink|newsletter|unsubscribe|headhunter/.test(t) && !/bewerbung|bewerbe/.test(t);
+      const apply = /bewerbung|bewerbe mich|lebenslauf|application|apply/.test(t), inquiry = /offene stellen|hospitation|praktikum|any openings/.test(t);
+      const mfa = /\bmfa\b|\bzfa\b|medizinische fachangestellte/.test(t), doc = /ärztin|arzt|facharzt|approbation/.test(t);
+      const spec = (/(kardiolog|innere medizin|internist|allgemeinmedizin|hausarzt|chirurg|neurolog|pädiat)/.exec(t) || [])[1] || '';
+      const town = (/(mönchengladbach|düsseldorf|neuss|köln|krefeld|viersen|duisburg)/.exec(t) || [])[1] || '';
+      out = JSON.stringify({ kind: agency ? 'agency_or_spam' : apply ? 'application' : inquiry ? 'inquiry' : 'other', prof: mfa && !doc ? 'mfa' : doc ? 'doctor' : '', title: doc ? 'Ärztin/Arzt' : mfa ? 'MFA' : '',
+        specialty: spec, employer: '', town: town ? town[0].toUpperCase() + town.slice(1) : '', languages: /englisch/.test(t) ? 'Englisch' : '', summary: 'Nachricht gelesen (Simulator)', missing: [] });
+    }
+  } else if (/TASK:draft/.test(sys)) out = 'Guten Tag, wir haben eine passende Stelle. Dürfen wir Sie anrufen?';
+  else out = '{}';
+  return { id: 'msg_sim' + seq++, type: 'message', role: 'assistant', model: b.model || 'sim', content: [{ type: 'text', text: out }], usage: { input_tokens: Math.ceil((sys.length + user.length) / 4), output_tokens: Math.ceil(out.length / 4) }, stop_reason: 'end_turn' };
+}
+
+async function handle(svc, req, res, p, b, q) {
+  switch (svc) {
+    case 'google':
+      if (p === '/customsearch/v1') return send(res, 200, { searchInformation: { totalResults: '2' }, items: [
+        { title: 'Dr. Anna Beispiel - Fachärztin für Innere Medizin, Düsseldorf', link: 'https://praxis-beispiel.example/team', snippet: 'Fachärztin für Innere Medizin, Düsseldorf' },
+        { title: 'Dr. Jonas Muster - Kardiologe, Universitätsklinikum Düsseldorf', link: 'https://klinik-beispiel.example/staff', snippet: 'Kardiologe' }] });
+      if (p.startsWith('/maps/api/place')) return send(res, 200, { status: 'OK', candidates: [{ name: 'Praxis Beispiel', formatted_address: 'Beispielstraße 1, 40210 Düsseldorf', formatted_phone_number: '0211 000000' }] });
+      break;
+    case 'whatsapp': {
+      const wa = /^\/v\d+\.\d+\/(\d+)\/messages$/.exec(p);
+      if (wa && req.method === 'POST') {
+        if (b.type !== 'template' && !wa24h.has(b.to)) return send(res, 400, { error: { code: 131047, message: 'Re-engagement message: more than 24 hours since the user replied. Use a template.' } });
+        return send(res, 200, { messaging_product: 'whatsapp', contacts: [{ wa_id: b.to }], messages: [{ id: 'wamid.out' + seq++ }] });
+      }
+      break; }
+    case 'meta':
+      if (/^\/v\d+\.\d+\/act_\d+\/(campaigns|adsets|ads|adcreatives)$/.test(p) && req.method === 'POST') {
+        if (/campaigns$/.test(p) && (b.special_ad_categories || []).indexOf('EMPLOYMENT') < 0) return send(res, 400, { error: { code: 100, message: 'Job ads must declare special_ad_categories=EMPLOYMENT' } });
+        return send(res, 200, { id: String(1000 + seq++) });
+      }
+      if (/\/insights$/.test(p)) return send(res, 200, { data: [{ spend: '42.10', impressions: '8200', clicks: '131', actions: [{ action_type: 'lead', value: '5' }] }] });
+      { const lead = /^\/v\d+\.\d+\/(lead-[\w-]+)$/.exec(p); if (lead) return leads[lead[1]] ? send(res, 200, leads[lead[1]]) : send(res, 404, { error: { message: 'unknown lead' } }); }
+      break;
+    case 'linkedin':
+      if (p === '/v2/me') return send(res, 200, { id: 'sim-user', localizedFirstName: 'Test' });
+      if (p === '/rest/posts' && req.method === 'POST') return send(res, 201, { id: 'urn:li:share:' + seq++ });
+      if (p.startsWith('/v2/people') || p.startsWith('/rest/people') || p.startsWith('/linkedin/search')) return send(res, 403, { status: 403, message: 'Not enough permissions: partner program access required' });
+      break;
+    case 'jobboards': {
+      const jb = /^\/jobboards\/([\w-]+)\/(jobs|applicants)$/.exec(p);
+      if (jb && jb[2] === 'jobs' && req.method === 'POST') return send(res, 201, { id: jb[1] + '-job-' + seq++, status: 'published', board: jb[1] });
+      if (jb && jb[2] === 'applicants') return send(res, 200, { applicants: [{ name: 'Mira Test', email: 'mira@example.test', profession: 'MFA' }] });
+      break; }
+    case 'llm':
+      if (p === '/v1/messages' && req.method === 'POST') return send(res, 200, llmRespond(b));
+      break;
+    case 'calendar': {
+      if (p === '/calendar/v3/freeBusy' && req.method === 'POST') { // busy 12:00-13:00 Berlin every day, plus booked events
+        const busy = Object.values(events).map((e) => ({ start: e.start.dateTime, end: e.end.dateTime }));
+        return send(res, 200, { calendars: { primary: { busy: busy.concat([{ start: 'daily 12:00-13:00', end: '' }].slice(0, 0)) } }, note: 'lunch 12:00-13:00 is always busy' });
+      }
+      if (p === '/calendar/v3/calendars/primary/events' && req.method === 'POST') { const id = 'evt' + seq++; events[id] = Object.assign({ id, htmlLink: 'https://calendar.example/' + id, hangoutLink: 'https://meet.example/' + id }, b); return send(res, 200, events[id]); }
+      { const m = /^\/calendar\/v3\/calendars\/primary\/events\/(\w+)$/.exec(p); if (m && req.method === 'DELETE') { delete events[m[1]]; return send(res, 204, {}); } }
+      if (p === '/calendar/v3/calendars/primary/events' && req.method === 'GET') return send(res, 200, { items: Object.values(events) });
+      break; }
+    case 'vault': {
+      if (p === '/vault/v1/documents' && req.method === 'POST') { const id = 'doc' + seq++; docs[id] = { id, kind: b.kind, title: b.title, status: 'draft', hash: crypto.createHash('sha256').update(JSON.stringify(b)).digest('hex') }; vaultAudit.push({ t: Date.now(), action: 'create', doc: id }); return send(res, 201, docs[id]); }
+      let m = /^\/vault\/v1\/documents\/(\w+)\/sign$/.exec(p);
+      if (m && req.method === 'POST') { const d = docs[m[1]]; if (!d) return send(res, 404, { error: 'unknown' }); d.status = 'signed'; d.signedAt = new Date().toISOString(); d.timestamp = 'QTS-' + seq++; vaultAudit.push({ t: Date.now(), action: 'sign', doc: d.id }); return send(res, 200, d); }
+      m = /^\/vault\/v1\/documents\/(\w+)\/export$/.exec(p);
+      if (m && req.method === 'POST') { const d = docs[m[1]]; if (!d) return send(res, 404, { error: 'unknown' }); vaultAudit.push({ t: Date.now(), action: 'export', doc: d.id, by: b.by }); return send(res, 200, { id: d.id, watermark: 'EXPORT ' + (b.by || '?'), content_b64: Buffer.from('CONTRACT ' + d.title + ' [watermarked]').toString('base64') }); }
+      m = /^\/vault\/v1\/documents\/(\w+)$/.exec(p);
+      if (m && req.method === 'GET') return docs[m[1]] ? send(res, 200, docs[m[1]]) : send(res, 404, { error: 'unknown' });
+      if (p === '/vault/v1/audit') return send(res, 200, vaultAudit);
+      break; }
+    case 'emailfinder': { // Hunter-style: a found address with a confidence and a status
+      if (p === '/emailfinder/find') { const n = (q.get('name') || '').toLowerCase(); if (n.includes('beispiel')) return send(res, 200, { data: { email: 'anna.beispiel@praxis-beispiel.example', confidence: 92, status: 'valid' } }); if (n.includes('muster')) return send(res, 200, { data: { email: 'j.muster@klinik-beispiel.example', confidence: 40, status: 'accept_all' } }); return send(res, 200, { data: { email: null } }); }
+      break; }
+    case 'phonedir': { // a phone directory: mobile numbers start with +491
+      if (p === '/phonedir/search') { const n = (q.get('name') || '').toLowerCase(); if (n.includes('muster')) return send(res, 200, { results: [{ name: 'Jonas Muster', phone: '+49 172 5550101', match: 88 }] }); if (n.includes('festnetz')) return send(res, 200, { results: [{ name: 'Fritz Festnetz', phone: '+49 211 5550102', match: 80 }] }); return send(res, 200, { results: [] }); }
+      break; }
+    case 'registers': {
+      const m = /^\/registers\/v1\/([\w-]+)\/search$/.exec(p);
+      if (m) { const n = (q.get('name') || '').toLowerCase().replace(/dr\.|med\./g, '').trim(); return send(res, 200, { register: m[1], results: REGISTER.filter((r) => n && r.name.toLowerCase().includes(n.split(' ').pop())) }); }
+      break; }
+    case 'publications': {
+      if (p === '/entrez/eutils/esearch.fcgi') { const t = (q.get('term') || '').toLowerCase(); const hit = Object.keys(PUBS).find((k) => t.includes(k.split(' ')[1])); return send(res, 200, { esearchresult: { count: hit ? String(PUBS[hit].length) : '0', idlist: hit ? PUBS[hit].map((x) => x.pmid) : [] } }); }
+      if (p === '/entrez/eutils/esummary.fcgi') { const ids = (q.get('id') || '').split(','); const all = [].concat(...Object.values(PUBS)); return send(res, 200, { result: Object.fromEntries(ids.map((i) => { const x = all.find((y) => y.pmid === i); return [i, x ? { uid: i, title: x.title, pubdate: String(x.year), source: x.journal } : { uid: i }]; })) }); }
+      if (p === '/openalex/authors') { const s = (q.get('search') || '').toLowerCase(); if (s.includes('beispiel')) return send(res, 200, { results: [{ display_name: 'Dr. Anna Beispiel', orcid: 'https://orcid.org/0000-0002-0000-0002', last_known_institution: { display_name: 'Praxis Beispiel' } }] }); return send(res, 200, { results: s.includes('demir') ? [{ display_name: 'Aylin Demir', orcid: 'https://orcid.org/0000-0001-0000-0001', last_known_institution: { display_name: 'Herzzentrum Rheinbogen' } }, { display_name: 'Aylin Demir', orcid: null, last_known_institution: { display_name: 'Universität Beispiel' } }] : [] }); }
+      break; }
+  }
+  return send(res, 404, { error: 'not simulated: ' + svc + ' ' + p });
+}
+
+function classify(p) { // when several services share one port ("all")
+  if (p.startsWith('/customsearch') || p.startsWith('/maps')) return 'google';
+  if (/^\/v\d+\.\d+\/\d+\/messages/.test(p)) return 'whatsapp';
+  if (p.startsWith('/v1/messages')) return 'llm';
+  if (p.startsWith('/calendar')) return 'calendar';
+  if (p.startsWith('/vault')) return 'vault';
+  if (p.startsWith('/registers')) return 'registers';
+  if (p.startsWith('/emailfinder')) return 'emailfinder';
+  if (p.startsWith('/phonedir')) return 'phonedir';
+  if (p.startsWith('/entrez') || p.startsWith('/openalex')) return 'publications';
+  if (p.startsWith('/v21.0') || p.startsWith('/meta')) return 'meta';
+  if (p.startsWith('/linkedin') || p.startsWith('/v2/') || p.startsWith('/rest/')) return 'linkedin';
+  if (p.startsWith('/jobboards')) return 'jobboards';
+  return 'other';
+}
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x'), p = u.pathname, b = req.method === 'POST' || req.method === 'PUT' ? await body(req) : {};
+  if (p === '/healthz') return send(res, 200, { ok: true, services: ENABLED });
+  // ---- control API
+  if (p === '/__sim/reset') { reset(); return send(res, 200, { ok: true }); }
+  if (p === '/__sim/requests') { const s = u.searchParams.get('service'); return send(res, 200, log.filter((r) => !s || r.service === s)); }
+  if (p === '/__sim/fault') { faults[b.service || 'all'] = b.mode || 'off'; return send(res, 200, faults); }
+  if (p === '/__sim/whatsapp/inbound') {
+    wa24h.add(b.from);
+    const code = await post(WEBHOOK_BASE + '/whatsapp', { object: 'whatsapp_business_account', entry: [{ changes: [{ value: { messages: [{ from: b.from, id: 'wamid.in' + seq++, type: 'text', text: { body: b.text } }] } }] }] });
+    return send(res, 200, { delivered_to_app: code });
+  }
+  if (p === '/__sim/meta/lead') {
+    leads[b.leadgen_id] = { id: b.leadgen_id, field_data: [{ name: 'full_name', values: [b.name] }, { name: 'email', values: [b.email] }].concat(b.profession ? [{ name: 'profession', values: [b.profession] }] : []) };
+    const code = await post(WEBHOOK_BASE + '/meta', { object: 'page', entry: [{ changes: [{ field: 'leadgen', value: { leadgen_id: b.leadgen_id } }] }] });
+    return send(res, 200, { delivered_to_app: code });
+  }
+  const svc = ENABLED.length === 1 && ENABLED[0] !== 'all' ? ENABLED[0] : classify(p);
+  if (ENABLED[0] !== 'all' && !ENABLED.includes(svc)) return send(res, 404, { error: 'service not enabled here' });
+  log.push({ t: Date.now(), service: svc, method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: b, headers: { authorization: req.headers.authorization || '' } });
+  const fault = faults[svc] || faults.all;
+  if (fault === 'timeout') return; // never answer
+  if (fault === '500') return send(res, 500, { error: 'simulated failure' });
+  if (fault === '429') return send(res, 429, { error: 'simulated rate limit' }, { 'retry-after': '1' });
+  return handle(svc, req, res, p, b, u.searchParams);
+}).listen(PORT, () => console.log('sim listening on ' + PORT + ' services=' + ENABLED.join(',')));

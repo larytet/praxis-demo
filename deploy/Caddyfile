@@ -1,0 +1,26 @@
+{$DOMAIN} {
+	encode gzip
+	tls {$TLS_ARG}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	redir / /app/ 302
+	handle /api/* {
+		reverse_proxy app:8080
+	}
+	handle /webhooks/* {
+		reverse_proxy app:8080
+	}
+	handle /optout/* {
+		reverse_proxy app:8080
+	}
+	handle /healthz {
+		reverse_proxy app:8080
+	}
+	handle {
+		root * /srv
+		file_server
+	}
+}

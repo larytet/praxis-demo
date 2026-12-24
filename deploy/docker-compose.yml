@@ -1,0 +1,54 @@
+# Production on ONE VPS (Hetzner CX22 or similar). See docs/DESIGN.md section 5. NOT yet tested on a real VPS.
+#   cp .env.example .env && edit  ->  docker compose up -d
+name: praxis
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../recruiting-engine:/srv/recruiting-engine:ro
+      - ../app:/srv/app:ro
+      - caddy_data:/data
+    environment:
+      DOMAIN: "${DOMAIN}"
+      TLS_ARG: "${TLS_ARG:-internal}"   # "internal" = self-signed (trial). On a real domain set an ACME email address here.
+    depends_on: [app]
+  app:
+    build: ../backend
+    restart: unless-stopped
+    volumes: ["appdata:/data"]
+    mem_limit: 1g
+    environment:
+      PUBLIC_URL: "${PUBLIC_URL:-https://${DOMAIN}}"
+      SMTP_HOST: "${SMTP_HOST}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      IMAP_HOST: "${IMAP_HOST}"
+      IMAP_PORT: "${IMAP_PORT:-993}"
+      SMTP_TLS: "${SMTP_TLS:-starttls}"       # starttls (port 587), implicit (port 465) or empty (never on the internet)
+      IMAP_TLS: "${IMAP_TLS:-1}"              # IMAPS; certificates are always verified
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      IMAP_USER: "${IMAP_USER:-}"
+      IMAP_PASS: "${IMAP_PASS:-}"
+      MAIL_FROM: "${MAIL_FROM:-}"
+      TRUST_PROXY: "1"                       # Caddy sets X-Forwarded-For; the failed-login throttle needs the real client address
+      AUTH_FAIL_LIMIT: "${AUTH_FAIL_LIMIT:-30}"
+      OWNER_TOKEN: "${OWNER_TOKEN}"
+      MANAGER_TOKEN: "${MANAGER_TOKEN}"
+      WEBHOOK_SECRET: "${WEBHOOK_SECRET:-}"
+      APP_SECRET: "${APP_SECRET:-}"          # Meta/WhatsApp app secret: webhooks must carry a valid X-Hub-Signature-256
+      MASTER_KEY: "${MASTER_KEY:-}"          # encrypts provider keys stored in the database (PUT /api/secrets/NAME)
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      GOOGLE_KEY: "${GOOGLE_KEY:-}"
+      GOOGLE_CX: "${GOOGLE_CX:-}"
+      WHATSAPP_TOKEN: "${WHATSAPP_TOKEN:-}"
+      WHATSAPP_PHONE_ID: "${WHATSAPP_PHONE_ID:-}"
+  litestream:                       # continuous backup of the SQLite file to an EU S3 bucket
+    image: litestream/litestream:0.3
+    restart: unless-stopped
+    command: replicate
+    volumes: ["appdata:/data", "./litestream.yml:/etc/litestream.yml:ro"]
+    environment: { LITESTREAM_ACCESS_KEY_ID: "${S3_KEY}", LITESTREAM_SECRET_ACCESS_KEY: "${S3_SECRET}" }
+volumes: { appdata: {}, caddy_data: {} }

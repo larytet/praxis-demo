@@ -1,0 +1,483 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// ---- Unsolicited applications (inbound). A person or a mailbox hands over a message; a model (or, without one, plain rules)
+// reads it and PROPOSES: what it is, who writes, which role fits, what is missing. A person accepts or dismisses.
+// Nothing is created as a candidate, and nothing is sent, before a person accepts. The model never sees names or contact data (NFR-15)
+// and nothing is read from age, photo, nationality or family status (NFR-9).
+
+var (
+	reEmailAny  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	rePhoneAny  = regexp.MustCompile(`(?:\+|00)?\d[\d /().\-]{7,}\d`)
+	reURLAny    = regexp.MustCompile(`https?://\S+`)
+	reMFAWord   = regexp.MustCompile(`(?i)\bmfa\b|\bzfa\b|medizinische[rn]? fachangestellte|arzthelfer|praxisassistent`)
+	reDocWord   = regexp.MustCompile(`(?i)ärztin|ärzte|\barzt\b|facharzt|fachärztin|approbation|dr\.? med|assistenzarzt|oberarzt|weiterbildung`)
+	reApplyWord = regexp.MustCompile(`(?i)bewerbung|bewerbe mich|bewerben|lebenslauf|interessiere mich|stelle als|\bcv\b|résumé|resume|application|apply|cover letter`)
+	reInquiry   = regexp.MustCompile(`(?i)offene stellen|gibt es|hospitation|praktikum|ausbildungsplatz|famulatur|nachfrage|do you have|any openings`)
+	reAgency    = regexp.MustCompile(`(?i)personalvermittlung|personaldienstleist|unser angebot für sie|werbung|backlink|seo|newsletter|unsubscribe|abmelden|gewinn|zeitarbeit|headhunter|we can supply|our candidates`)
+	reLangs     = regexp.MustCompile(`(?i)\b(deutsch|englisch|russisch|hebräisch|hebraeisch|arabisch|türkisch|tuerkisch|polnisch|französisch|franzoesisch|spanisch|italienisch|german|english|russian|hebrew|arabic|turkish|polish|french|spanish|italian)\b(?:\s*(?:\(|:|-)?\s*([ABC][12]|muttersprache|fließend|fliessend|native|fluent))?`)
+	reEnglish   = regexp.MustCompile(`(?i)\b(the|and|my|with|dear|regards|experience|am applying)\b`)
+	reGerman    = regexp.MustCompile(`(?i)\b(und|ich|der|die|das|mit|sehr geehrte|grüße|gruesse|erfahrung|bewerbe)\b`)
+	reClose     = regexp.MustCompile(`(?i)^(mit freundlichen grüßen|mit freundlichen gruessen|viele grüße|viele gruesse|beste grüße|freundliche grüße|herzliche grüße|best regards|kind regards|regards|sincerely|mfg|gruß|grüße|gruss|gruesse|danke)[,.!]*$`)
+)
+
+type inboundFacts struct {
+	Kind      string   `json:"kind"` // application | inquiry | agency_or_spam | other
+	Prof      string   `json:"prof"`
+	Title     string   `json:"title"`
+	Specialty string   `json:"specialty"`
+	Employer  string   `json:"employer"`
+	Town      string   `json:"town"`
+	Languages string   `json:"languages"`
+	Summary   string   `json:"summary"`
+	Missing   []string `json:"missing"`
+}
+
+// redactForModel removes what identifies the writer: addresses, numbers, links and every word of the name (NFR-15).
+func redactForModel(text, name string) string {
+	t := reEmailAny.ReplaceAllString(text, "[email]")
+	t = reURLAny.ReplaceAllString(t, "[link]")
+	t = rePhoneAny.ReplaceAllString(t, "[phone]")
+	for _, w := range strings.Fields(name) {
+		w = strings.Trim(w, ".,")
+		if len([]rune(w)) >= 3 && !strings.EqualFold(w, "dr") && !strings.EqualFold(w, "med") {
+			t = regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(w)+`\b`).ReplaceAllString(t, "[name]")
+		}
+	}
+	if len(t) > 6000 {
+		t = t[:6000]
+	}
+	return t
+}
+
+// contactFrom takes the sender fields first and the text second; the name falls back to the line after the closing greeting.
+func contactFrom(b map[string]any, text string) (name, email, mobile string) {
+	name, email, mobile = strings.TrimSpace(bs(b, "from_name")), strings.ToLower(strings.TrimSpace(bs(b, "from_email"))), strings.TrimSpace(bs(b, "from_mobile"))
+	if email == "" {
+		email = strings.ToLower(reEmailAny.FindString(text))
+	}
+	if mobile == "" {
+		for _, m := range rePhoneAny.FindAllString(text, -1) {
+			if d := reDigits.ReplaceAllString(m, ""); len(d) >= 9 && len(d) <= 15 {
+				mobile = strings.TrimSpace(m)
+				break
+			}
+		}
+	}
+	if name == "" {
+		lines := strings.Split(text, "\n")
+		for i, l := range lines {
+			if reClose.MatchString(strings.TrimSpace(l)) {
+				for _, n := range lines[i+1:] {
+					if n = strings.TrimSpace(n); n != "" {
+						if len(n) <= 60 && !strings.ContainsAny(n, "@:0123456789") {
+							name = n
+						}
+						break
+					}
+				}
+				break
+			}
+		}
+	}
+	return
+}
+
+func detectLang(text string) string {
+	if len(reEnglish.FindAllString(text, -1)) > len(reGerman.FindAllString(text, -1)) {
+		return "en"
+	}
+	return "de"
+}
+
+// rulesFacts is the fallback when no model is on or its answer is unusable.
+func rulesFacts(text string) inboundFacts {
+	f := inboundFacts{Kind: "other"}
+	fl := fold(text)
+	switch {
+	case reAgency.MatchString(text) && !reApplyWord.MatchString(text):
+		f.Kind = "agency_or_spam"
+	case reApplyWord.MatchString(text):
+		f.Kind = "application"
+	case reInquiry.MatchString(text):
+		f.Kind = "inquiry"
+	}
+	switch {
+	case reMFAWord.MatchString(text) && !reDocWord.MatchString(text):
+		f.Prof = "mfa"
+	case reDocWord.MatchString(text):
+		f.Prof = "doctor"
+	case reMFAWord.MatchString(text):
+		f.Prof = "mfa"
+	}
+	if f.Prof == "doctor" {
+		for _, k := range sortedKeys(specialtyCanon) {
+			for _, v := range specialtyCanon[k] {
+				if strings.Contains(fl, v) {
+					f.Specialty = k
+					break
+				}
+			}
+			if f.Specialty != "" {
+				break
+			}
+		}
+	}
+	for _, p := range places {
+		if strings.Contains(fl, fold(p.Name)) {
+			f.Town = p.Name
+			break
+		}
+	}
+	seen := map[string]bool{}
+	var ls []string
+	for _, m := range reLangs.FindAllStringSubmatch(text, -1) {
+		k := strings.ToLower(m[1])
+		if !seen[k] {
+			seen[k] = true
+			l := strings.ToUpper(k[:1]) + k[1:]
+			if m[2] != "" {
+				l += " " + strings.ToUpper(m[2][:1]) + m[2][1:]
+			}
+			ls = append(ls, l)
+		}
+	}
+	f.Languages = strings.Join(ls, ", ")
+	return f
+}
+
+// modelFacts asks the model about the redacted text. Any failure or nonsense returns ok=false, and the rules answer instead.
+func (a *App) modelFacts(r *Req, text, name string) (inboundFacts, bool, string) {
+	if !a.llmOn() {
+		return inboundFacts{}, false, ""
+	}
+	out, err := a.adapters.llmComplete(r.Ctx, "applications", `Read a message to a medical practice. Answer with JSON only: {"kind": "application"|"inquiry"|"agency_or_spam"|"other", "prof": "doctor"|"mfa"|"", "title": text, "specialty": text, "employer": text, "town": text, "languages": text, "summary": one short sentence in German, "missing": list of missing items among ["Approbation","Lebenslauf","Zeugnisse","Kontakt"]}. Use only what the text says. Never guess age, origin or family status.`, redactForModel(text, name), "applications")
+	if err != nil {
+		if _, blocked := err.(*Blocked); blocked {
+			return inboundFacts{}, false, "blocked"
+		}
+		return inboundFacts{}, false, "fallback"
+	}
+	var f inboundFacts
+	if jsonObject(out, &f) != nil || !(f.Kind == "application" || f.Kind == "inquiry" || f.Kind == "agency_or_spam" || f.Kind == "other") || (f.Prof != "" && f.Prof != "doctor" && f.Prof != "mfa") {
+		return inboundFacts{}, false, "fallback"
+	}
+	cut := func(s string, n int) string {
+		if len(s) > n {
+			return s[:n]
+		}
+		return s
+	}
+	f.Title, f.Specialty, f.Employer, f.Town, f.Languages, f.Summary = cut(f.Title, 200), cut(f.Specialty, 200), cut(f.Employer, 200), cut(f.Town, 200), cut(f.Languages, 200), cut(f.Summary, 300)
+	return f, true, ""
+}
+
+// suggestRole proposes an open role: the profession must fit, a matching specialty counts most.
+func (a *App) suggestRole(f inboundFacts) (int64, string) {
+	var best int64
+	bestScore, reason := 0, ""
+	for _, p := range a.all("SELECT id,title,requirements FROM position WHERE state='open' ORDER BY id") {
+		hay := fold(str(p, "title") + " " + str(p, "requirements"))
+		isMFA := strings.Contains(hay, "mfa") || strings.Contains(hay, "zfa") || strings.Contains(hay, "fachangestellte")
+		if (f.Prof == "mfa") != isMFA {
+			continue
+		}
+		s := 1
+		why := "Beruf passt"
+		if f.Specialty != "" {
+			if c := canonSpecialty(f.Specialty); c != "" && (strings.Contains(hay, c) || anyOf(hay, specialtyCanon[c])) {
+				s, why = 3, "Fachgebiet passt"
+			}
+		}
+		if f.Town != "" && strings.Contains(hay, fold(f.Town)) {
+			s++
+			why += ", Ort passt"
+		}
+		if s > bestScore {
+			best, bestScore, reason = num(p, "id"), s, why+": "+str(p, "title")
+		}
+	}
+	return best, reason
+}
+
+func anyOf(hay string, words []string) bool {
+	for _, w := range words {
+		if strings.Contains(hay, w) {
+			return true
+		}
+	}
+	return false
+}
+
+func missingItems(f inboundFacts, text, email, mobile string, files []string) []string {
+	out := []string{}
+	has := func(w string) bool {
+		for _, x := range files {
+			if strings.Contains(fold(x), w) {
+				return true
+			}
+		}
+		return strings.Contains(fold(text), w)
+	}
+	if email == "" && mobile == "" {
+		out = append(out, "Kontakt")
+	}
+	if !has("lebenslauf") && !has("cv") && !has("resume") {
+		out = append(out, "Lebenslauf")
+	}
+	if f.Prof == "doctor" && !has("approbation") {
+		out = append(out, "Approbation")
+	}
+	if f.Prof == "mfa" && !has("zeugnis") && !has("ausbildung") {
+		out = append(out, "Zeugnisse")
+	}
+	return out
+}
+
+func (a *App) inboundOr404(id any) Row {
+	r := a.one("SELECT * FROM inbound WHERE id=?", id)
+	if r == nil {
+		bad(404, "application not found")
+	}
+	return r
+}
+
+func (a *App) inboundView(r Row) Row {
+	out := Row{}
+	for k, v := range r {
+		out[k] = v
+	}
+	var ex any = map[string]any{}
+	json.Unmarshal([]byte(str(r, "extracted")), &ex)
+	out["extracted"] = ex
+	var ms any = []any{}
+	json.Unmarshal([]byte(str(r, "missing")), &ms)
+	out["missing"] = ms
+	return out
+}
+
+func (a *App) routesInbound() []route {
+	var rs []route
+	add := func(m, p string, o opts, fn func(*Req) any) { rs = append(rs, mkRoute(m, p, o, fn)) }
+
+	// A message arrives (pasted by staff, or handed over by a mailbox or form). It is read and stored as "new". Nothing is sent.
+	add("POST", "/api/applications/inbound", ANY, func(r *Req) any {
+		text := strings.TrimSpace(bs(r.Body, "text"))
+		if text == "" || len(text) > 20000 {
+			bad(400, "text: 1 to 20000 characters")
+		}
+		ch := bs(r.Body, "channel")
+		if ch == "" {
+			ch = "email"
+		}
+		if ch != "email" && ch != "whatsapp" && ch != "web" && ch != "post" {
+			bad(400, "channel must be email, whatsapp, web or post")
+		}
+		name, email, mobile := contactFrom(r.Body, text)
+		if a.suppressed(email, mobile) { // the person asked not to be contacted: keep nothing but the fact
+			a.audit(actor(r), "inbound_suppressed", Row{"channel": ch})
+			return Row{"state": "suppressed", "id": nil}
+		}
+		var files []string
+		if l, ok := r.Body["attachments"].([]any); ok {
+			for _, x := range l {
+				if s, ok := x.(string); ok {
+					files = append(files, s)
+				}
+			}
+		}
+		facts, viaModel, note := a.modelFacts(r, text, name)
+		if !viaModel {
+			facts = rulesFacts(text)
+		}
+		prof := facts.Prof
+		if prof == "" {
+			prof = rulesFacts(text).Prof
+		}
+		facts.Prof = prof
+		facts.Missing = missingItems(facts, text, email, mobile, files) // a model cannot see the attachments, so this is always computed here
+		var role int64
+		reason := ""
+		if facts.Kind == "application" || facts.Kind == "inquiry" {
+			role, reason = a.suggestRole(facts)
+		}
+		ex, _ := json.Marshal(facts)
+		ms, _ := json.Marshal(facts.Missing)
+		var roleArg any
+		if role > 0 {
+			roleArg = role
+		}
+		ai := 0
+		if viaModel {
+			ai = 1
+		}
+		id := a.run(`INSERT INTO inbound(channel,from_name,from_email,from_mobile,subject,text,kind,prof,extracted,summary,missing,suggested_role_id,role_reason,ai,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?)`,
+			ch, name, email, mobile, bs(r.Body, "subject"), text, facts.Kind, prof, string(ex), facts.Summary, string(ms), roleArg, reason, ai, a.clock.ISO())
+		out := a.inboundView(a.one("SELECT * FROM inbound WHERE id=?", id))
+		out["model_note"] = note
+		// a message from someone we already know joins that person's history and does not make a second record
+		var known Row
+		if email != "" {
+			known = a.one("SELECT * FROM candidate WHERE lower(email)=?", email)
+		}
+		if known == nil && mobile != "" {
+			for _, c := range a.all("SELECT * FROM candidate WHERE mobile IS NOT NULL") {
+				if mobileNorm(str(c, "mobile")) == mobileNorm(mobile) {
+					known = c
+					break
+				}
+			}
+		}
+		if known != nil {
+			cid := num(known, "id")
+			a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", cid, ch, text, "unknown", 0.0, a.clock.ISO())
+			a.run("UPDATE inbound SET state='linked', candidate_id=? WHERE id=?", cid, id)
+			a.alert("inbound_known", "Message from a known person: "+str(known, "name"), cid)
+			out["state"], out["candidate_id"] = "linked", cid
+		}
+		a.audit(actor(r), "inbound_received", Row{"id": id, "kind": facts.Kind, "ai": ai})
+		return out
+	})
+
+	add("GET", "/api/applications", ANY, func(r *Req) any {
+		q, args := "SELECT * FROM inbound", []any{}
+		if s := r.Q.Get("state"); s != "" && s != "all" {
+			q += " WHERE state=?"
+			args = append(args, s)
+		} else if s == "" {
+			q += " WHERE state='new'"
+		}
+		out := []Row{}
+		for _, x := range a.all(q+" ORDER BY id", args...) {
+			out = append(out, a.inboundView(x))
+		}
+		return out
+	})
+	add("GET", "/api/applications/:id", ANY, func(r *Req) any { return a.inboundView(a.inboundOr404(r.P["id"])) })
+
+	// A person accepts: the candidate is created (lawful basis: the application itself), the role is assigned, and a thank-you is DRAFTED. It is sent only when a person approves it.
+	add("POST", "/api/applications/:id/accept", ANY, func(r *Req) any {
+		in := a.inboundOr404(r.P["id"])
+		if str(in, "state") != "new" {
+			bad(409, "already decided")
+		}
+		var f inboundFacts
+		json.Unmarshal([]byte(str(in, "extracted")), &f)
+		name := strings.TrimSpace(bs(r.Body, "name"))
+		if name == "" {
+			name = str(in, "from_name")
+		}
+		if name == "" {
+			bad(400, "name is needed: the text gave none")
+		}
+		email, mobile := str(in, "from_email"), str(in, "from_mobile")
+		if v, has := r.Body["email"]; has {
+			email, _ = v.(string)
+		}
+		if v, has := r.Body["mobile"]; has {
+			mobile, _ = v.(string)
+		}
+		if email == "" && mobile == "" {
+			bad(400, "a contact (email or mobile) is needed")
+		}
+		prof := bs(r.Body, "prof")
+		if prof == "" {
+			prof = str(in, "prof")
+		}
+		if prof != "doctor" && prof != "mfa" {
+			bad(400, "prof must be doctor or mfa")
+		}
+		var role any = in["suggested_role_id"]
+		if v, has := r.Body["role_id"]; has {
+			role = nil
+			if v != nil {
+				role = num(a.posOr404(v), "id")
+			}
+		}
+		lang := detectLang(str(in, "text"))
+		id := newCandidateRow(a, name, prof, email, mobile, lang, "inbound:"+str(in, "channel"), rid(), false, nil)
+		a.run("UPDATE candidate SET state='applied', legal_basis='application', badges='[\"inbound\"]', info_due_at=?, title=?, specialty=?, employer=?, town=?, languages=?, notes=? WHERE id=?",
+			iso(a.clock.Now().AddDate(0, 0, 7)), f.Title, f.Specialty, f.Employer, f.Town, f.Languages, f.Summary, id)
+		a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", id, str(in, "channel"), str(in, "text"), "interested", 1.0, a.clock.ISO())
+		if role != nil {
+			a.run("INSERT OR IGNORE INTO candidate_position VALUES (?,?)", id, role)
+		}
+		var mid int64
+		if bb(r.Body, "ack") || r.Body["ack"] == nil {
+			c := a.one("SELECT * FROM candidate WHERE id=?", id)
+			body := a.draft(c, "ack")
+			var ms []string
+			json.Unmarshal([]byte(str(in, "missing")), &ms)
+			var need []string
+			for _, m := range ms {
+				if m != "Kontakt" {
+					need = append(need, m)
+				}
+			}
+			if len(need) > 0 {
+				if lang == "en" {
+					body += " Please send us: " + strings.Join(need, ", ") + "."
+				} else {
+					body += " Bitte schicken Sie uns noch: " + strings.Join(need, ", ") + "."
+				}
+			}
+			mid = a.run("INSERT INTO message(candidate_id,position_id,kind,channel,body,state,created_at) VALUES (?,?,?,?,?,'draft',?)", id, role, "ack", channelOf(c), body, a.clock.ISO())
+		}
+		a.run("UPDATE inbound SET state='accepted', candidate_id=?, decided_by=?, decided_at=? WHERE id=?", id, uid(r), a.clock.ISO(), num(in, "id"))
+		a.audit(actor(r), "inbound_accepted", Row{"id": num(in, "id"), "candidate": id})
+		return Row{"candidate_id": id, "ack_message_id": mid, "role_id": role}
+	})
+
+	add("POST", "/api/applications/:id/dismiss", ANY, func(r *Req) any {
+		in := a.inboundOr404(r.P["id"])
+		if str(in, "state") != "new" {
+			bad(409, "already decided")
+		}
+		reason := bs(r.Body, "reason")
+		if reason != "not_suitable" && reason != "spam" && reason != "duplicate" && reason != "other" {
+			bad(400, "reason must be not_suitable, spam, duplicate or other")
+		}
+		if reason == "spam" { // spam keeps no personal data
+			a.run("UPDATE inbound SET text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='' WHERE id=?", num(in, "id"))
+		}
+		a.run("UPDATE inbound SET state='dismissed', dismiss_reason=?, decided_by=?, decided_at=? WHERE id=?", reason, uid(r), a.clock.ISO(), num(in, "id"))
+		a.audit(actor(r), "inbound_dismissed", Row{"id": num(in, "id"), "reason": reason})
+		return Row{"ok": true}
+	})
+	return rs
+}
+
+// inboundTimers: a message that waits longer than the allowed time raises one alert (a slow reply loses the person).
+func (a *App) inboundTimers() {
+	x := a.clock.Now()
+	for left := a.settingInt("inbound_sla_days", 1); left > 0; { // back by business days
+		x = x.Add(-24 * time.Hour)
+		if isBusinessDay(x) {
+			left--
+		}
+	}
+	cut := iso(x)
+	for _, x := range a.all("SELECT id,from_name FROM inbound WHERE state='new' AND alerted=0 AND created_at<=?", cut) {
+		a.alert("inbound_waiting", "Application waiting for a decision: "+str(x, "from_name"), 0)
+		a.run("UPDATE inbound SET alerted=1 WHERE id=?", num(x, "id"))
+	}
+}
+
+// inboundRetention: a dismissed application keeps its text no longer than the retention period (an unsuccessful applicant's data is not kept).
+func (a *App) inboundRetention() int {
+	cut := iso(a.clock.Now().AddDate(0, -a.settingInt("retention_months", 6), 0))
+	n := int(a.changes("UPDATE inbound SET state='purged', text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='' WHERE state='dismissed' AND decided_at<=?", cut))
+	if n > 0 {
+		a.audit("system:retention", "inbound_purged", Row{"count": n})
+	}
+	return n
+}
+
+var _ = fmt.Sprintf

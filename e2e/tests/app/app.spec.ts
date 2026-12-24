@@ -1,0 +1,411 @@
+// Phase C: the backend-connected UI (app/) against the real backend, simulators and GreenMail.
+import { test, expect, Page } from '@playwright/test';
+import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog } from '../backend/helpers';
+
+const URL = '/app/';
+const go = async (page: Page, v: string) => { await page.locator(`nav [data-v="${v}"]`).click(); await page.waitForLoadState('networkidle'); };   // wait for the refresh a page change starts, so it cannot redraw under a click
+const tab = (page: Page, view: string, k: string) => page.locator(`[data-a="vtab"][data-view="${view}"][data-k="${k}"]`).click();
+const toast = (page: Page) => page.locator('#toasts .toast').first();
+
+async function open(page: Page, token = OWNER, lang = 'en') {
+  await page.addInitScript((t) => { if (!localStorage.getItem('praxis.token')) localStorage.setItem('praxis.token', t as string); }, token);
+  await page.goto(URL);
+  await expect(page.locator('nav.nav')).toBeVisible();
+  await page.locator(`[data-a="lang"][data-l="${lang}"]`).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', lang);
+  await expect(page.locator('header.top')).toContainText(/(Server time|Serverzeit): .*\d/);
+  await page.waitForLoadState('networkidle');
+}
+
+test.beforeEach(async ({ request }) => reset(request));
+
+test('APP-1 sign-in: wrong token is refused, the right one opens the app @smoke @p1', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.locator('#btoken')).toBeVisible();
+  await page.locator('#btoken').fill('wrong'); await page.locator('[data-a="blogin"]').click();
+  await expect(page.locator('#blerr')).toContainText(/Invalid|ungültig/);
+  await page.locator('#btoken').fill(OWNER); await page.locator('[data-a="blogin"]').click();
+  await expect(page.locator('nav.nav')).toBeVisible();
+  await expect(page.locator('header.top')).toContainText(/Connected to the backend|Mit Backend verbunden/);
+});
+
+const SELIN = `selin.${Date.now()}@example.test`;   // mail stays in GreenMail between runs, so every run uses its own address
+test('APP-2 add a role and a person, draft, approve and send: the mail arrives @smoke @p1', async ({ page, request }) => {
+  await open(page); await go(page, 'contact');
+  await page.locator('#bpos-t').fill('MFA (m/w/d)'); await page.locator('[data-a="bposNew"]').click();
+  await expect(page.locator('#bpos option[value]:not([value=""])')).toHaveCount(1);
+  await page.locator('#bc-name').fill('Selin Test'); await page.locator('#bc-email').fill(SELIN); await page.locator('[data-a="bcandNew"]').click();
+  await expect(page.locator('#toasts')).toContainText(/Person added/);
+  await expect(page.locator('#people')).toContainText('Selin Test');
+  await page.locator('[data-a="bDraft"]').click();
+  await tab(page, 'contact', 'approval');
+  await expect(page.locator('#approval textarea')).toHaveValue(/Selin Test/);
+  await page.locator('[data-a="bApprove"]').click();
+  await expect(toast(page)).toContainText(/Sent via email/);
+  await tab(page, 'contact', 'waiting');
+  await expect(page.locator('#waiting')).toContainText('Selin Test');
+  await expect.poll(async () => (await mailbox(request, SELIN)).length, { timeout: 10000 }).toBe(1);
+  const decisions = (await call(request, 'GET', '/api/decisions')).json; expect(decisions[0]).toMatchObject({ kind: 'first', outcome: 'accepted' });
+});
+
+test('APP-3 an edited draft is sent as edited and recorded as edited @p1', async ({ page, request }) => {
+  await open(page); const pos = await mkPosition(request); const c = await mkCandidate(request, { name: 'Edit Test' });
+  await call(request, 'POST', `/api/candidates/${c.id}/propose-first`, { position_id: pos });
+  await go(page, 'contact'); await tab(page, 'contact', 'approval');
+  await page.locator('#approval textarea').fill('Mein eigener Text.'); await page.locator('#approval textarea').blur();
+  await page.locator('[data-a="bApprove"]').click(); await expect(toast(page)).toContainText(/Sent via/);
+  expect((await call(request, 'GET', '/api/decisions')).json[0].outcome).toBe('edited');
+  await expect.poll(async () => JSON.stringify(await mailbox(request, c.email!))).toContain('Mein eigener Text');
+});
+
+test('APP-4 a blocked send shows the reason (quiet hours, do-not-contact) @p1', async ({ page, request }) => {
+  await open(page); const pos = await mkPosition(request); const c = await mkCandidate(request, { name: 'Night Test' });
+  await call(request, 'POST', `/api/candidates/${c.id}/propose-first`, { position_id: pos });
+  await request.post(API + '/test/clock', { data: { now: '2026-12-14T21:30:00Z' } });
+  await go(page, 'contact'); await tab(page, 'contact', 'approval');
+  await page.locator('[data-a="bApprove"]').click();
+  await expect(toast(page)).toContainText(/Not sent: Quiet hours/);
+  expect((await mailbox(request, c.email!)).length).toBe(0);
+  const d = await mkCandidate(request, { name: 'Dnc Test' }); await go(page, 'contact'); await tab(page, 'contact', 'people');
+  await page.locator('#people tr', { hasText: 'Dnc Test' }).locator('[data-a="bDnc"]').click();
+  await expect(page.locator('#people tr', { hasText: 'Dnc Test' })).toContainText(/Do not contact|Nicht kontaktieren/);
+  expect((await call(request, 'GET', `/api/candidates/${d.id}`)).json.state).toBe('dnc');
+});
+
+test('APP-5 follow-up after 2 business days: prepared, then approved by a person @p1', async ({ page, request }) => {
+  const c = await mkCandidate(request, { name: 'Follow Test' }); await sendFirst(request, c.id, await mkPosition(request));
+  await advance(request, 2); await tick(request);
+  await open(page); await go(page, 'contact'); await tab(page, 'contact', 'followups');
+  await expect(page.locator('#followups')).toContainText('Follow Test');
+  expect((await call(request, 'GET', '/api/messages?state=sent')).json).toHaveLength(1);       // nothing sent by itself
+  await page.locator('[data-a="bFollow"]').click();
+  await expect(toast(page)).toContainText(/Sent via email/);
+  await tab(page, 'contact', 'waiting'); await expect(page.locator('#waiting tbody tr').first()).toContainText('2');
+});
+
+test('APP-6 test clock buttons drive the follow-up flow from the UI (test mode only) @p2', async ({ page, request }) => {
+  const c = await mkCandidate(request, { name: 'Clock Test' }); await sendFirst(request, c.id, await mkPosition(request));
+  await open(page); await go(page, 'contact'); await tab(page, 'contact', 'followups');
+  await page.locator('[data-a="bAdvance"]').click(); await page.locator('[data-a="bAdvance"]').click();
+  await expect(page.locator('#followups')).toContainText('Clock Test');
+});
+
+test('APP-7 low-confidence reply waits for a person; the person confirms the class @p1', async ({ page, request }) => {
+  const c = await mkCandidate(request, { name: 'Reply Test' }); await sendFirst(request, c.id, await mkPosition(request));
+  await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Hmm, schwer zu sagen.' });
+  await open(page); await go(page, 'replies');
+  await expect(page.locator('#replylist')).toContainText('Reply Test'); await expect(page.locator('#replylist')).toContainText('Hmm, schwer zu sagen.');
+  expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('sent');       // not acted on automatically
+  await page.locator('#replylist select').selectOption('interested'); await page.locator('[data-a="bClassify"]').click();
+  await expect(toast(page)).toContainText(/Class saved/);
+  await expect(page.locator('#replylist')).not.toContainText('Reply Test');
+  expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('interested');
+  expect((await call(request, 'GET', '/api/decisions')).json.some((d: any) => d.kind === 'classify' && d.outcome === 'edited')).toBe(true);
+});
+
+test('APP-8 a logged reply is classified at once and the person moves on @p1', async ({ page, request }) => {
+  await trustReplies(request);
+  const c = await mkCandidate(request, { name: 'Phone Test' }); await sendFirst(request, c.id, await mkPosition(request));
+  await open(page); await go(page, 'replies'); await tab(page, 'replies', 'replydone');
+  await page.locator('#br-t').fill('Bitte melden Sie sich im März noch einmal.'); await page.locator('[data-a="bReply"]').click();
+  await expect(toast(page)).toContainText(/Call later/);
+  await expect(page.locator('#replydone tbody')).toContainText('Phone Test');
+  expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('call_later');
+});
+
+test('APP-9 kill switch from the UI is stored in the backend @p1', async ({ page, request }) => {
+  await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'kill');
+  await page.locator('input[data-c="bkill"]').check();
+  await expect.poll(async () => (await call(request, 'GET', '/api/state')).json.kill).toBe(true);
+  await page.reload(); await expect(page.locator('input[data-c="bkill"]')).toBeChecked();
+});
+
+async function eightApprovals(request: any) {
+  const pos = await mkPosition(request);
+  for (let i = 0; i < 8; i++) { const c = await mkCandidate(request, { prof: 'mfa' }); await sendFirst(request, c.id, pos); }
+  await advance(request, 2); await tick(request);
+  for (const t of (await call(request, 'GET', '/api/tasks?kind=follow_up')).json) await call(request, 'POST', `/api/tasks/${t.id}/approve`, {});
+}
+test('APP-10 8 identical approvals give a suggestion; the owner accepts it and a rule appears @p1', async ({ page, request }) => {
+  await eightApprovals(request);
+  await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'suggestions');
+  await expect(page.locator('#suggestions')).toContainText('follow_up');
+  await page.locator('[data-a="bSugOk"]').click(); await expect(toast(page)).toContainText(/Rule created/);
+  await tab(page, 'decisions', 'rules'); await expect(page.locator('#rules')).toContainText('follow_up');
+  expect((await call(request, 'GET', '/api/rules')).json[0]).toMatchObject({ kind: 'follow_up', prof: 'mfa', level: 2 });
+});
+test('APP-10b the practice manager cannot accept a suggestion or pause a rule @p1', async ({ page, request }) => {
+  await eightApprovals(request);
+  await open(page, MANAGER); await go(page, 'decisions'); await tab(page, 'decisions', 'suggestions');
+  await expect(page.locator('[data-a="bSugOk"]')).toBeDisabled();
+  expect((await call(request, 'POST', '/api/suggestions/1/accept', { level: 2 }, MANAGER)).status).toBe(403);
+});
+
+test('APP-11 automatic follow-up waits in the undo window and can be undone from the UI @p1', async ({ page, request }) => {
+  await call(request, 'POST', '/api/rules', { kind: 'follow_up', prof: 'mfa', level: 4 });
+  const c = await mkCandidate(request, { name: 'Auto Test' }); await sendFirst(request, c.id, await mkPosition(request));
+  await advance(request, 2); expect((await tick(request)).auto).toBe(1);
+  await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'rules');
+  await expect(page.locator('#rules')).toContainText('Auto Test');
+  await page.locator('[data-a="bUndo"]').click(); await expect(toast(page)).toContainText(/Undone/);
+  expect((await call(request, 'GET', '/api/messages?state=cancelled')).json).toHaveLength(1);
+});
+
+test('APP-12 usage page lists provider calls with identifiers only @p1', async ({ page, request }) => {
+  await call(request, 'POST', '/api/search', { q: 'Internist Düsseldorf' });
+  const c = await mkCandidate(request, { name: 'Secret Name' }); await sendFirst(request, c.id, await mkPosition(request));
+  await open(page); await go(page, 'usage');
+  await expect(page.locator('#usage-table')).toContainText('google'); await expect(page.locator('#usage-table')).toContainText('email');
+  await tab(page, 'usage', 'usagelog');
+  await expect(page.locator('#usagelog')).toContainText('done');
+  expect(await page.locator('#usagelog').innerText()).not.toContain('Secret Name');
+});
+
+test('APP-13 pages that are not connected say so @p1', async ({ page }) => {
+  await open(page);
+  for (const v of ['overview', 'search', 'settings', 'metrics', 'pipeline', 'ads']) { await go(page, v); await expect(page.locator('#main')).toContainText(/Simulated page|Simulierte Seite/); }
+});
+
+test('APP-14 German interface and the bell shows backend alerts @p2', async ({ page, request }) => {
+  await trustReplies(request);
+  const c = await mkCandidate(request, { name: 'Bell Test' }); await sendFirst(request, c.id, await mkPosition(request));
+  await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Ja, das klingt gut. Rufen Sie mich an.' });
+  await open(page, OWNER, 'de'); await go(page, 'contact');
+  await expect(page.locator('#main h1')).toContainText('Ansprache & Nachfassen');
+  await page.locator('[data-a="bell"]').click(); await expect(page.locator('.bellp')).toContainText('Positive reply: Bell Test');
+});
+
+test('APP-15 sign out returns to the login @p2', async ({ page }) => {
+  await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'kill');
+  await page.locator('[data-a="blogout"]').click(); await expect(page.locator('#btoken')).toBeVisible();
+});
+
+// ---------------------------------------------------------------- new features in the UI
+test.use({ timezoneId: 'UTC' });
+
+test('APP-16 role details are saved and matching lists scored candidates with a source @p1', async ({ page, request }) => {
+  await call(request, 'POST', '/api/settings', { use_llm: 1 });
+  const pos = await mkPosition(request);
+  await open(page); await go(page, 'roles');
+  await page.locator(`#rp${pos}-specialty`).fill('Innere Medizin'); await page.locator(`#rp${pos}-hours`).fill('30 h');
+  await page.locator('[data-a="bPosSave"]').click(); await expect(toast(page)).toContainText(/Saved/);
+  expect((await call(request, 'GET', '/api/positions')).json[0]).toMatchObject({ specialty: 'Innere Medizin', hours: '30 h' });
+  await tab(page, 'roles', 'rmatch');
+  await page.locator('#bm-q').fill('Internist Düsseldorf'); await page.locator('[data-a="bMatch"]').click();
+  await expect(page.locator('#rmatch tbody tr')).toHaveCount(2);
+  await expect(page.locator('#rmatch')).toContainText('Anna Beispiel');
+  await page.locator('[data-a="bMatch"]').click();                                             // same search again: duplicates
+  await expect(page.locator('#rmatch tbody')).toContainText(/Duplicate/);
+  await go(page, 'contact'); await tab(page, 'contact', 'people');
+  await expect(page.locator('#people')).toContainText(/Fit \d+/);
+});
+
+test('APP-17 doctor: register check and publications are shown on the person @p1', async ({ page, request }) => {
+  await mkCandidate(request, { name: 'Dr. med. Katharina Brandt', prof: 'doctor' }); await mkCandidate(request, { name: 'Dr. Aylin Demir', prof: 'doctor' });
+  await open(page); await go(page, 'contact'); await tab(page, 'contact', 'people');
+  const row = (n: string) => page.locator('#people tr', { hasText: n });
+  await row('Katharina Brandt').locator('[data-a="bRegister"]').click(); await expect(toast(page)).toContainText(/active/);
+  await expect(row('Katharina Brandt')).toContainText(/Register: verified/);
+  await row('Aylin Demir').locator('[data-a="bPubs"]').click();
+  await expect(row('Aylin Demir')).toContainText('Strain-Echokardiographie');
+  await expect(row('Katharina Brandt').locator('[data-a="bDraft"]')).toHaveCount(1);
+});
+
+test('APP-18 book, refuse a conflict, mark and cancel appointments @p1', async ({ page, request }) => {
+  const c = await mkCandidate(request, { name: 'Termin Person' });
+  await open(page); await go(page, 'contact'); await tab(page, 'contact', 'appts');
+  await page.locator('#ba-t').fill('2026-12-15T09:00'); await page.locator('[data-a="bAppt"]').click();
+  await expect(toast(page)).toContainText(/Booked/); await expect(page.locator('#appts tbody')).toContainText('Termin Person');
+  await page.locator('#ba-t').fill('2026-12-15T11:00'); await page.locator('[data-a="bAppt"]').click();        // 12:00 Berlin = lunch
+  await expect(page.locator('#toasts')).toContainText(/conflict/);
+  expect((await call(request, 'GET', '/api/appointments')).json).toHaveLength(1);
+  await page.locator('[data-a="bApptNo"]').click(); await expect(page.locator('#appts tbody')).toContainText('no_show');
+  await page.locator('#ba-t').fill('2026-12-16T09:00'); await page.locator('[data-a="bAppt"]').click();
+  await expect(page.locator('#appts tbody tr')).toHaveCount(2);
+  await page.locator('[data-a="bApptCancel"]').click(); await expect(page.locator('#appts tbody')).toContainText('cancelled');
+  expect((await simLog(request, 'calendar')).some((x: any) => x.method === 'DELETE')).toBe(true); void c;
+});
+
+test('APP-19 contracts: owner creates, signs and exports; the manager sees only a notice @p1', async ({ page, request }) => {
+  await mkCandidate(request, { name: 'Vertrag Person' });
+  await open(page, MANAGER); await go(page, 'contracts'); await expect(page.locator('#main')).toContainText(/Only the owner/);
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), OWNER); await page.reload();
+  await go(page, 'contracts'); await page.locator('#bk-t').fill('Arbeitsvertrag'); await page.locator('[data-a="bContractNew"]').click(); await expect(toast(page)).toContainText(/Created/);
+  await expect(page.locator('#vault-docs tbody')).toContainText('Arbeitsvertrag');
+  await page.locator('[data-a="bContractSign"]').click(); await expect(toast(page)).toContainText(/QTS-/);
+  const dl = page.waitForEvent('download'); await page.locator('[data-a="bContractExport"]').click(); const d = await dl;
+  expect(d.suggestedFilename()).toContain('contract-');
+  expect((await call(request, 'GET', '/api/audit')).json.map((x: any) => x.action)).toEqual(expect.arrayContaining(['contract_created', 'contract_signed', 'contract_exported']));
+});
+
+test('APP-20 AI model switch is stored; only the owner can change it @p2', async ({ page, request }) => {
+  await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'kill');
+  await page.locator('input[data-c="bllm"]').check();
+  await expect.poll(async () => (await call(request, 'GET', '/api/state')).json.use_llm).toBe(true);
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload();
+  await go(page, 'decisions'); await tab(page, 'decisions', 'kill');
+  await expect(page.locator('input[data-c="bllm"]')).toBeDisabled();
+});
+
+// ---------------------------------------------------------------- screens for the later backend features
+test('APP-21 autopilot switch in Decisions: owner switches it on and sets limits; the manager sees it disabled @p1', async ({ page, request, browser }) => {
+  await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'kill');
+  const sw = page.locator('[data-c="bap"]'); await expect(sw).not.toBeChecked();
+  await page.locator('#bap-l').fill('7'); await page.locator('#bap-m').fill('90'); await page.locator('[data-a="bApSave"]').click();
+  await expect(toast(page)).toContainText(/Saved|Gespeichert/);
+  await sw.check();
+  await expect(page.locator('#autopilot')).toContainText('Today 0 / 7');
+  expect((await call(request, 'GET', '/api/state')).json).toMatchObject({ autopilot: true, autopilot_limit: 7, autopilot_min_score: 90 });
+  await page.reload(); await expect(page.locator('nav.nav')).toBeVisible(); await go(page, 'decisions'); await tab(page, 'decisions', 'kill');
+  await expect(page.locator('#bap-m')).toHaveValue('90');
+  const m = await (await browser.newContext()).newPage(); await open(m, MANAGER); await go(m, 'decisions'); await tab(m, 'decisions', 'kill');
+  await expect(m.locator('[data-c="bap"]')).toBeDisabled();
+});
+
+test('APP-22 level-3 rule: follow-ups show their level and one click approves and sends the batch @p1', async ({ page, request }) => {
+  await call(request, 'POST', '/api/rules', { kind: 'follow_up', prof: 'mfa', level: 3 });
+  const pos = await mkPosition(request); const cs: any[] = [];
+  for (let i = 0; i < 2; i++) { const c = await mkCandidate(request, { prof: 'mfa' }); await sendFirst(request, c.id, pos); cs.push(c); }
+  await advance(request, 2); await tick(request);
+  await open(page); await go(page, 'contact'); await tab(page, 'contact', 'followups');
+  await expect(page.locator('#followups')).toContainText('Level 3');
+  await page.locator('[data-a="bBatch"]').click();
+  await expect(toast(page)).toContainText(/Sent: 2/);
+  for (const c of cs) await expect.poll(async () => (await mailbox(request, c.email)).length, { timeout: 10000 }).toBe(2);
+  await expect(page.locator('[data-a="bBatch"]')).toHaveCount(0);
+});
+
+test('APP-23 templates: the owner edits one, a new draft uses it; restore brings the default back @p1', async ({ page, request }) => {
+  await open(page); await go(page, 'contact'); await tab(page, 'contact', 'templates');
+  const ta = page.locator('#bt-first-en'); await expect(ta).toBeVisible();
+  await ta.fill('Hello {{name}}, we are a friendly practice in Düsseldorf and would like to talk about a job.');
+  await page.locator('[data-a="bTplSave"][data-k="first"][data-l="en"]').click();
+  await expect(toast(page)).toContainText(/Template saved|Vorlage gespeichert/);
+  await expect(page.locator('#templates')).toContainText(/customised|angepasst/);
+  const pos = await mkPosition(request); const c = await mkCandidate(request, { extra: { lang: 'en' } }); const d = await call(request, 'POST', `/api/candidates/${c.id}/propose-first`, { position_id: pos });
+  expect(JSON.stringify((await call(request, 'GET', '/api/messages?state=draft')).json)).toContain('friendly practice'); void d;
+  await page.locator('[data-a="bTplReset"][data-k="first"][data-l="en"]').click();
+  await expect(page.locator('#templates')).not.toContainText(/customised|angepasst/);
+});
+
+test('APP-24 interview and offer: checklist, scorecard, offer; sending is blocked until the checklist is complete @p1', async ({ page, request }) => {
+  const c = (await call(request, 'POST', '/api/candidates', { name: 'Offer Person', prof: 'mfa', email: `offer.${Date.now()}@example.test`, source: 'manual' })).json;
+  await open(page); await go(page, 'contact'); await tab(page, 'contact', 'offers');
+  await page.locator('#bs-p').selectOption(String(c.id)); await page.locator('#bs-fach').fill('5'); await page.locator('#bs-team').fill('4'); await page.locator('#bs-komm').fill('4');
+  await page.locator('[data-a="bScore"]').click(); await expect(toast(page)).toContainText(/average 4\.3/);
+  await page.locator('#bo-p').selectOption(String(c.id)); await page.locator('#bo-s').fill('42000'); await page.locator('[data-a="bOfferNew"]').click();
+  await expect(page.locator('#offers table')).toContainText('Offer Person'); await expect(page.locator('#offers table')).toContainText('Draft');
+  await page.locator('[data-a="bOfferSend"]').click(); await expect(toast(page)).toContainText(/Checklist incomplete/);
+  await page.locator('#be-p').selectOption(String(c.id));
+  const ticks = page.locator('[data-c="beligtick"]'); const n = await ticks.count(); expect(n).toBe(3);
+  for (let i = 0; i < n; i++) { await ticks.nth(i).check(); await expect(ticks.nth(i)).toBeChecked(); }
+  await page.locator('[data-a="bOfferSend"]').click(); await expect(toast(page)).toContainText(/Offer sent/);
+  await expect(page.locator('#offers table')).toContainText('Sent');
+  await page.locator('[data-a="bOfferAns"][data-s="accepted"]').click(); await expect(page.locator('#offers table')).toContainText('Accepted');
+});
+
+test('APP-25 team: the owner adds a person, the token is shown once; disable cuts access at once @p1', async ({ page, request, browser }) => {
+  await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'team');
+  await page.locator('#bu-n').fill('Frau Berg'); await page.locator('[data-a="bUserNew"]').click();
+  const tok = (await page.locator('#bnewtoken').textContent())!; expect(tok).toHaveLength(48);
+  expect((await call(request, 'GET', '/api/state', undefined, tok)).json.user.name).toBe('Frau Berg');
+  await page.locator('[data-a="bTokDone"]').click(); await expect(page.locator('#bnewtoken')).toHaveCount(0);
+  await page.locator('tr', { hasText: 'Frau Berg' }).locator('[data-a="bUserDis"]').click();
+  await expect(page.locator('tr', { hasText: 'Frau Berg' })).toContainText(/disabled|gesperrt/);
+  expect((await call(request, 'GET', '/api/state', undefined, tok)).status).toBe(401);
+  const m = await (await browser.newContext()).newPage(); await open(m, MANAGER); await go(m, 'decisions'); await tab(m, 'decisions', 'team');
+  await expect(m.locator('#team')).toContainText(/Only the owner/);
+});
+
+test('APP-26 usage: prices and invoice check; a 40 % difference is a dispute; CSV downloads @p1', async ({ page, request }) => {
+  await call(request, 'POST', '/api/search', { q: 'Internist' });
+  await open(page); await go(page, 'usage'); await tab(page, 'usage', 'prices');
+  await page.locator('#bp-google').fill('9'); await page.locator('[data-a="bPriceSave"][data-i="google"]').click();
+  await expect(toast(page)).toContainText(/Price saved|Preis gespeichert/);
+  await expect(page.locator('#prices tr', { hasText: 'google' })).toContainText(/custom|angepasst/);
+  await tab(page, 'usage', 'invoice');
+  await page.locator('#bi-i').selectOption('google'); await page.locator('#bi-c').fill('99999'); await page.locator('[data-a="bInvoice"]').click();
+  await expect(toast(page)).toContainText(/Dispute|Beanstandung/);
+  await expect(page.locator('#invoice table')).toContainText(/dispute|Beanstandung/);
+  const dl = page.waitForEvent('download'); await page.locator('[data-a="bCsv"]').click(); const f = await dl;
+  expect(f.suggestedFilename()).toBe('usage.csv');
+});
+
+test('APP-27 rules table shows what each rule achieved @p2', async ({ page, request }) => {
+  await call(request, 'POST', '/api/rules', { kind: 'follow_up', prof: 'mfa', level: 4 });
+  await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'rules');
+  await expect(page.locator('#rules')).toContainText(/Handled|Erledigt/); await expect(page.locator('#rules')).toContainText(/Time saved|Zeit gespart/);
+  await expect(page.locator('#rules tbody tr').first()).toContainText('0 min');
+});
+
+test('APP-28 metrics page shows live figures from the backend above the simulated ones @p2', async ({ page, request }) => {
+  const pos = await mkPosition(request); const c = await mkCandidate(request); await sendFirst(request, c.id, pos);
+  await call(request, 'POST', '/api/replies', { candidate_id: c.id, text: 'Ja, gerne.' });
+  await open(page); await go(page, 'metrics');
+  const card = page.locator('#live-metrics'); await expect(card).toContainText(/Response rate|Antwortquote/); await expect(card).toContainText('100 %');
+  await expect(card).toContainText('register:test'); await expect(card).toContainText('first');
+  await expect(page.locator('#toasts')).not.toContainText(/error|Fehler/i);
+});
+
+test('APP-29 metrics: source accuracy with a pause button (owner); response times are listed @p2', async ({ page, request }) => {
+  const pos = await mkPosition(request); const c = await mkCandidate(request, { extra: { source: 'register:ui' } }); await sendFirst(request, c.id, pos);
+  await call(request, 'POST', '/api/search', { q: 'Internist' });
+  await open(page); await go(page, 'metrics');
+  const card = page.locator('#live-metrics'); await expect(card).toContainText('register:ui'); await expect(card).toContainText(/p95 ms/); await expect(card).toContainText('google');
+  await card.locator('[data-a="bSrcPause"][data-s="register:ui"]').click();
+  await expect(toast(page)).toContainText(/Source paused|Quelle pausiert/);
+  await expect.poll(async () => (await call(request, 'POST', '/api/candidates', { name: 'Blocked', prof: 'mfa', email: 'b@example.test', source: 'register:ui' })).status).toBe(409);
+});
+
+test('APP-30 search page: the box is parsed into filters, results come from the pool, outside results are added by a person, duplicates and information duty are worked on @p1', async ({ page, request }) => {
+  const mk = (o: any) => call(request, 'POST', '/api/candidates', { prof: 'doctor', source: 'register:ui', lang: 'de', ...o }).then((r) => r.json.id as number);
+  await mk({ name: 'Dr. Nah Dran', specialty: 'Innere Medizin', town: 'Viersen', own_practice: 'no' }); await mk({ name: 'Dr. Weit Weg', specialty: 'Innere Medizin', town: 'Berlin' });
+  const a = await mk({ name: 'Dr. Paar Eins', employer: 'Klinik A' }); await mk({ name: 'Dr. Paar Eins', employer: 'Klinik A', email: 'paar@example.test' });
+  await open(page); await go(page, 'search');
+  const card = page.locator('#live-pool'); await expect(card).toBeVisible();
+  await expect(card).toContainText('Possible duplicates'); await expect(card).toContainText('Dr. Paar Eins');
+  await card.locator('#bp-q').fill('Fachärzte für Innere Medizin im Umkreis von 20 km um Mönchengladbach ohne eigene Praxis'); await card.locator('[data-a="bPoolSearch"]').click();
+  await expect(card).toContainText('Recognised filters'); await expect(card.locator('tbody tr').filter({ hasText: 'Dr. Nah Dran' })).toContainText(/\d+ km \(workplace\)/);
+  await expect(card).not.toContainText('Dr. Weit Weg');                                                                  // 500 km away
+  await card.locator('#bp-q').fill('Beispiel'); await card.locator('[data-a="bExtSearch"]').click();
+  await expect(card).toContainText('Outside the pool'); await expect(card).toContainText('linkedin: not_supported');
+  expect(((await call(request, 'GET', '/api/candidates?q=Beispiel')).json as any[]).length).toBe(0);                      // nothing saved yet
+  await card.locator('[data-a="bExtAdd"]').first().click(); await expect(toast(page)).toContainText(/Added to the pool/);
+  await expect.poll(async () => ((await call(request, 'GET', '/api/information-duty')).json as any[]).length).toBe(1);
+  await page.locator('#live-pool [data-a="bDupDecide"][data-d="different"]').first().click(); await expect(toast(page)).toContainText(/Kept apart/);
+  expect((await call(request, 'GET', '/api/duplicates')).json.filter((d: any) => d.a_id === a)).toHaveLength(0);
+});
+
+test('APP-31 saved searches with alerts on new matches; find contact data from the verification inbox @p1', async ({ page, request }) => {
+  await trustReplies(request);
+  const bounced = await mkCandidate(request, { name: 'Dr. Anna Beispiel', prof: 'doctor' }); await sendFirst(request, bounced.id, await mkPosition(request));
+  await call(request, 'POST', '/api/replies', { candidate_id: bounced.id, text: 'Diese E-Mail-Adresse existiert nicht.', channel: 'email' });
+  await open(page); await go(page, 'contact');
+  await tab(page, 'contact', 'verifyinbox'); const inbox = page.locator('#verifyinbox'); await expect(inbox).toContainText('Dr. Anna Beispiel');
+  await inbox.locator('[data-a="bFindContact"]').click(); await expect(toast(page)).toContainText(/Hit, the person is back to matched/);
+  await expect.poll(async () => (await call(request, 'GET', `/api/candidates/${bounced.id}`)).json.state).toBe('matched');
+  await go(page, 'search');
+  const card = page.locator('#live-pool'); await card.locator('#bp-q').fill('Hinzu'); await card.locator('[data-a="bPoolSearch"]').click();
+  await page.locator('[data-a="bSavedAdd"]').click(); await expect(toast(page)).toContainText(/Saved|Gespeichert/);
+  const saved = page.locator('#saved-searches'); await expect(saved.locator('tbody tr')).toHaveCount(1);
+  await saved.locator('[data-a="bSavedNotify"]').click(); await expect(toast(page)).toContainText(/alerted on new matches/);
+  await mkCandidate(request, { name: 'Dr. Neu Hinzu', prof: 'doctor' }); await tick(request);
+  expect(((await call(request, 'GET', '/api/alerts')).json as any[]).filter((a) => a.kind === 'saved_search_new').length).toBeGreaterThanOrEqual(1);
+  await saved.locator('[data-a="bSavedDel"]').click(); await expect(saved.locator('tbody tr')).toHaveCount(0);
+});
+
+test('APP-32 unsolicited applications: paste a message, the proposal is shown, accepting drafts the thank-you and sends nothing @p1', async ({ page, request }) => {
+  await call(request, 'POST', '/api/positions', { title: 'Kardiologin/Kardiologe (m/w/d)', state: 'open', requirements: 'Kardiologie' });
+  await open(page); await go(page, 'replies');
+  const card = page.locator('#applications'); await expect(card).toContainText(/No new applications|Keine neuen/);
+  await card.locator('summary').click();
+  await card.locator('#ba-email').fill('lena.beispielfrau@mail.example');
+  await card.locator('#ba-text').fill('Ich bewerbe mich als Fachärztin für Kardiologie. Approbation und Lebenslauf liegen bei. Ich wohne in Düsseldorf.\nMit freundlichen Grüßen\nDr. Lena Beispielfrau');
+  await card.locator('[data-a="bAppAdd"]').click(); await expect(toast(page)).toContainText(/Read: Application|Gelesen: Bewerbung/);
+  const row = page.locator('#applications tr[data-app]'); await expect(row).toContainText('Dr. Lena Beispielfrau'); await expect(row).toContainText(/Kardiologie|kardiologie/); await expect(row).toContainText('Düsseldorf');
+  expect((await call(request, 'GET', '/api/candidates')).json.some((c: any) => c.name.includes('Beispielfrau'))).toBe(false);          // proposal only
+  await row.locator('[data-a="bAppAccept"]').click(); await expect(toast(page)).toContainText(/Accepted|Übernommen/);
+  await expect.poll(async () => (await call(request, 'GET', '/api/candidates')).json.some((c: any) => c.name.includes('Beispielfrau') && c.state === 'applied')).toBe(true);
+  expect((await call(request, 'GET', '/api/messages?state=draft')).json.some((m: any) => m.kind === 'ack')).toBe(true);
+  expect((await call(request, 'GET', '/api/messages?state=sent')).json.some((m: any) => m.kind === 'ack')).toBe(false);                  // nothing sent
+});

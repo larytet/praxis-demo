@@ -1,0 +1,165 @@
+# E2E environment. Same file locally and on EC2.
+#   docker compose -f docker-compose.e2e.yml --profile mock run --rm e2e        (phase A, mock only)
+#   docker compose -f docker-compose.e2e.yml --profile backend run --rm e2e     (backend, when it exists)
+name: praxis-e2e
+services:
+  web:
+    image: nginx:1.27-alpine
+    profiles: [mock, backend]
+    volumes:
+      - ../recruiting-engine:/usr/share/nginx/html/recruiting-engine:ro
+      - ../app:/usr/share/nginx/html/app:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1/recruiting-engine/"], interval: 2s, retries: 20 }
+
+  # Simulators: Google search and places, Meta Marketing API and lead webhook, LinkedIn, free job boards, WhatsApp Cloud API.
+  sim:
+    build: ./sim
+    profiles: [mock, backend]
+    environment: { WEBHOOK_BASE: "http://app:8080/webhooks", APP_SECRET: e2e-app-secret }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/healthz"], interval: 2s, retries: 20 }
+
+  # Email: real SMTP (3025) and IMAP (3143) server. The app sends by SMTP and reads replies by IMAP.
+  greenmail:
+    image: greenmail/standalone:2.1.2
+    profiles: [backend]
+    environment:
+      GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -Dgreenmail.verbose"
+    ports: ["8081:8080"]   # REST API: GET /api/user, /api/mail
+
+  # A second mail server that ENFORCES login (GreenMail above has auth switched off). User sender / secret.
+  greenmail-auth:
+    image: greenmail/standalone:2.1.2
+    profiles: [backend]
+    environment:
+      GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=sender:secret@praxis.test -Dgreenmail.verbose"
+
+  # The backend under test. SQLite lives on a tmpfs. Limits copy a Hetzner CX22 (2 vCPU, 4 GB).
+  app:
+    build: ../backend
+    profiles: [backend]
+    cpus: 2
+    mem_limit: 4g
+    tmpfs: ["/data:uid=10001"]
+    environment: &appenv
+      TEST_MODE: "1"
+      APP_SECRET: e2e-app-secret
+      PUBLIC_URL: http://app:8080
+      GOOGLE_BASE: http://sim:9000
+      META_BASE: http://sim:9000
+      WHATSAPP_BASE: http://sim:9000
+      LINKEDIN_BASE: http://sim:9000
+      JOBBOARDS_BASE: http://sim:9000
+      LLM_BASE: http://sim:9000
+      ANTHROPIC_API_KEY: sim-key
+      CALENDAR_BASE: http://sim:9000
+      VAULT_BASE: http://sim:9000
+      REGISTERS_BASE: http://sim:9000
+      PUBLICATIONS_BASE: http://sim:9000
+      EMAILFINDER_BASE: http://sim:9000
+      PHONEDIR_BASE: http://sim:9000
+      SMTP_HOST: greenmail
+      SMTP_PORT: "3025"
+      IMAP_HOST: greenmail
+      IMAP_PORT: "3143"
+      IMAP_USER: recruiting@praxis.test
+    depends_on:
+      sim: { condition: service_healthy }
+      greenmail: { condition: service_started }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"], interval: 2s, retries: 30 }
+
+  # Mail over TLS: same app, SMTPS (3465) and IMAPS (3993) of GreenMail, which uses a self-signed certificate.
+  # app-tls accepts it (TLS_INSECURE, test only); app-tls-strict verifies certificates as production does and must refuse it.
+  app-tls:
+    build: ../backend
+    profiles: [backend]
+    tmpfs: ["/data:uid=10001"]
+    environment: { <<: *appenv, SMTP_PORT: "3465", SMTP_TLS: implicit, IMAP_PORT: "3993", IMAP_TLS: "1", TLS_INSECURE: "1" }
+    depends_on: { greenmail: { condition: service_started } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"], interval: 2s, retries: 30 }
+  # SMTP login against a server that enforces it: right password sends, wrong password does not.
+  app-smtpauth:
+    build: ../backend
+    profiles: [backend]
+    tmpfs: ["/data:uid=10001"]
+    environment: { <<: *appenv, SMTP_HOST: greenmail-auth, SMTP_PORT: "3465", SMTP_TLS: implicit, TLS_INSECURE: "1", SMTP_USER: sender, SMTP_PASS: secret, IMAP_HOST: greenmail-auth, IMAP_PORT: "3143" }
+    depends_on: { greenmail-auth: { condition: service_started } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"], interval: 2s, retries: 30 }
+  app-smtpauth-bad:
+    build: ../backend
+    profiles: [backend]
+    tmpfs: ["/data:uid=10001"]
+    environment: { <<: *appenv, SMTP_HOST: greenmail-auth, SMTP_PORT: "3465", SMTP_TLS: implicit, TLS_INSECURE: "1", SMTP_USER: sender, SMTP_PASS: wrong, IMAP_HOST: greenmail-auth, IMAP_PORT: "3143" }
+    depends_on: { greenmail-auth: { condition: service_started } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"], interval: 2s, retries: 30 }
+  app-tls-strict:
+    build: ../backend
+    profiles: [backend]
+    tmpfs: ["/data:uid=10001"]
+    environment: { <<: *appenv, SMTP_PORT: "3465", SMTP_TLS: implicit, IMAP_PORT: "3993", IMAP_TLS: "1" }
+    depends_on: { greenmail: { condition: service_started } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"], interval: 2s, retries: 30 }
+
+  # Upgrade: the NEW code on a database made by the FIRST Go version (schema 1, fixtures/v1.db). Migrations must keep every row.
+  app-upgrade:
+    build: ../backend
+    profiles: [backend]
+    tmpfs: ["/data:uid=10001"]
+    volumes: ["./fixtures/v1.db:/seed/app.db:ro"]
+    entrypoint: ["sh", "-c", "cp /seed/app.db /data/app.db && exec app"]
+    environment: *appenv
+    depends_on: { greenmail: { condition: service_started } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"], interval: 2s, retries: 30 }
+
+  # Login throttle: 5 failed logins per minute and address, then 429.
+  app-auth:
+    build: ../backend
+    profiles: [backend]
+    tmpfs: ["/data:uid=10001"]
+    environment: { OWNER_TOKEN: auth-owner-secret, MANAGER_TOKEN: auth-manager-secret, AUTH_FAIL_LIMIT: "5" }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 2s, retries: 30 }
+
+  # Same image WITHOUT TEST_MODE: proves that test endpoints do not exist and auth is enforced in production mode.
+  app-prod:
+    build: ../backend
+    profiles: [backend]
+    tmpfs: ["/data:uid=10001"]
+    environment:
+      OWNER_TOKEN: prod-owner-secret
+      MANAGER_TOKEN: prod-manager-secret
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 2s, retries: 30 }
+
+  e2e:
+    build: .
+    profiles: [mock, backend]
+    depends_on:
+      web: { condition: service_healthy }
+      sim: { condition: service_healthy }
+      app: { condition: service_healthy, required: false }
+      app-prod: { condition: service_healthy, required: false }
+      app-tls: { condition: service_healthy, required: false }
+      app-auth: { condition: service_healthy, required: false }
+      app-smtpauth: { condition: service_healthy, required: false }
+      app-smtpauth-bad: { condition: service_healthy, required: false }
+      app-upgrade: { condition: service_healthy, required: false }
+      app-tls-strict: { condition: service_healthy, required: false }
+    environment:
+      BASE_URL: http://web
+      SIM_URL: http://sim:9000
+      API_URL: http://app:8080
+      APP_SECRET: e2e-app-secret
+      PROD_URL: http://app-prod:8080
+      TLS_URL: http://app-tls:8080
+      AUTH_URL: http://app-auth:8080
+      SMTPAUTH_URL: http://app-smtpauth:8080
+      SMTPAUTH_BAD_URL: http://app-smtpauth-bad:8080
+      UPGRADE_URL: http://app-upgrade:8080
+      TLS_STRICT_URL: http://app-tls-strict:8080
+      MAIL_URL: http://greenmail:8080
+      SMTP_PORT: "3025"
+      PHASE: ${PHASE:-mock}
+      CI: ${CI:-}
+    volumes:
+      - ./report:/e2e/report
+      - ./tests:/e2e/tests:ro
+      - ./playwright.config.ts:/e2e/playwright.config.ts:ro

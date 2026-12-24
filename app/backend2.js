@@ -1,0 +1,273 @@
+/* Second part of the wiring layer: autopilot, templates, team, interview and offer, prices and invoices, batch approval.
+   Loaded after backend.js, which calls these card builders. The mock in ../recruiting-engine is untouched. */
+(function () {
+var BE = RM.BE, h = RM.esc, L = function (a, b) { return RM.L(a, b); }, U = RM.U;
+var val = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; };
+var isOwner = function (D) { return D && D.state.user.role === 'owner'; };
+var ownerOnly = function (D) { return isOwner(D) ? '' : ' disabled title="' + h(L('Nur der Inhaber', 'Owner only')) + '"'; };
+BE.elig = {}; BE.newToken = null;
+
+/* ---------- autopilot (inside the controls card) */
+BE.apCard = function (D) {
+  var s = D.state, ap = D.stats.autopilot;
+  return '<div class="card" style="background:var(--panel2);margin-top:8px" id="autopilot"><div class="row" style="justify-content:space-between"><label class="row"><input type="checkbox" class="switch" data-c="bap"' + (s.autopilot ? ' checked' : '') + ownerOnly(D) + ' aria-label="autopilot"> <b>' + L('Autopilot', 'Autopilot') + '</b></label>' +
+    (s.autopilot ? U.tag(L('Heute ', 'Today ') + s.autopilot_today + ' / ' + s.autopilot_limit, 'warn') : U.tag(L('aus', 'off'), '')) + '</div>' +
+    '<p class="small muted">' + L('Nur der Inhaber schaltet ihn ein. Er schickt erste Nachrichten für gute Treffer (nach der Rückgängig-Frist), fasst nach und setzt klare Antworten um. Nie automatisch: Angebote, Verträge, Absagen, Löschen, unklare Antworten. Tageslimit, Ruhezeiten, Sperrliste und Notausschalter gelten immer. Nach 3 Rückgängig-Aktionen wird vorgeschlagen, ihn auszuschalten.', 'Only the owner switches it on. It sends first messages for good matches (after the undo window), follows up and applies clear replies. Never automatic: offers, contracts, rejections, deletions, unclear replies. Daily limit, quiet hours, do-not-contact list and kill switch always apply. After 3 undos it suggests switching it off.') + '</p>' +
+    '<div class="row"><label class="small muted">' + L('Tageslimit', 'Daily limit') + ' <input id="bap-l" value="' + s.autopilot_limit + '" style="width:70px"' + ownerOnly(D) + '></label><label class="small muted">' + L('Mindest-Passung', 'Minimum fit') + ' <input id="bap-m" value="' + (D.state.autopilot_min_score || 85) + '" style="width:70px"' + ownerOnly(D) + '></label>' +
+    '<button class="btn sm" data-a="bApSave"' + ownerOnly(D) + '>' + L('Speichern', 'Save') + '</button><span class="small muted">' + L('Insgesamt ', 'Total ') + ap.total + L(', rückgängig ', ', undone ') + ap.undone + '</span></div></div>';
+};
+RM.CHG.bap = function (el) { BE.act(BE.api('POST', '/api/autopilot', { on: el.checked }), el.checked ? L('Autopilot an', 'Autopilot on') : L('Autopilot aus', 'Autopilot off')); };
+RM.ACT.bApSave = function () { BE.act(BE.api('POST', '/api/autopilot', { on: !!BE.data.state.autopilot, limit: +val('bap-l'), min_score: +val('bap-m') }), L('Gespeichert', 'Saved')); };
+
+/* ---------- batch approval (level 3) and level per follow-up */
+BE.batchBar = function (fol) {
+  var n = fol.filter(function (t) { return t.level >= 3; }).length;
+  return n ? '<div class="note row">' + L('Stufe-3-Regel: ' + n + ' Nachrichten vorab freigegeben. ', 'Level-3 rule: ' + n + ' messages are pre-approved. ') + U.btn(L('Alle freigeben und senden', 'Approve and send all'), 'bBatch', null, 'pri sm') + '</div>' : '';
+};
+RM.ACT.bBatch = function () {
+  BE.api('POST', '/api/tasks/approve-batch', {}).then(function (r) { RM.toast(r.blocked ? 'warn' : 'ok', L('Gesendet: ', 'Sent: ') + r.sent + L(', blockiert: ', ', blocked: ') + r.blocked + (r.skipped_level ? L(', übersprungen (Stufe): ', ', skipped (level): ') + r.skipped_level : '')); return BE.sync(); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+
+/* ---------- templates */
+BE.tplCard = function (D) {
+  return '<div class="card" id="templates"><h2>' + L('Vorlagen', 'Templates') + '</h2><p class="small muted">' + L('Platzhalter: {{name}}. Keine Links: den Abmelde-Link fügt die Engine immer selbst an. Neue Entwürfe nutzen den neuen Text, bestehende bleiben.', 'Placeholder: {{name}}. No links: the engine always adds the opt-out link itself. New drafts use the new text, existing ones stay.') + '</p>' +
+    D.templates.map(function (t) {
+      return '<div class="card" style="background:var(--panel2)"><div class="row" style="justify-content:space-between"><b>' + (t.kind === 'first' ? L('Erste Nachricht', 'First message') : L('Nachfassen', 'Follow-up')) + ' · ' + t.lang.toUpperCase() + '</b>' + (t.overridden ? U.tag(L('angepasst', 'customised'), 'info') : U.tag(L('Standard', 'default'), '')) + '</div>' +
+        '<textarea id="bt-' + t.kind + '-' + t.lang + '" rows="3"' + ownerOnly(D) + '>' + h(t.body) + '</textarea><div class="row" style="margin-top:6px"><button class="btn pri sm" data-a="bTplSave" data-k="' + t.kind + '" data-l="' + t.lang + '"' + ownerOnly(D) + '>' + L('Speichern', 'Save') + '</button>' +
+        (t.overridden ? '<button class="btn sm" data-a="bTplReset" data-k="' + t.kind + '" data-l="' + t.lang + '"' + ownerOnly(D) + '>' + L('Standard wiederherstellen', 'Restore default') + '</button>' : '') + '</div></div>';
+    }).join('') + '</div>';
+};
+RM.ACT.bTplSave = function (el) { BE.act(BE.api('PUT', '/api/templates/' + el.dataset.k + '/' + el.dataset.l, { body: val('bt-' + el.dataset.k + '-' + el.dataset.l) }), L('Vorlage gespeichert', 'Template saved')); };
+RM.ACT.bTplReset = function (el) { BE.act(BE.api('DELETE', '/api/templates/' + el.dataset.k + '/' + el.dataset.l), L('Standard wiederhergestellt', 'Default restored')); };
+
+/* ---------- interview and offer: eligibility, scorecard, offers */
+var ITEM = { approbation: ['Approbation', 'Medical licence'], register: ['Registereintrag', 'Register entry'], work_permit: ['Arbeitserlaubnis', 'Work permit'], references: ['Referenzen', 'References'], qualification: ['Abschluss (MFA)', 'Qualification (MFA)'] };
+var OFR = { draft: ['Entwurf', 'Draft', ''], sent: ['Gesendet', 'Sent', 'info'], accepted: ['Angenommen', 'Accepted', 'ok'], declined: ['Abgelehnt', 'Declined', 'bad'], expired: ['Abgelaufen', 'Expired', 'warn'], withdrawn: ['Zurückgezogen', 'Withdrawn', ''] };
+BE.offersCard = function (D) {
+  var opts = D.cands.filter(function (c) { return c.state !== 'dnc'; }).map(function (c) { return '<option value="' + c.id + '">' + h(c.name) + '</option>'; }).join('');
+  var el = BE.elig;
+  var elig = '<h3>' + L('Genehmigungen (Checkliste)', 'Eligibility checklist') + '</h3><div class="row"><select id="be-p" data-c="belig" style="width:auto"><option value="">–</option>' + opts + '</select>' +
+    (el.id ? '</div><div class="row">' + el.items.map(function (i) { return '<label class="row"><input type="checkbox" data-c="beligtick" data-item="' + i.item + '"' + (i.done ? ' checked' : '') + '> ' + h(L((ITEM[i.item] || [i.item, i.item])[0], (ITEM[i.item] || [i.item, i.item])[1])) + '</label>'; }).join('') + '</div>' : '</div>');
+  var score = '<h3 style="margin-top:12px">' + L('Bewertungsbogen nach dem Gespräch', 'Interview scorecard') + '</h3><div class="row"><select id="bs-p" style="width:auto">' + opts + '</select>' +
+    ['fach:Fachlich:Skills', 'team:Team:Team', 'komm:Kommunikation:Communication'].map(function (x) { var p = x.split(':'); return '<label class="small muted">' + L(p[1], p[2]) + ' <input id="bs-' + p[0] + '" value="3" style="width:50px"></label>'; }).join('') +
+    '<input id="bs-n" placeholder="' + h(L('Notiz', 'Note')) + '" style="flex:1"><button class="btn sm" data-a="bScore">' + L('Speichern', 'Save') + '</button></div><p class="small muted">' + L('1 bis 5. Ab Durchschnitt 4 kommt die Person auf die Shortlist.', '1 to 5. An average of 4 or more puts the person on the shortlist.') + '</p>';
+  var offers = '<h3 style="margin-top:12px">' + L('Angebote', 'Offers') + ' (' + D.offers.length + ')</h3><p class="small muted">' + L('Nur der Inhaber legt Angebote an und sendet sie, und erst wenn die Checkliste vollständig ist. Angebote sind nie automatisch.', 'Only the owner creates and sends offers, and only when the checklist is complete. Offers are never automatic.') + '</p>' +
+    '<div class="row"><select id="bo-p" style="width:auto"' + ownerOnly(D) + '>' + opts + '</select><input id="bo-s" placeholder="' + h(L('Gehalt', 'Salary')) + '" style="width:120px"' + ownerOnly(D) + '><input id="bo-d" type="date" style="width:auto"' + ownerOnly(D) + '><input id="bo-v" value="7" style="width:50px" aria-label="days"' + ownerOnly(D) + '><span class="small muted">' + L('Tage gültig', 'days valid') + '</span><button class="btn pri sm" data-a="bOfferNew"' + ownerOnly(D) + '>' + L('Angebot anlegen', 'Create offer') + '</button></div>' +
+    (D.offers.length ? '<table style="margin-top:8px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Gehalt', 'Salary') + '</th><th>' + L('Status', 'Status') + '</th><th>' + L('Gilt bis', 'Valid until') + '</th><th></th></tr></thead><tbody>' + D.offers.map(function (o) {
+      var st = OFR[o.state] || [o.state, o.state, ''];
+      return '<tr><td>' + h(o.cand_name) + '</td><td>' + h(o.salary || '') + '</td><td>' + U.tag(L(st[0], st[1]), st[2]) + '</td><td class="small muted">' + (o.expires_at ? RM.fmtD(o.expires_at) : '–') + '</td><td>' +
+        (o.state === 'draft' ? '<button class="btn pri sm" data-a="bOfferSend" data-id="' + o.id + '"' + ownerOnly(D) + '>' + L('Senden', 'Send') + '</button>' : '') +
+        (o.state === 'sent' ? U.btn(L('Angenommen', 'Accepted'), 'bOfferAns', { id: o.id, s: 'accepted' }, 'sm') + U.btn(L('Abgelehnt', 'Declined'), 'bOfferAns', { id: o.id, s: 'declined' }, 'sm') : '') +
+        (o.state === 'draft' || o.state === 'sent' ? '<button class="btn sm" data-a="bOfferWd" data-id="' + o.id + '"' + ownerOnly(D) + '>' + L('Zurückziehen', 'Withdraw') + '</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '');
+  return '<div class="card" id="offers"><h2>' + L('Interview & Angebot', 'Interview & offer') + '</h2>' + elig + score + offers + '</div>';
+};
+RM.CHG.belig = function (el) {
+  if (!el.value) { BE.elig = {}; return RM.render(); }
+  BE.api('GET', '/api/candidates/' + el.value + '/eligibility').then(function (items) { BE.elig = { id: el.value, items: items }; RM.render(); var s = document.getElementById('be-p'); if (s) s.value = el.value; }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.CHG.beligtick = function (el) {
+  var id = BE.elig.id; BE.api('POST', '/api/candidates/' + id + '/eligibility', { item: el.dataset.item, done: el.checked }).then(function () { return BE.api('GET', '/api/candidates/' + id + '/eligibility'); })
+    .then(function (items) { BE.elig = { id: id, items: items }; RM.render(); var s = document.getElementById('be-p'); if (s) s.value = id; }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.ACT.bScore = function () {
+  var c = val('bs-p'); if (!c) return;
+  var sc = { fach: +val('bs-fach'), team: +val('bs-team'), komm: +val('bs-komm') };
+  BE.act(BE.api('POST', '/api/candidates/' + c + '/scorecards', { scores: sc, notes: val('bs-n') }), function (r) { return L('Gespeichert, Durchschnitt ', 'Saved, average ') + r.avg.toFixed(1); }, ['bs-n']);
+};
+RM.ACT.bOfferNew = function () {
+  var c = val('bo-p'); if (!c) return;
+  BE.act(BE.api('POST', '/api/candidates/' + c + '/offers', { salary: val('bo-s'), start_date: val('bo-d'), valid_days: +val('bo-v') || 7 }), L('Angebot angelegt (Entwurf)', 'Offer created (draft)'), ['bo-s', 'bo-d']);
+};
+RM.ACT.bOfferSend = function (el) {
+  BE.api('POST', '/api/offers/' + el.dataset.id + '/send', {}).then(function (r) { RM.toast(r.sent ? 'ok' : 'warn', r.sent ? L('Angebot gesendet', 'Offer sent') : L('Nicht gesendet: ', 'Not sent: ') + r.reason); return BE.sync(); })
+    .catch(function (e) { RM.toast('bad', e.message === 'eligibility_incomplete' && e.issues ? L('Checkliste unvollständig: ', 'Checklist incomplete: ') + e.issues.join(', ') : e.message); });
+};
+RM.ACT.bOfferAns = function (el) { BE.act(BE.api('POST', '/api/offers/' + el.dataset.id + '/respond', { state: el.dataset.s }), L('Antwort gespeichert', 'Answer saved')); };
+RM.ACT.bOfferWd = function (el) { BE.act(BE.api('POST', '/api/offers/' + el.dataset.id + '/withdraw', {}), L('Zurückgezogen', 'Withdrawn')); };
+
+/* ---------- team (named users) */
+BE.teamCard = function (D) {
+  if (!D.users) return '<div class="card" id="team"><h2>' + L('Team', 'Team') + '</h2><div class="note">' + L('Nur der Inhaber verwaltet das Team.', 'Only the owner manages the team.') + '</div></div>';
+  return '<div class="card" id="team"><h2>' + L('Team', 'Team') + ' (' + D.users.length + ')</h2><p class="small muted">' + L('Jede Person hat einen eigenen Zugangsschlüssel. Aktionen und Entscheidungen werden der Person zugeordnet. Der Schlüssel wird nur einmal angezeigt.', 'Every person has their own access token. Actions and decisions are attributed to the person. The token is shown only once.') + '</p>' +
+    (BE.newToken ? '<div class="note"><b>' + h(BE.newToken.name) + '</b>: <code id="bnewtoken">' + h(BE.newToken.token) + '</code> <button class="btn sm" data-a="bTokDone">' + L('Gesehen', 'Seen') + '</button></div>' : '') +
+    '<div class="row"><input id="bu-n" placeholder="' + h(L('Name', 'Name')) + '"><select id="bu-r" style="width:auto"><option value="manager">' + L('Praxisleitung', 'Practice manager') + '</option><option value="owner">' + L('Inhaber', 'Owner') + '</option></select><button class="btn pri sm" data-a="bUserNew">' + L('Person anlegen', 'Add person') + '</button></div>' +
+    '<table style="margin-top:8px"><thead><tr><th>' + L('Name', 'Name') + '</th><th>' + L('Rolle', 'Role') + '</th><th>' + L('Status', 'Status') + '</th><th></th></tr></thead><tbody>' + D.users.map(function (u) {
+      return '<tr><td>' + h(u.name) + (u.seeded ? ' <span class="small muted">(.env)</span>' : '') + '</td><td>' + h(u.role) + '</td><td>' + (u.disabled ? U.tag(L('gesperrt', 'disabled'), 'bad') : U.tag(L('aktiv', 'active'), 'ok')) + '</td><td>' +
+        (u.disabled ? U.btn(L('Freigeben', 'Enable'), 'bUserEn', { id: u.id }, 'sm') : U.btn(L('Sperren', 'Disable'), 'bUserDis', { id: u.id }, 'sm')) + (u.seeded ? '' : U.btn(L('Neuer Schlüssel', 'New token'), 'bUserRot', { id: u.id }, 'sm')) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+};
+RM.ACT.bUserNew = function () {
+  var n = val('bu-n'); if (!n) return RM.toast('warn', L('Name fehlt', 'Name missing'));
+  BE.api('POST', '/api/users', { name: n, role: val('bu-r') }).then(function (r) { BE.newToken = { name: n, token: r.token }; return BE.sync(['bu-n']); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.ACT.bUserRot = function (el) {
+  BE.api('POST', '/api/users/' + el.dataset.id + '/rotate', {}).then(function (r) { var u = BE.data.users.filter(function (x) { return String(x.id) === el.dataset.id; })[0]; BE.newToken = { name: u ? u.name : '', token: r.token }; return BE.sync(); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.ACT.bUserDis = function (el) { BE.act(BE.api('POST', '/api/users/' + el.dataset.id + '/disable', {}), L('Gesperrt', 'Disabled')); };
+RM.ACT.bUserEn = function (el) { BE.act(BE.api('POST', '/api/users/' + el.dataset.id + '/enable', {}), L('Freigegeben', 'Enabled')); };
+RM.ACT.bTokDone = function () { BE.newToken = null; RM.render(); };
+
+/* ---------- prices, invoices, CSV */
+BE.pricesCard = function (D) {
+  return '<div class="card" id="prices"><h2>' + L('Preise', 'Prices') + '</h2><p class="small muted">' + L('Preis je Einheit in Cent. Der Inhaber kann ihn ändern; die Schätzung auf dieser Seite nutzt ihn. Monatsbudgets stehen unter Einstellungen (API: budget_cents_…).', 'Price per unit in cents. The owner can change it; the estimate on this page uses it.') + '</p>' +
+    '<table><thead><tr><th>' + L('Anbieter', 'Provider') + '</th><th>' + L('Einheit', 'Unit') + '</th><th>' + L('Cent', 'Cents') + '</th><th></th></tr></thead><tbody>' + D.prices.slice().sort(function (a, b) { return a.integration < b.integration ? -1 : 1; }).map(function (p) {
+      return '<tr><td>' + h(p.integration) + (p.overridden ? ' ' + U.tag(L('angepasst', 'custom'), 'info') : '') + '</td><td>' + h(p.unit) + '</td><td><input id="bp-' + p.integration + '" value="' + p.cents + '" style="width:80px"' + ownerOnly(D) + '></td><td><button class="btn sm" data-a="bPriceSave" data-i="' + p.integration + '"' + ownerOnly(D) + '>' + L('Speichern', 'Save') + '</button></td></tr>'; }).join('') + '</tbody></table></div>';
+};
+RM.ACT.bPriceSave = function (el) { BE.act(BE.api('POST', '/api/prices', { integration: el.dataset.i, cents: +val('bp-' + el.dataset.i) }), L('Preis gespeichert', 'Price saved')); };
+BE.invoiceCard = function (D) {
+  var month = (D.state.now || '').slice(0, 7);
+  return '<div class="card" id="invoice"><h2>' + L('Rechnung prüfen', 'Check an invoice') + '</h2><p class="small muted">' + L('Rechnungsbetrag des Anbieters mit der Schätzung vergleichen. Mehr als 10 % Abweichung ist eine Beanstandung und löst eine Meldung aus.', "Compare the provider's invoice with the estimate. More than 10 % apart is a dispute and raises an alert.") + '</p>' +
+    '<div class="row"><select id="bi-i" style="width:auto"' + ownerOnly(D) + '>' + D.prices.map(function (p) { return '<option value="' + p.integration + '">' + h(p.integration) + '</option>'; }).join('') + '</select><input id="bi-m" value="' + h(month) + '" style="width:90px"' + ownerOnly(D) + '><input id="bi-c" placeholder="' + h(L('Betrag in Cent', 'Amount in cents')) + '" style="width:130px"' + ownerOnly(D) + '><button class="btn pri sm" data-a="bInvoice"' + ownerOnly(D) + '>' + L('Prüfen', 'Check') + '</button>' +
+    U.btn(L('Protokoll als CSV', 'Log as CSV'), 'bCsv', null, 'sm') + '</div>' +
+    (D.invoices.length ? '<table style="margin-top:8px"><thead><tr><th>' + L('Anbieter', 'Provider') + '</th><th>' + L('Monat', 'Month') + '</th><th>' + L('Rechnung', 'Invoice') + '</th><th>' + L('Schätzung', 'Estimate') + '</th><th>' + L('Abweichung', 'Difference') + '</th><th></th></tr></thead><tbody>' + D.invoices.map(function (v) {
+      return '<tr><td>' + h(v.integration) + '</td><td>' + h(v.month) + '</td><td>' + v.cents + '</td><td>' + v.est_cents + '</td><td>' + Math.round(v.diff_pct) + ' %</td><td>' + U.tag(v.state === 'ok' ? L('in Ordnung', 'ok') : L('Beanstandung', 'dispute'), v.state === 'ok' ? 'ok' : 'bad') + '</td></tr>'; }).join('') + '</tbody></table>' : '') + '</div>';
+};
+RM.ACT.bInvoice = function () {
+  BE.act(BE.api('POST', '/api/usage/invoice', { integration: val('bi-i'), month: val('bi-m'), cents: +val('bi-c') }), function (r) { return (r.state === 'ok' ? L('In Ordnung', 'Within 10 %') : L('Beanstandung', 'Dispute')) + ' (' + Math.round(r.diff_pct) + ' %)'; }, ['bi-c']);
+};
+RM.ACT.bCsv = function () {
+  fetch(BE.base + '/api/usage.csv', { headers: { authorization: 'Bearer ' + BE.token } }).then(function (r) { return r.blob(); }).then(function (b) { var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'usage.csv'; a.click(); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+
+/* ---------- live metrics (from the backend) above the simulated ones on the Metrics page */
+BE.met = null; BE.metAt = 0;
+var pc = function (x) { return Math.round((x || 0) * 100) + ' %'; };
+RM.ACT.bSrcPause = function (el) { BE.act(BE.api('POST', '/api/sources/pause', { source: el.dataset.s, on: el.dataset.on === '1' }), el.dataset.on === '1' ? L('Quelle pausiert', 'Source paused') : L('Quelle fortgesetzt', 'Source resumed')).then(function () { BE.metAt = 0; RM.render(); }); };
+var m0 = RM.V.metrics;
+RM.V.metrics = function () {
+  if (BE.token && Date.now() - BE.metAt > 10000) { BE.metAt = Date.now(); BE.api('GET', '/api/metrics').then(function (m) { BE.met = m; RM.render(); }).catch(function () {}); }
+  var m = BE.met, card = '<div class="card" id="live-metrics"><h2>' + L('Echte Zahlen aus dem Backend', 'Live figures from the backend') + '</h2>';
+  if (!m) card += '<p class="muted">' + L('Wird geladen …', 'Loading …') + '</p>';
+  else {
+    var days = Object.keys(m.reply_weekdays || {}).map(function (d) { return h(d) + ': ' + m.reply_weekdays[d]; }).join(', ') || '–';
+    card += '<div class="row">' + U.tag(L('Kontaktiert ', 'Contacted ') + m.contacted, '') + U.tag(L('Geantwortet ', 'Replied ') + m.replied, '') + U.tag(L('Antwortquote ', 'Response rate ') + pc(m.response_rate), 'info') + U.tag(L('Ø Antwortlänge ', 'Avg reply length ') + Math.round(m.avg_reply_length) + L(' Zeichen', ' chars'), '') + '</div>' +
+      '<p class="small muted">' + L('Antworten nach Wochentag: ', 'Replies by weekday: ') + days + '</p>' +
+      '<p class="small muted">' + L('Ø Antwortzeit je Person: ', 'Avg response time per person: ') + Math.round(m.response_minutes_avg) + ' min</p>' +
+      '<h3>' + L('Antwortzeit je Anbieter (Aufrufe)', 'Response time per integration (calls)') + '</h3>' + (m.latency.length ? '<table><thead><tr><th>' + L('Anbieter', 'Provider') + '</th><th>' + L('Aufrufe', 'Calls') + '</th><th>Ø ms</th><th>p95 ms</th><th>max ms</th></tr></thead><tbody>' + m.latency.map(function (x) { return '<tr><td>' + h(x.integration) + '</td><td>' + x.calls + '</td><td>' + Math.round(x.avg_ms) + '</td><td>' + Math.round(x.p95_ms) + '</td><td>' + x.max_ms + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') +
+      '<h3 style="margin-top:12px">' + L('Kontaktdaten je Quelle', 'Contact accuracy per source') + '</h3><p class="small muted">' + L('Anteil der erreichten Personen mit brauchbaren Kontaktdaten. Bei schlechter Quelle gibt es eine Meldung; der Inhaber kann sie pausieren.', 'Share of reached people with usable contact data. A poor source raises an alert; the owner can pause it.') + '</p>' +
+      (m.source_accuracy.length ? '<table><thead><tr><th>' + L('Quelle', 'Source') + '</th><th>' + L('Erreicht', 'Reached') + '</th><th>' + L('Ungültig', 'Invalid') + '</th><th>' + L('Genauigkeit', 'Accuracy') + '</th><th></th></tr></thead><tbody>' + m.source_accuracy.map(function (x) { return '<tr><td>' + h(x.source) + '</td><td>' + x.reached + '</td><td>' + x.invalid + '</td><td>' + U.tag(pc(x.accuracy), x.poor ? 'bad' : 'ok') + '</td><td>' + (x.paused ? U.tag(L('pausiert', 'paused'), 'warn') + ' ' : '') + '<button class="btn sm" data-a="bSrcPause" data-s="' + h(x.source) + '" data-on="' + (x.paused ? 0 : 1) + '"' + ownerOnly(BE.data) + '>' + (x.paused ? L('Fortsetzen', 'Resume') : L('Pausieren', 'Pause')) + '</button></td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') +
+      '<h3 style="margin-top:12px">' + L('Quellenqualität', 'Source quality') + '</h3>' + (m.sources.length ? '<table><thead><tr><th>' + L('Quelle', 'Source') + '</th><th>' + L('Personen', 'People') + '</th><th>' + L('Geantwortet', 'Replied') + '</th><th>' + L('Positiv', 'Positive') + '</th><th>' + L('E-Mail geprüft', 'Email verified') + '</th></tr></thead><tbody>' + m.sources.map(function (x) { return '<tr><td>' + h(x.source) + '</td><td>' + x.candidates + '</td><td>' + x.replied + '</td><td>' + x.positive + '</td><td>' + x.verified + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') +
+      '<h3 style="margin-top:12px">' + L('KI-Genauigkeit je Art', 'Accuracy per kind of suggestion') + '</h3><p class="small muted">' + L('Anteil ohne Änderung übernommen. Autopilot-Aktionen zählen nicht als menschliche Entscheidung. Klein = bis 20 % der Wörter geändert.', 'Share accepted without change. Autopilot actions are not counted as human decisions. Minor = up to 20 % of the words changed.') + '</p>' +
+      (m.ai_accuracy.length ? '<table><thead><tr><th>' + L('Art', 'Kind') + '</th><th>' + L('Gesamt', 'Total') + '</th><th>' + L('Übernommen', 'Accepted') + '</th><th>' + L('Geändert (klein / groß)', 'Edited (minor / major)') + '</th><th>' + L('Nicht übernommen', 'Not accepted') + '</th><th>%</th></tr></thead><tbody>' + m.ai_accuracy.filter(function (x) { return !/^autopilot/.test(x.kind); }).map(function (x) { return '<tr><td>' + h(x.kind) + '</td><td>' + x.total + '</td><td>' + x.accepted + '</td><td>' + x.edited + ' (' + x.minor + ' / ' + x.major + ')</td><td>' + x.not_accepted + '</td><td>' + pc(x.accept_rate) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Noch keine Entscheidungen.', 'No decisions yet.') + '</p>') + '</div>';
+    return card + m0.apply(this, arguments);
+  }
+  return card + '</div>' + m0.apply(this, arguments);
+};
+/* ---------- search page: the real pool (parsed search box, filters), outside search, duplicate review, information duty */
+BE.pool = { q: '', parsed: null, rows: null, ext: null, dups: null, info: null, at: 0 };
+var chipsHtml = function (p) { return (p.chips || []).map(function (c) { return U.tag(typeof c === 'string' ? c : (c.label || JSON.stringify(c)), 'info'); }).join(' '); };
+var verdictTone = function (v) { return v === 'likely' ? 'warn' : ''; };
+var keepQ = function () { var e = document.getElementById('bp-q'); if (e) BE.pool.q = e.value.trim(); };
+var poolLoad = function () { // duplicates and the information duty are cheap lists: refresh them every few seconds
+  if (!BE.token || Date.now() - BE.pool.at < 5000) return; BE.pool.at = Date.now();
+  Promise.all([BE.api('GET', '/api/duplicates'), BE.api('GET', '/api/information-duty')]).then(function (r) { BE.pool.dups = r[0]; BE.pool.info = r[1]; keepQ(); RM.render(); var e = document.getElementById('bp-q'); if (e && !e.value) e.value = BE.pool.q; }).catch(function () {});
+};
+BE.poolCard = function () {
+  poolLoad(); var P = BE.pool, D = BE.data, c = '<div class="card" id="live-pool"><h2>' + L('Pool durchsuchen (echte Daten)', 'Search the pool (live data)') + '</h2>' +
+    '<div class="row"><input id="bp-q" style="flex:1" value="' + h(P.q) + '" placeholder="' + h(L('z. B. Fachärzte für Innere Medizin im Umkreis von 20 km um Mönchengladbach ohne eigene Praxis', 'e.g. internists within 20 km of Mönchengladbach, no own practice')) + '"><button class="btn sm" data-a="bPoolSearch">' + L('Suchen', 'Search') + '</button>' +
+    '<button class="btn sm ghost" data-a="bExtSearch">' + L('Auch außerhalb suchen', 'Search outside too') + '</button></div>';
+  if (P.parsed) c += '<p class="small muted" style="margin-top:6px">' + L('Erkannte Filter: ', 'Recognised filters: ') + (chipsHtml(P.parsed) || '–') + '</p>';
+  if (P.rows) c += (P.rows.length ? '<table style="margin-top:6px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Status', 'Status') + '</th><th>' + L('Entfernung', 'Distance') + '</th><th>' + L('Quelle', 'Source') + '</th></tr></thead><tbody>' + P.rows.map(function (x) {
+    return '<tr><td>' + h(x.name) + (x.selectable === false ? ' ' + U.tag(L('nicht kontaktieren', 'do not contact'), 'bad') : '') + '</td><td>' + U.tag(x.state, '') + '</td><td class="small muted">' + (x.distance_km != null ? Math.round(x.distance_km) + ' km (' + L('Arbeitsort', 'workplace') + ')' : x.location === 'unknown' ? L('Ort unbekannt', 'place unknown') : '–') + '</td><td class="small muted">' + h(x.source) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine Treffer.', 'No matches.') + '</p>');
+  if (P.ext) {
+    c += '<h3 style="margin-top:12px">' + L('Außerhalb des Pools (nichts gespeichert, bis Sie es hinzufügen)', 'Outside the pool (nothing is saved until you add it)') + '</h3><p class="small">' + P.ext.sources.map(function (s) { return U.tag(s.source + ': ' + (s.status === 'ok' ? s.count : s.status), s.status === 'ok' ? 'ok' : ''); }).join(' ') + ' ' + U.tag(L('Kosten ', 'Cost ') + P.ext.estimated_cents + ' ct', '') + '</p>' +
+      (P.ext.results.length ? '<table><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Gefunden in', 'Found in') + '</th><th></th></tr></thead><tbody>' + P.ext.results.map(function (x, i) {
+        return '<tr><td>' + h(x.name) + (x.employer ? '<div class="small muted">' + h(x.employer) + '</div>' : '') + '</td><td>' + x.badges.map(function (b) { return U.tag(b, 'info'); }).join(' ') + '</td><td>' + (x.in_pool ? U.tag(L('schon im Pool', 'already in pool'), '') : U.btn(L('Zum Pool hinzufügen', 'Add to pool'), 'bExtAdd', { i: i }, 'sm')) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine externen Treffer.', 'No outside matches.') + '</p>');
+  }
+  if (P.info && P.info.length) c += '<h3 style="margin-top:12px">' + L('Informationspflicht offen', 'Information duty open') + ' (' + P.info.length + ')</h3><table><tbody>' + P.info.map(function (x) {
+    return '<tr><td>' + h(x.name) + '</td><td>' + U.tag(x.overdue ? L('überfällig', 'overdue') : x.days_left + ' ' + L('Tage', 'days'), x.overdue ? 'bad' : 'warn') + '</td><td>' + U.btn(L('Information erteilt', 'Information given'), 'bInfoGiven', { id: x.id }, 'sm ghost') + '</td></tr>'; }).join('') + '</tbody></table>';
+  if (P.dups && P.dups.length) c += '<h3 style="margin-top:12px">' + L('Mögliche Dubletten', 'Possible duplicates') + ' (' + P.dups.length + ')</h3><table><thead><tr><th>' + L('Paar', 'Pair') + '</th><th>' + L('Begründung', 'Reason') + '</th><th></th></tr></thead><tbody>' + P.dups.map(function (d) {
+    return '<tr><td>' + h(d.a.name) + ' / ' + h(d.b.name) + '<div>' + U.tag(d.verdict, verdictTone(d.verdict)) + (d.ai_verdict ? ' ' + U.tag(L('KI: ', 'AI: ') + d.ai_verdict, 'info') : '') + '</div></td><td class="small muted">' + h(d.reason || '') + (d.ai_reason ? '<div>' + h(d.ai_reason) + '</div>' : '') + '</td><td>' +
+      U.btn(L('Zusammenführen', 'Merge'), 'bDupDecide', { id: d.id, d: 'merge' }, 'sm') + ' ' + U.btn(L('Verschiedene Personen', 'Different people'), 'bDupDecide', { id: d.id, d: 'different' }, 'sm ghost') + ' ' + U.btn(L('KI-Meinung', 'AI opinion'), 'bDupAI', { id: d.id }, 'sm ghost') + '</td></tr>'; }).join('') + '</tbody></table>';
+  return c + '</div>';
+};
+var s0 = RM.V.search;
+RM.V.search = function () { return (BE.token ? BE.poolCard() : '') + s0.apply(this, arguments); };
+RM.ACT.bPoolSearch = function () {
+  keepQ(); var q = BE.pool.q; if (!q) return;
+  BE.api('GET', '/api/search/parse?q=' + encodeURIComponent(q)).then(function (p) {
+    BE.pool.parsed = p; var f = p.filters || {}, qs = []; Object.keys(f).forEach(function (k) { qs.push(k + '=' + encodeURIComponent(f[k])); }); if (p.q) qs.push('q=' + encodeURIComponent(p.q));
+    return BE.api('GET', '/api/candidates?' + qs.join('&'));
+  }).then(function (rows) { BE.pool.rows = rows; RM.render(); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.ACT.bExtSearch = function () {
+  keepQ(); var q = (BE.pool.parsed && BE.pool.parsed.q) || BE.pool.q; if (!q) return;
+  BE.api('POST', '/api/search/external', { q: q, sources: 'all' }).then(function (r) { BE.pool.ext = r; RM.render(); }).catch(function (e) { RM.toast(e.message === 'approval_required' ? 'warn' : 'bad', e.message === 'approval_required' ? L('Die Suche kostet mehr als das Limit: Freigabe nötig (Einstellungen).', 'The search costs more than the limit: approval needed (settings).') : e.message); });
+};
+RM.ACT.bExtAdd = function (el) {
+  var x = BE.pool.ext.results[+el.dataset.i]; BE.api('POST', '/api/search/external/add', { items: [x] }).then(function (r) { RM.toast('ok', L('Zum Pool hinzugefügt. Information innerhalb von ', 'Added to the pool. Inform within ') + r.info_due_days + L(' Tagen.', ' days.')); x.in_pool = r.added[0]; BE.pool.at = 0; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.ACT.bInfoGiven = function (el) { BE.pool.at = 0; BE.act(BE.api('POST', '/api/candidates/' + el.dataset.id + '/information-given', {}), L('Vermerkt', 'Recorded')); };
+RM.ACT.bDupDecide = function (el) {
+  var d = el.dataset.d, body = d === 'merge' ? { decision: 'merge', keep: 'a' } : { decision: 'different' }; BE.pool.at = 0;
+  BE.act(BE.api('POST', '/api/duplicates/' + el.dataset.id + '/decide', body), d === 'merge' ? L('Zusammengeführt (rückgängig möglich)', 'Merged (can be undone)') : L('Als verschiedene Personen vermerkt', 'Kept apart'));
+};
+RM.ACT.bDupAI = function (el) { BE.pool.at = 0; BE.act(BE.api('POST', '/api/duplicates/ai-review', { id: +el.dataset.id }), function (r) { return r.failed ? L('Keine verwertbare Antwort', 'No usable answer') : L('KI-Meinung gespeichert', 'AI opinion saved'); }); };
+
+/* ---------- contact waterfall from the verification inbox (CON-10) */
+RM.ACT.bFindContact = function (el) {
+  BE.act(BE.api('POST', '/api/candidates/' + el.dataset.id + '/find-contact', {}), function (r) {
+    var steps = r.steps.map(function (s) { return s.step + ': ' + s.status; }).join(', ');
+    return (r.hit ? L('Treffer, Person ist wieder "matched". ', 'Hit, the person is back to matched. ') : L('Kein Treffer, bleibt im Posteingang. ', 'No hit, stays in the inbox. ')) + steps;
+  });
+};
+/* ---------- saved searches with alerts for new matches */
+BE.saved = null;
+var sv0 = BE.poolCard;
+BE.poolCard = function () {
+  var html = sv0.apply(this, arguments); if (!BE.token) return html;
+  if (!BE.saved && !BE.savedLoading) { BE.savedLoading = true; BE.api('GET', '/api/saved-searches').then(function (r) { BE.saved = r; BE.savedLoading = false; RM.render(); }).catch(function () { BE.savedLoading = false; BE.saved = []; }); }
+  var list = (BE.saved || []).map(function (x) {
+    return '<tr><td>' + h(x.name) + '</td><td class="small muted">' + x.uses + '×</td><td>' + U.btn(L('Öffnen', 'Open'), 'bSavedUse', { id: x.id }, 'sm') + ' ' + U.btn(x.notify ? L('Benachrichtigung aus', 'Alerts off') : L('Bei neuen Treffern melden', 'Alert on new matches'), 'bSavedNotify', { id: x.id, on: x.notify ? '' : '1' }, 'sm ghost') + ' ' + U.btn(L('Löschen', 'Delete'), 'bSavedDel', { id: x.id }, 'sm ghost') + '</td></tr>'; }).join('');
+  var box = '<div class="card" id="saved-searches"><h2>' + L('Gespeicherte Suchen', 'Saved searches') + '</h2><div class="row"><button class="btn sm" data-a="bSavedAdd">' + L('Aktuelle Suche speichern', 'Save the current search') + '</button></div>' +
+    (list ? '<table style="margin-top:6px"><tbody>' + list + '</tbody></table>' : '<p class="small muted">' + L('Noch keine.', 'None yet.') + '</p>') + '</div>';
+  return html + box;
+};
+var savedRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast('ok', typeof msg === 'function' ? msg(r) : msg); BE.saved = null; RM.render(); return r; }).catch(function (e) { RM.toast('bad', e.message); }); };
+RM.ACT.bSavedAdd = function () {
+  var P = BE.pool; if (P.q === '' && !P.parsed) return RM.toast('warn', L('Zuerst eine Suche ausführen', 'Run a search first'));
+  var q = { q: P.q }; if (P.parsed) { Object.keys(P.parsed.filters || {}).forEach(function (k) { q[k] = P.parsed.filters[k]; }); if (P.parsed.q) q.q = P.parsed.q; }
+  savedRefresh(BE.api('POST', '/api/saved-searches', { query: q }), L('Gespeichert', 'Saved'));
+};
+RM.ACT.bSavedUse = function (el) {
+  BE.api('POST', '/api/saved-searches/' + el.dataset.id + '/use', {}).then(function (r) { var q = r.query || {}, qs = []; Object.keys(q).forEach(function (k) { qs.push(k + '=' + encodeURIComponent(q[k])); }); BE.pool.q = q.q || ''; BE.saved = null; return BE.api('GET', '/api/candidates?' + qs.join('&')); }).then(function (rows) { BE.pool.rows = rows; BE.pool.parsed = null; RM.render(); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.ACT.bSavedNotify = function (el) { savedRefresh(BE.api('POST', '/api/saved-searches/' + el.dataset.id + '/notify', { on: !!el.dataset.on }), el.dataset.on ? L('Sie werden bei neuen Treffern benachrichtigt', 'You will be alerted on new matches') : L('Benachrichtigung aus', 'Alerts off')); };
+RM.ACT.bSavedDel = function (el) { savedRefresh(BE.api('DELETE', '/api/saved-searches/' + el.dataset.id), L('Gelöscht', 'Deleted')); };
+
+
+/* ---------- unsolicited applications (Replies page): a model reads, a person decides */
+BE.apps = null;
+var appsLoad = function () {
+  if (!BE.token || BE.apps || BE.appsLoading) return; BE.appsLoading = true;
+  BE.api('GET', '/api/applications').then(function (r) { BE.apps = r; BE.appsLoading = false; RM.render(); }).catch(function () { BE.appsLoading = false; BE.apps = []; });
+};
+var KIND = { application: ['Bewerbung', 'Application'], inquiry: ['Anfrage', 'Inquiry'], agency_or_spam: ['Agentur / Werbung', 'Agency / spam'], other: ['Sonstiges', 'Other'] };
+BE.appsCard = function () {
+  appsLoad(); var list = BE.apps || [];
+  var rows = list.map(function (x) {
+    var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; });
+    return '<tr data-app="' + x.id + '"><td><b>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</b><div class="small muted">' + h(x.from_email || x.from_mobile || '') + ' · ' + h(x.channel) + '</div></td>' +
+      '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof ? ' ' + U.tag(x.prof === 'mfa' ? 'MFA' : L('Ärztin/Arzt', 'Doctor'), '') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
+      '<div class="small">' + h([e.specialty, e.town, e.languages].filter(Boolean).join(' · ')) + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
+      (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
+      '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? U.btn(L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, 'sm') + ' ' : '') + U.btn(L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, 'sm ghost') + ' ' + U.btn(L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, 'sm ghost') + '</td></tr>';
+  }).join('');
+  return '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
+    '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
+    (rows ? '<table><tbody>' + rows + '</tbody></table>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
+    '<details style="margin-top:8px"><summary>' + L('Nachricht einfügen', 'Paste a message') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
+    '<textarea id="ba-text" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
+};
+var rp0 = RM.V.replies;
+RM.V.replies = function () { var out = rp0.apply(this, arguments); return BE.token && BE.data ? BE.appsCard() + out : out; };
+var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast('ok', typeof msg === 'function' ? msg(r) : msg); BE.apps = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
+RM.ACT.bAppAdd = function () {
+  var t = val('ba-text'); if (!t) return RM.toast('warn', L('Bitte Text einfügen', 'Please paste the text'));
+  appsRefresh(BE.api('POST', '/api/applications/inbound', { text: t, from_email: val('ba-email'), channel: val('ba-ch') || 'email' }), function (r) { return r.state === 'suppressed' ? L('Auf der Liste "nicht kontaktieren": nichts gespeichert', 'On the do-not-contact list: nothing stored') : r.state === 'linked' ? L('Bekannte Person: der Text wurde ihrem Verlauf zugefügt', 'Known person: added to their history') : L('Gelesen: ', 'Read: ') + L(KIND[r.kind][0], KIND[r.kind][1]); });
+};
+RM.ACT.bAppAccept = function (el) {
+  appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/accept', {}), L('Übernommen. Der Dank liegt als Entwurf bereit (Entscheidungen).', 'Accepted. The thank-you waits as a draft (Decisions).'));
+};
+RM.ACT.bAppDismiss = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/dismiss', { reason: el.dataset.r }), L('Abgelehnt, es wird nichts gesendet', 'Dismissed, nothing is sent')); };
+
+})();

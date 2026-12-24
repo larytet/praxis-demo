@@ -1,0 +1,67 @@
+# One simulator container per external service (closer to production: each has its own host name, like a real API).
+# Use on top of the main file:   docker compose -f docker-compose.e2e.yml -f docker-compose.sims.yml --profile backend run --rm e2e
+# The app is pointed at the per-service hosts; the single "sim" service from the main file stays for the control API of the old tests.
+name: praxis-e2e
+x-sim: &sim
+  build: ./sim
+  profiles: [backend]
+  environment: &simenv { WEBHOOK_BASE: "http://app:8080/webhooks", APP_SECRET: e2e-app-secret }
+  healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/healthz"], interval: 2s, retries: 20 }
+services:
+  sim-google:       { <<: *sim, environment: { <<: *simenv, SERVICES: google } }
+  sim-meta:         { <<: *sim, environment: { <<: *simenv, SERVICES: meta } }
+  sim-whatsapp:     { <<: *sim, environment: { <<: *simenv, SERVICES: whatsapp } }
+  sim-linkedin:     { <<: *sim, environment: { <<: *simenv, SERVICES: linkedin } }
+  sim-jobboards:    { <<: *sim, environment: { <<: *simenv, SERVICES: jobboards } }
+  sim-llm:          { <<: *sim, environment: { <<: *simenv, SERVICES: llm } }
+  sim-calendar:     { <<: *sim, environment: { <<: *simenv, SERVICES: calendar } }
+  sim-vault:        { <<: *sim, environment: { <<: *simenv, SERVICES: vault } }
+  sim-registers:    { <<: *sim, environment: { <<: *simenv, SERVICES: registers } }
+  sim-publications: { <<: *sim, environment: { <<: *simenv, SERVICES: publications } }
+  sim-emailfinder:  { <<: *sim, environment: { <<: *simenv, SERVICES: emailfinder } }
+  sim-phonedir:     { <<: *sim, environment: { <<: *simenv, SERVICES: phonedir } }
+  app:
+    environment:
+      GOOGLE_BASE: http://sim-google:9000
+      META_BASE: http://sim-meta:9000
+      WHATSAPP_BASE: http://sim-whatsapp:9000
+      LINKEDIN_BASE: http://sim-linkedin:9000
+      JOBBOARDS_BASE: http://sim-jobboards:9000
+      LLM_BASE: http://sim-llm:9000
+      CALENDAR_BASE: http://sim-calendar:9000
+      VAULT_BASE: http://sim-vault:9000
+      REGISTERS_BASE: http://sim-registers:9000
+      PUBLICATIONS_BASE: http://sim-publications:9000
+      EMAILFINDER_BASE: http://sim-emailfinder:9000
+      PHONEDIR_BASE: http://sim-phonedir:9000
+    depends_on:
+      sim-google: { condition: service_healthy }
+      sim-meta: { condition: service_healthy }
+      sim-whatsapp: { condition: service_healthy }
+      sim-linkedin: { condition: service_healthy }
+      sim-jobboards: { condition: service_healthy }
+      sim-llm: { condition: service_healthy }
+      sim-calendar: { condition: service_healthy }
+      sim-vault: { condition: service_healthy }
+      sim-registers: { condition: service_healthy }
+      sim-publications: { condition: service_healthy }
+      sim-emailfinder: { condition: service_healthy }
+      sim-phonedir: { condition: service_healthy }
+  e2e:
+    environment:
+      SIM_GOOGLE_URL: http://sim-google:9000
+      SIM_META_URL: http://sim-meta:9000
+      SIM_WHATSAPP_URL: http://sim-whatsapp:9000
+      SIM_LINKEDIN_URL: http://sim-linkedin:9000
+      SIM_JOBBOARDS_URL: http://sim-jobboards:9000
+      SIM_LLM_URL: http://sim-llm:9000
+      SIM_CALENDAR_URL: http://sim-calendar:9000
+      SIM_VAULT_URL: http://sim-vault:9000
+      SIM_REGISTERS_URL: http://sim-registers:9000
+      SIM_PUBLICATIONS_URL: http://sim-publications:9000
+      SIM_EMAILFINDER_URL: http://sim-emailfinder:9000
+      SIM_PHONEDIR_URL: http://sim-phonedir:9000
+    depends_on:
+      sim-google: { condition: service_healthy }
+      sim-llm: { condition: service_healthy }
+      sim-calendar: { condition: service_healthy }
