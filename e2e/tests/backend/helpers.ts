@@ -36,7 +36,7 @@ export async function sendFirst(request: APIRequestContext, candId: number, posI
 }
 
 // ---- tiny SMTP client to play the candidate who answers by email
-export function smtpDeliver(from: string, to: string, subject: string, text: string) {
+export function smtpDeliver(from: string, to: string, subject: string, text: string, raw?: string) {
   return new Promise<void>((resolve, reject) => {
     const sock = net.connect({ host: 'greenmail', port: +(process.env.SMTP_PORT || 3025) });
     const steps = ['HELO test', `MAIL FROM:<${from}>`, `RCPT TO:<${to}>`, 'DATA']; let i = -1, data = false;
@@ -44,7 +44,7 @@ export function smtpDeliver(from: string, to: string, subject: string, text: str
     sock.on('data', (d) => { buf += d.toString(); let k; while ((k = buf.indexOf('\r\n')) >= 0) { const l = buf.slice(0, k); buf = buf.slice(k + 2); if (/^\d{3}-/.test(l)) continue; const c = +l.slice(0, 3);
       if (c >= 400) { sock.destroy(); return reject(new Error(l)); }
       if (data) { sock.write('QUIT\r\n'); sock.end(); return resolve(); }
-      i++; if (i < steps.length) sock.write(steps[i] + '\r\n'); else { data = true; sock.write(`From: ${from}\r\nTo: ${to}\r\nSubject: ${subject}\r\n\r\n${text}\r\n.\r\n`); } } });
+      i++; if (i < steps.length) sock.write(steps[i] + '\r\n'); else { data = true; sock.write((raw ?? `From: ${from}\r\nTo: ${to}\r\nSubject: ${subject}\r\n\r\n${text}`) + '\r\n.\r\n'); } } });
     sock.on('error', reject);
   });
 }

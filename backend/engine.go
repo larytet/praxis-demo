@@ -482,6 +482,10 @@ func (a *App) pollMail(ctx context.Context) (int, error) {
 			if _, err := a.ingestReply(ctx, c, m.text, "email"); err == nil {
 				n++
 			}
+			continue
+		}
+		if a.mailboxApplication(ctx, m) { // someone we do not know wrote to the practice: a proposal, never a candidate
+			n++
 		}
 	}
 	return n, nil

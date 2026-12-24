@@ -479,7 +479,7 @@ func (a *App) routes() []route {
 		return ok()
 	})
 	add("POST", "/api/settings", ANY, func(r *Req) any {
-		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true, "use_llm": true, "llm_model": true, "min_score": true, "role_open_days": true, "retention_months": true, "waterfall_order": true, "waterfall_min_quality": true, "waterfall_stop": true, "info_duty_days": true, "inbound_sla_days": true, "rki_sync_minutes": true, "default_search": true, "saved_search_order": true, "notice_reminder_days": true, "talent_recontact_months": true, "decision_retention_months": true, "source_min_sample": true, "source_min_accuracy": true}
+		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true, "use_llm": true, "llm_model": true, "min_score": true, "role_open_days": true, "retention_months": true, "waterfall_order": true, "waterfall_min_quality": true, "waterfall_stop": true, "info_duty_days": true, "inbound_sla_days": true, "rki_sync_minutes": true, "mailbox_applications": true, "default_search": true, "saved_search_order": true, "notice_reminder_days": true, "talent_recontact_months": true, "decision_retention_months": true, "source_min_sample": true, "source_min_accuracy": true}
 		for k := range r.Body {
 			if !allowed[k] && !strings.HasPrefix(k, "budget_cents_") && !strings.HasPrefix(k, "daily_calls_") && k != "search_approval_cents" {
 				bad(400, "unknown setting "+k)

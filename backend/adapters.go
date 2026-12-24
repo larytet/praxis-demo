@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/mail"
@@ -182,8 +183,12 @@ func (ad *Adapters) smtpSend(ctx context.Context, ref, from, to, subject, text s
 
 // ---- email in: minimal IMAP (LOGIN, SELECT, SEARCH UNSEEN, FETCH, STORE). Returns {from, text} of unseen messages.
 type inMail struct {
-	from, text string
-	bounce     bool // a delivery-failure notice (mailer-daemon, postmaster, multipart/report), not a person's reply
+	from, text           string
+	bounce               bool // a delivery-failure notice (mailer-daemon, postmaster, multipart/report), not a person's reply
+	name, subject, msgID string
+	plain                string   // the readable text, MIME decoded (text is the raw body, which replies still use)
+	files                []string // attachment names; the content is not read
+	auto                 bool     // automatic mail (auto-reply, bulk, list): never an application
 }
 
 type imapConn struct {
@@ -296,12 +301,19 @@ func (ad *Adapters) imapFetchUnseen() ([]inMail, error) {
 		if err != nil {
 			continue
 		}
-		from := ""
+		from, fromName := "", ""
 		if a, err := mail.ParseAddress(msg.Header.Get("From")); err == nil {
-			from = strings.ToLower(a.Address)
+			from, fromName = strings.ToLower(a.Address), a.Name
 		}
-		body, _ := io.ReadAll(msg.Body)
-		out = append(out, inMail{from, strings.TrimSpace(string(body)), isBounce(from, msg.Header)})
+		body, _ := io.ReadAll(io.LimitReader(msg.Body, 10<<20))
+		plain, files := parseMailBody(msg.Header, body)
+		subj := msg.Header.Get("Subject")
+		if dec, err := new(mime.WordDecoder).DecodeHeader(subj); err == nil {
+			subj = dec
+		}
+		auto := (msg.Header.Get("Auto-Submitted") != "" && !strings.EqualFold(msg.Header.Get("Auto-Submitted"), "no")) || strings.EqualFold(msg.Header.Get("Precedence"), "bulk") || strings.EqualFold(msg.Header.Get("Precedence"), "list") || msg.Header.Get("List-Unsubscribe") != ""
+		out = append(out, inMail{from: from, text: strings.TrimSpace(string(body)), bounce: isBounce(from, msg.Header), name: fromName, subject: subj,
+			msgID: strings.Trim(strings.TrimSpace(msg.Header.Get("Message-Id")), "<>"), plain: plain, files: files, auto: auto})
 		m.cmd("STORE " + id + " +FLAGS (\\Seen)")
 	}
 	m.cmd("LOGOUT")

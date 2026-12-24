@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -499,4 +502,41 @@ func (a *App) ingestInbound(r *Req, body map[string]any, source, ext string) Row
 	}
 	a.audit(who, "inbound_received", Row{"id": id, "kind": facts.Kind, "ai": ai, "source": source})
 	return out
+}
+
+// mailboxApplication hands a message from an unknown sender to the applications inbox (INB-8). Automatic mail is skipped, a message
+// is stored once (its Message-Id), and a failure to read one message never stops the others. Setting mailbox_applications=0 turns it off.
+func (a *App) mailboxApplication(ctx context.Context, m inMail) (stored bool) {
+	if m.from == "" || m.auto || a.settingInt("mailbox_applications", 1) == 0 {
+		return false
+	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			stored = false
+		}
+	}()
+	text := m.plain
+	if text == "" {
+		text = strings.TrimSpace(m.text)
+	}
+	if text == "" && len(m.files) == 0 {
+		return false
+	}
+	if text == "" {
+		text = "(kein Text; Anhang: " + strings.Join(m.files, ", ") + ")"
+	}
+	if len(text) > 20000 {
+		text = text[:20000]
+	}
+	files := make([]any, len(m.files))
+	for i, f := range m.files {
+		files[i] = f
+	}
+	ext := m.msgID
+	if ext == "" {
+		sum := sha256.Sum256([]byte(m.from + "\n" + m.subject + "\n" + text))
+		ext = "h-" + hex.EncodeToString(sum[:8])
+	}
+	out := a.ingestInbound(&Req{Ctx: ctx, Body: map[string]any{}}, map[string]any{"text": text, "channel": "email", "subject": m.subject, "from_email": m.from, "from_name": m.name, "attachments": files}, "mailbox", ext)
+	return out["id"] != nil && out["duplicate"] == nil
 }
