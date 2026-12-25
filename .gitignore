@@ -1,3 +1,4 @@
 
 .env.real
 e2e/.env.real
+deploy/bare/praxis-bundle.tgz

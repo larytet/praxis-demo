@@ -1,0 +1,17 @@
+[Unit]
+Description=Praxis recruiting app
+After=network.target
+
+[Service]
+User=praxis
+EnvironmentFile=/etc/praxis/env
+ExecStart=/opt/praxis/praxis-app
+WorkingDirectory=/var/lib/praxis
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/praxis
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
