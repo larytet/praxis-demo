@@ -310,4 +310,31 @@ RM.ACT.bRkiMins = function () { var m = parseInt(val('rki-mins'), 10); if (isNaN
 var st0 = RM.V.settings;
 RM.V.settings = function () { var out = st0.apply(this, arguments); return BE.token && BE.data ? BE.rkiCard() + out : out; };
 
+
+/* ---------- "eye" on every secret field (sign-in token, API keys): hidden by default, a click shows the typed value, another hides it.
+   Added after each render, so a redraw starts hidden again. The value never leaves the field. */
+var EYE_SHOW = '\uD83D\uDC41', EYE_HIDE = '\uD83D\uDE48';
+var eyeLabel = function (shown) { return shown ? L('Eingabe verbergen', 'Hide input') : L('Eingabe anzeigen', 'Show input'); };
+BE.addEyes = function () {
+  document.querySelectorAll('#app input[type="password"]:not([data-eye-on])').forEach(function (inp) {
+    if (!inp.id) return;
+    inp.setAttribute('data-eye-on', '1');
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn sm ghost eye'; b.setAttribute('data-eye', inp.id); b.setAttribute('aria-pressed', 'false');
+    b.setAttribute('aria-label', eyeLabel(false)); b.title = eyeLabel(false); b.textContent = EYE_SHOW; b.disabled = inp.disabled;
+    inp.insertAdjacentElement('afterend', b);
+  });
+};
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-eye]'); if (!b || b.disabled) return;
+  e.preventDefault(); e.stopPropagation();
+  var inp = document.getElementById(b.getAttribute('data-eye')); if (!inp) return;
+  var show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  b.setAttribute('aria-pressed', show ? 'true' : 'false'); b.setAttribute('aria-label', eyeLabel(show)); b.title = eyeLabel(show); b.textContent = show ? EYE_HIDE : EYE_SHOW;
+  inp.focus();
+}, true);
+var render0 = RM.render;
+RM.render = function () { render0.apply(this, arguments); BE.addEyes(); };
+
 })();

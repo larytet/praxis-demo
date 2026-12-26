@@ -410,6 +410,25 @@ test('APP-32 unsolicited applications: paste a message, the proposal is shown, a
   expect((await call(request, 'GET', '/api/messages?state=sent')).json.some((m: any) => m.kind === 'ack')).toBe(false);                  // nothing sent
 });
 
+test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
+  await page.goto(URL);
+  const tok = page.locator('#btoken'), eye = page.locator('[data-eye="btoken"]');
+  await expect(tok).toHaveAttribute('type', 'password'); await expect(eye).toHaveAttribute('aria-pressed', 'false');
+  await tok.fill('wrong'); await eye.click();
+  await expect(tok).toHaveAttribute('type', 'text'); await expect(tok).toHaveValue('wrong'); await expect(eye).toHaveAttribute('aria-pressed', 'true');
+  await eye.click(); await expect(tok).toHaveAttribute('type', 'password');
+  await tok.fill(OWNER); await page.locator('[data-a="blogin"]').click(); await expect(page.locator('nav.nav')).toBeVisible();     // the eye does not get in the way of signing in
+  await page.locator('[data-a="lang"][data-l="en"]').click(); await page.waitForLoadState('networkidle');
+  await go(page, 'settings');
+  const key = page.locator('#rki-key'), keye = page.locator('[data-eye="rki-key"]');
+  await expect(key).toHaveAttribute('type', 'password');
+  await key.fill('rki_live_example'); await keye.click(); await expect(key).toHaveAttribute('type', 'text'); await expect(key).toHaveValue('rki_live_example');
+  await go(page, 'replies'); await go(page, 'settings');
+  await expect(page.locator('#rki-key')).toHaveAttribute('type', 'password');                                                   // a redraw starts hidden
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload(); await go(page, 'settings');
+  await expect(page.locator('[data-eye="rki-key"]')).toBeDisabled();
+});
+
 test('APP-34 recruiting.ki on the Settings page: the owner saves the key (tested at once, never shown), sets up the webhook, changes the interval and removes the key; a manager only sees the status @p1', async ({ page, request }) => {
   await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [{ id: 'ap-9', name: 'Testbewerberin Neun', email: 'neun@mail.example', location: 'Neuss', source: 'Facebook', additional_data: { position: 'MFA (m/w/d)' } }] } });
   await open(page); await go(page, 'settings');
