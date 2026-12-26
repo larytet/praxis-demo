@@ -167,7 +167,7 @@ BE.poolCard = function () {
     '<button class="btn sm ghost" data-a="bExtSearch">' + L('Auch außerhalb suchen', 'Search outside too') + '</button></div>';
   if (P.parsed) c += '<p class="small muted" style="margin-top:6px">' + L('Erkannte Filter: ', 'Recognised filters: ') + (chipsHtml(P.parsed) || '–') + '</p>';
   if (P.rows) c += (P.rows.length ? '<table style="margin-top:6px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Status', 'Status') + '</th><th>' + L('Entfernung', 'Distance') + '</th><th>' + L('Quelle', 'Source') + '</th></tr></thead><tbody>' + P.rows.map(function (x) {
-    return '<tr><td>' + h(x.name) + (x.selectable === false ? ' ' + U.tag(L('nicht kontaktieren', 'do not contact'), 'bad') : '') + '</td><td>' + U.tag(x.state, '') + '</td><td class="small muted">' + (x.distance_km != null ? Math.round(x.distance_km) + ' km (' + L('Arbeitsort', 'workplace') + ')' : x.location === 'unknown' ? L('Ort unbekannt', 'place unknown') : '–') + '</td><td class="small muted">' + h(x.source) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine Treffer.', 'No matches.') + '</p>');
+    return '<tr><td>' + h(x.name) + ' ' + BE.googleBtn(x.name, x.prof, x.town) + (x.selectable === false ? ' ' + U.tag(L('nicht kontaktieren', 'do not contact'), 'bad') : '') + '</td><td>' + U.tag(x.state, '') + '</td><td class="small muted">' + (x.distance_km != null ? Math.round(x.distance_km) + ' km (' + L('Arbeitsort', 'workplace') + ')' : x.location === 'unknown' ? L('Ort unbekannt', 'place unknown') : '–') + '</td><td class="small muted">' + h(x.source) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine Treffer.', 'No matches.') + '</p>');
   if (P.ext) {
     c += '<h3 style="margin-top:12px">' + L('Außerhalb des Pools (nichts gespeichert, bis Sie es hinzufügen)', 'Outside the pool (nothing is saved until you add it)') + '</h3><p class="small">' + P.ext.sources.map(function (s) { return U.tag(s.source + ': ' + (s.status === 'ok' ? s.count : s.status), s.status === 'ok' ? 'ok' : ''); }).join(' ') + ' ' + U.tag(L('Kosten ', 'Cost ') + P.ext.estimated_cents + ' ct', '') + '</p>' +
       (P.ext.results.length ? '<table><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Gefunden in', 'Found in') + '</th><th></th></tr></thead><tbody>' + P.ext.results.map(function (x, i) {
@@ -251,11 +251,24 @@ var profPick = function (x) {
   return '<select id="ba-prof-' + x.id + '" style="width:auto" aria-label="' + h(L('Beruf', 'Profession')) + '">' + opt('', L('Beruf wählen', 'Choose profession')) + opt('doctor', L('Ärztin/Arzt', 'Doctor')) + opt('mfa', 'MFA') + '</select> ' +
     (p && from ? '<div class="small muted prof-why">' + L('Vorschlag aus ', 'Suggested from ') + L(from[0], from[1]) + ': „' + h(e.prof_why || '') + '“</div>' : '');
 };
+/* ---------- "Google": a normal Google search for the person in a new tab. Opened by the browser; the server sends nothing to Google.
+   The query is the name in quotes plus the profession and town when known. No referrer, so Google does not see the app's address. */
+BE.googleQ = function (name, prof, town) {
+  var q = ['"' + String(name || '').replace(/"/g, '').trim() + '"'];
+  if (prof === 'doctor') q.push(L('Arzt', 'doctor')); else if (prof === 'mfa') q.push('MFA');
+  if (town) q.push(String(town).trim());
+  return q.join(' ');
+};
+BE.googleBtn = function (name, prof, town) {
+  if (!name || !String(name).trim()) return '';
+  var q = BE.googleQ(name, prof, town);
+  return '<a class="btn sm ghost gbtn" href="https://www.google.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener noreferrer" title="' + h(L('Öffnet eine normale Google-Suche in einem neuen Tab: ', 'Opens a normal Google search in a new tab: ') + q) + '">Google</a>';
+};
 BE.appsCard = function () {
   appsLoad(); var list = BE.apps || [];
   var rows = list.map(function (x) {
     var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; });
-    return '<tr data-app="' + x.id + '"><td><b>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</b><div class="small muted">' + h(x.from_email || x.from_mobile || '') + ' · ' + h(x.channel) + (x.source ? ' · ' + U.tag(x.source, 'info') : '') + '</div></td>' +
+    return '<tr data-app="' + x.id + '"><td><b>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</b> ' + BE.googleBtn(x.from_name, x.prof, (x.extracted || {}).town) + '<div class="small muted">' + h(x.from_email || x.from_mobile || '') + ' · ' + h(x.channel) + (x.source ? ' · ' + U.tag(x.source, 'info') : '') + '</div></td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof ? ' ' + U.tag(x.prof === 'mfa' ? 'MFA' : L('Ärztin/Arzt', 'Doctor'), '') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + h([e.specialty, e.town, e.languages].filter(Boolean).join(' · ')) + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
       (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +

@@ -296,7 +296,7 @@ IDs: `E2E-<area>-<n>`. Tag `@smoke`, `@p1`, `@p2`. "A" = phase A (mock) exists. 
 | 5.12 USE | USE |
 | 5.13 VLT | VLT |
 | 5.14 ADS | ADS |
-| 1.1, 5.5.1 INB, SET-16, SET-17, ADS-13 | INB-1..7, RKI-1..10, MBX-1..3 (backend), APP-32, APP-33, APP-34, APP-35, APP-36, APP-37, APP-38, APP-39, UI-APP-1..3, UI-SET-POST, UI-SET-RKI (mock) |
+| 1.1, 5.5.1 INB, SET-16, SET-17, ADS-13 | INB-1..7, RKI-1..10, MBX-1..3 (backend), APP-32, APP-33, APP-34, APP-35, APP-36, APP-37, APP-38, APP-39, APP-40, UI-APP-1..3, UI-SET-POST, UI-SET-RKI (mock) |
 | NFR-1..17 | NAV, SET, HIL, USE, VLT, OPS |
 | 8.2, 8.3, DEMO, UI | NAV, DEMO |
 
