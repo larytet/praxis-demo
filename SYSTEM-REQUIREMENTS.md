@@ -766,6 +766,23 @@ more frequent than outbound search. It is not confirmed with the owner.
   - Every wa.me link in the app comes from one builder (`RM.waLink`). The
     candidate drawer's existing link (without a number) keeps its behaviour.
     The WhatsApp Business API channel is separate and unchanged.
+- INB-12 **recruiting.ki logo as the source link.** Where an application from
+  recruiting.ki shows its source, the recruiting.ki logo replaces the text
+  label. That is the Replies list and the dismissed list. Other sources keep
+  their text label. The Settings tab keeps its text name.
+  - The logo is stored in the app: a 48 px copy of the site's own icon,
+    shown at 22 px on a light chip, so it reads in light and dark mode. Its
+    tap area matches the other icon buttons. Showing the page contacts nobody.
+  - It is a real link (keyboard, middle click and "copy link" work). It opens
+    `https://app.recruiting.ki/bewerber/<id>` in a new tab with no opener and
+    no referrer; the person must be signed in there. The id is the stored
+    `ext_id`, used only when it is a UUID; otherwise the link opens
+    `https://app.recruiting.ki/bewerber`. Tooltip and accessible name:
+    "recruiting.ki". The tooltip adds "öffnet diese Person in recruiting.ki" /
+    "opens this applicant in recruiting.ki", or names the applicant list.
+  - A click changes nothing here or in recruiting.ki.
+  - An accepted candidate's own source is the channel ("inbound:web"), so
+    candidate lists show no recruiting.ki label and no logo.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

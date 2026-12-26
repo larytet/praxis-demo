@@ -809,3 +809,42 @@ test('APP-48 Esc closes the pencil form like Cancel (INB-10): from a field, righ
   await page.locator('[data-a="lang"][data-l="en"]').click();
   await pencil.click(); await expect(page.locator(`[data-a="bAppFixCancel"][data-id="${id}"]`)).toHaveAttribute('data-tip', /Esc does the same/);
 });
+
+test('APP-49 recruiting.ki as the source (INB-12): its stored logo is a real link to the applicant there (UUID only, else the list), no opener, no referrer; nothing loaded from their site; keyboard; dismissed list too; a click changes nothing @p1', async ({ page, request, context }) => {
+  const external: string[] = []; await context.route(/recruiting\.ki/, (r) => { external.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }); });   // never the real site
+  const UUID = '3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f';
+  const ap = (id: string, n: string) => ({ id, name: n, email: n.replace(/\W/g, '').toLowerCase() + '@mail.example', phone: '+49 170 5550001', location: 'Neuss', source: 'Facebook', pipeline_status: 'neu', additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(UUID, 'Testbewerberin Uuid'), ap('ap-7"><b>x', 'Testbewerber Ohneuuid')] } });
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(2);
+  const pasted = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA.', from_name: 'Testbewerber Mail', from_email: 'mail@mail.example', source: 'email' })).json.id;
+  const apps = (await call(request, 'GET', '/api/applications')).json; const byName = (n: string) => apps.find((x: any) => x.from_name === n).id;
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  const link = (id: number) => page.locator(`#applications tr[data-app="${id}"] a.rkilink`);
+  const one = link(byName('Testbewerberin Uuid'));
+  await expect(one).toHaveAttribute('href', 'https://app.recruiting.ki/bewerber/' + UUID);
+  await expect(one).toHaveAttribute('target', '_blank'); await expect(one).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(one).toHaveAttribute('aria-label', 'recruiting.ki');
+  await expect(one).toHaveAttribute('data-tip', 'recruiting.ki – öffnet diese Person in recruiting.ki');
+  expect(await one.locator('img').getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+  await expect(page.locator(`#applications tr[data-app="${byName('Testbewerberin Uuid')}"] .tag`).filter({ hasText: /^recruiting\.ki$/ })).toHaveCount(0);   // the logo replaces the text label
+  await expect(link(byName('Testbewerber Ohneuuid'))).toHaveAttribute('href', 'https://app.recruiting.ki/bewerber');      // not a UUID: the list, nothing of the id
+  await expect(link(byName('Testbewerber Ohneuuid'))).toHaveAttribute('data-tip', /Bewerberliste/);
+  await expect(link(pasted)).toHaveCount(0);
+  expect(external).toEqual([]);                                                                                                      // the page loaded nothing from their site
+  const box = await one.boundingBox(); expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(40);
+  // keyboard: the link takes focus and Enter opens the applicant's page in a new tab
+  const before = { apps: (await call(request, 'GET', '/api/applications?state=all')).json, audit: (await call(request, 'GET', '/api/audit')).json.length };
+  await one.focus(); await expect(one).toBeFocused();
+  const [pop] = await Promise.all([context.waitForEvent('page', { timeout: 8000 }), one.press('Enter')]);
+  await pop.waitForLoadState().catch(() => {}); expect(pop.url()).toBe('https://app.recruiting.ki/bewerber/' + UUID);
+  expect(await pop.evaluate(() => [window.opener === null, document.referrer])).toEqual([true, '']); await pop.close();
+  expect((await call(request, 'GET', '/api/applications?state=all')).json).toEqual(before.apps);                                    // nothing changed here
+  expect((await call(request, 'GET', '/api/audit')).json.length).toBe(before.audit);
+  // dismissed list: the same link
+  await call(request, 'POST', `/api/applications/${byName('Testbewerberin Uuid')}/dismiss`, { reason: 'not_suitable' });
+  await page.reload(); await go(page, 'replies'); await page.locator('#apps-gone summary').click();
+  await expect(page.locator(`#apps-gone tr[data-gone="${byName('Testbewerberin Uuid')}"] a.rkilink`)).toHaveAttribute('href', 'https://app.recruiting.ki/bewerber/' + UUID);
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await expect(page.locator(`#apps-gone a.rkilink`)).toHaveAttribute('data-tip', 'recruiting.ki – opens this applicant in recruiting.ki');
+});

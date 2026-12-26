@@ -214,3 +214,7 @@ a.gname:hover,a.gname:focus-visible{text-decoration-style:solid}
 .btn.ibtn{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;padding:4px;margin:2px}
 .btn.ibtn svg{display:block}
 @media (pointer:coarse){.btn.ibtn{min-width:44px;min-height:44px}}
+
+/* recruiting.ki logo link (INB-12): the purple logo on a light chip, so it reads the same in light and dark mode */
+a.rkilink { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; padding: 2px; }
+a.rkilink img { display: block; background: #fff; border-radius: 5px; padding: 2px; box-shadow: 0 0 0 1px rgba(97, 66, 218, .35); }
