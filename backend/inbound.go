@@ -256,15 +256,12 @@ func (a *App) inboundOr404(id any) Row {
 }
 
 func (a *App) inboundView(r Row) Row {
-	out := Row{}
-	for k, v := range r {
-		out[k] = v
-	}
+	out := a.inboundApply(r)
 	var ex any = map[string]any{}
-	json.Unmarshal([]byte(str(r, "extracted")), &ex)
+	json.Unmarshal([]byte(str(out, "extracted")), &ex)
 	out["extracted"] = ex
 	var ms any = []any{}
-	json.Unmarshal([]byte(str(r, "missing")), &ms)
+	json.Unmarshal([]byte(str(out, "missing")), &ms)
 	out["missing"] = ms
 	return out
 }
@@ -296,7 +293,7 @@ func (a *App) routesInbound() []route {
 
 	// A person accepts: the candidate is created (lawful basis: the application itself), the role is assigned, and a thank-you is DRAFTED. It is sent only when a person approves it.
 	add("POST", "/api/applications/:id/accept", ANY, func(r *Req) any {
-		in := a.inboundOr404(r.P["id"])
+		in := a.inboundApply(a.inboundOr404(r.P["id"])) // corrected values where a person fixed them; the stored original stays as it is
 		if str(in, "state") != "new" {
 			bad(409, "already decided")
 		}
@@ -376,7 +373,8 @@ func (a *App) routesInbound() []route {
 		if reason != "not_suitable" && reason != "spam" && reason != "duplicate" && reason != "other" {
 			bad(400, "reason must be not_suitable, spam, duplicate or other")
 		}
-		if reason == "spam" { // spam keeps no personal data
+		if reason == "spam" { // spam keeps no personal data, corrections included
+			a.run("DELETE FROM inbound_fix WHERE inbound_id=?", num(in, "id"))
 			a.run("UPDATE inbound SET text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='' WHERE id=?", num(in, "id"))
 		}
 		a.run("UPDATE inbound SET state='dismissed', dismiss_reason=?, decided_by=?, decided_at=? WHERE id=?", reason, uid(r), a.clock.ISO(), num(in, "id"))
@@ -405,6 +403,7 @@ func (a *App) inboundTimers() {
 // inboundRetention: a dismissed application keeps its text no longer than the retention period (an unsuccessful applicant's data is not kept).
 func (a *App) inboundRetention() int {
 	cut := iso(a.clock.Now().AddDate(0, -a.settingInt("retention_months", 6), 0))
+	a.run("DELETE FROM inbound_fix WHERE inbound_id IN (SELECT id FROM inbound WHERE state='dismissed' AND decided_at<=?)", cut)
 	n := int(a.changes("UPDATE inbound SET state='purged', text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='' WHERE state='dismissed' AND decided_at<=?", cut))
 	if n > 0 {
 		a.audit("system:retention", "inbound_purged", Row{"count": n})

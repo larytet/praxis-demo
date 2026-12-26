@@ -202,6 +202,9 @@ func contactHashes(email, mobile string) []string {
 	}
 	if m := reDigits.ReplaceAllString(mobile, ""); m != "" {
 		h("m:" + m)
+		if n := mobileNorm(mobile); n != "" && n != m { // +49 171 ... and 0171 ... are the same number; the raw form stays for older entries
+			h("m:" + n)
+		}
 	}
 	return hs
 }

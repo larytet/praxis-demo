@@ -138,6 +138,10 @@ CREATE TABLE inbound (id INTEGER PRIMARY KEY, channel TEXT NOT NULL, from_name T
 ALTER TABLE inbound ADD COLUMN source TEXT;
 ALTER TABLE inbound ADD COLUMN ext_id TEXT;
 CREATE UNIQUE INDEX inbound_ext ON inbound(source, ext_id) WHERE ext_id IS NOT NULL;
+`, `
+-- 20: corrections a person makes to an unsolicited application; the original columns of inbound are never changed by an edit
+CREATE TABLE inbound_fix (inbound_id INTEGER NOT NULL REFERENCES inbound(id) ON DELETE CASCADE, field TEXT NOT NULL, value TEXT NOT NULL,
+  fixed_by TEXT, fixed_at TEXT, PRIMARY KEY (inbound_id, field));
 `}
 
 const schemaVersion = 1

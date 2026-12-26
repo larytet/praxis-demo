@@ -522,6 +522,37 @@ test('APP-41 recruiting.ki down: the Replies card says so (DE and EN) with the l
   await request.post(rki + '/__sim/fault', { data: { service: 'recruitingki', mode: 'off' } });
 });
 
+test('APP-42 the pencil corrects an applicant; the corrected value shows with an "edited" mark; the switch shows both and is remembered; a field resets to the original @p1', async ({ page, request }) => {
+  const r = await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.\nGruß\nSara Tippfehler', from_email: 'sara@mail.example' });
+  await open(page); await go(page, 'replies');
+  const row = page.locator(`#applications tr[data-app="${r.json.id}"]`);
+  const pen = row.locator('[data-a="bAppEdit"]'); await expect(pen).toHaveAttribute('aria-label', 'Correct the details'); await expect(pen).toHaveAttribute('data-tip', /original is kept/);
+  await pen.click();
+  const form = page.locator(`tr[data-fix="${r.json.id}"]`); await expect(form).toBeVisible();
+  await expect(form.locator(`#bf-name-${r.json.id}`)).toHaveValue('Sara Tippfehler');
+  await form.locator(`#bf-name-${r.json.id}`).fill('Sara Richtig'); await form.locator(`#bf-email-${r.json.id}`).fill('richtig@mail.example');
+  await form.locator(`#bf-prof-${r.json.id}`).selectOption('doctor');
+  await form.locator('[data-a="bAppFixSave"]').click();
+  await expect(toast(page)).toContainText('The original is kept'); await expect(form).toHaveCount(0);
+  await expect(row.locator('a.gname')).toHaveText('Sara Richtig');                                                                  // the Google link uses the correction
+  expect(decodeURIComponent((await row.locator('a.gname').getAttribute('href'))!.split('q=')[1])).toContain('"Sara Richtig" doctor');
+  await expect(row.locator('[data-edited]')).toHaveCount(3); await expect(row.locator('[data-orig]')).toHaveCount(0);
+  await expect(row.locator('select[id^="ba-prof-"]')).toHaveValue('doctor');                                                          // the profession pre-selection too
+  await expect(page.locator('#app-viewsw [data-v="fixed"]')).toHaveClass(/on/);
+  await page.locator('#app-viewsw [data-v="both"]').click();
+  await expect(row.locator('[data-orig="name"]')).toContainText('original: Sara Tippfehler'); await expect(row.locator('[data-orig="prof"]')).toContainText('MFA');
+  await page.reload(); await page.waitForLoadState('networkidle'); await go(page, 'replies');                                       // the choice is remembered
+  await expect(page.locator('#app-viewsw [data-v="both"]')).toHaveClass(/on/); await expect(row.locator('[data-orig="email"]')).toContainText('sara@mail.example');
+  await row.locator('[data-a="bAppEdit"]').click();
+  await form.locator('[data-a="bAppFixReset"][data-f="name"]').click();                                                              // back to the original
+  await expect(row.locator('a.gname')).toHaveText('Sara Tippfehler'); await expect(row.locator('[data-edited="name"]')).toHaveCount(0);
+  await form.locator(`#bf-email-${r.json.id}`).fill('kein-at'); await form.locator('[data-a="bAppFixSave"]').click();
+  await expect(toast(page)).toContainText(/not a valid address/);
+  await expect(form.locator(`#bf-email-${r.json.id}`)).toHaveValue('kein-at');                                                   // the form stays, with what was typed
+  await form.locator('[data-a="bAppFixCancel"]').click(); await expect(form).toHaveCount(0);
+  await page.locator('#app-viewsw [data-v="fixed"]').click();
+});
+
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
   await page.goto(URL);
   const tok = page.locator('#btoken'), eye = page.locator('[data-eye="btoken"]');

@@ -621,6 +621,21 @@ more frequent than outbound search. It is not confirmed with the owner.
   (default 6 months, to be set with a lawyer) and then purged.
 
 ### 5.6 Screening call [P1, light]
+- INB-10 **Correcting an application.** Before deciding, a person can correct
+  the name, email, phone, profession, specialty, town and languages of an
+  application (a pencil on the row). The original stays as it arrived; each
+  correction is kept apart with who made it and when, and the audit names the
+  fields, never the values. A field can be reset to its original. The
+  corrected values are used everywhere: the list, the Google link, the
+  profession pre-selection, the missing items, the role suggestion and Accept
+  (the candidate and the thank-you); the original stays on the application.
+  A switch at the top of the Replies page shows the corrected values
+  (default) or both, remembered in the browser. A corrected email or phone is
+  checked like any input and against the do-not-contact list (a phone number
+  matches in any notation, +49 or 0); a corrected contact of a known person
+  links the message to that person. A later read from another system may
+  update the original but never changes or drops a correction. Export,
+  deletion, retention and the spam rule cover the corrections too.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

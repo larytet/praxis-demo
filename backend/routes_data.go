@@ -18,7 +18,8 @@ func (a *App) eraseCandidate(c Row, by string) {
 	a.run("DELETE FROM name_token WHERE candidate_id=?", id)
 	a.run("DELETE FROM dup_pair WHERE a_id=? OR b_id=?", id, id)
 	a.run("DELETE FROM merge_log WHERE keep_id=? OR dropped_id=?", id, id) // the dropped record holds personal data too
-	a.run("DELETE FROM inbound WHERE candidate_id=?", id)                  // the application text holds personal data too
+	a.run("DELETE FROM inbound_fix WHERE inbound_id IN (SELECT id FROM inbound WHERE candidate_id=?)", id)
+	a.run("DELETE FROM inbound WHERE candidate_id=?", id) // the application text holds personal data too
 	a.run("DELETE FROM candidate WHERE id=?", id)
 	a.audit(by, "candidate_deleted", Row{"id": id})
 }
@@ -62,7 +63,9 @@ func (a *App) routesData() []route {
 		a.audit(actor(r), "candidate_exported", Row{"id": id})
 		q := func(t string) []Row { return a.all("SELECT * FROM "+t+" WHERE candidate_id=? ORDER BY id", id) }
 		return Row{"candidate": c, "messages": q("message"), "replies": q("reply"), "scorecards": q("scorecard"), "offers": q("offer"), "appointments": q("appointment"),
-			"eligibility": a.all("SELECT item, done, done_at FROM eligibility WHERE candidate_id=?", id), "exported_at": a.clock.ISO()}
+			"eligibility": a.all("SELECT item, done, done_at FROM eligibility WHERE candidate_id=?", id), "exported_at": a.clock.ISO(),
+			"applications":            a.all("SELECT * FROM inbound WHERE candidate_id=? ORDER BY id", id), // the original as it arrived
+			"application_corrections": a.all("SELECT f.* FROM inbound_fix f JOIN inbound i ON i.id=f.inbound_id WHERE i.candidate_id=? ORDER BY f.inbound_id, f.field", id)}
 	})
 
 	// Decision memory can be deleted by the owner (NFR-13); suggestions that came from it go with it.

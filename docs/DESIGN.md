@@ -104,7 +104,7 @@ Foreign keys are on (`PRAGMA foreign_keys=ON`). Money in integer cents. Free tex
 | Usage (5.12) | `price_table`, `usage`, `usage_event`, `budget`, `invoice_import`, `period_close` |
 | Contract vault (5.13) | `vault_ref` (reference only, no document content, NFR-16), `export_audit` |
 | Ads (5.14) | `campaign`, `campaign_step`, `ad_lead` |
-| Unsolicited applications (5.5.1) | `inbound` (channel, sender, text, kind, extracted JSON, suggested role, state new, linked, accepted, dismissed or purged, `candidate_id`); implemented (migration 18) |
+| Unsolicited applications (5.5.1) | `inbound` (channel, sender, text, kind, extracted JSON, suggested role, state new, linked, accepted, dismissed or purged, `candidate_id`); implemented (migration 18). Corrections (INB-10) in `inbound_fix` (one row per field: value, who, when; migration 20); the original columns are never changed by an edit; `PUT /api/applications/:id/fix` |
 | Config | `setting` (key, JSON value, per practice or per user), `integration` (status, limits), `secret` (encrypted) |
 | Audit | `audit_log` (append only; who, what, when, rule and evidence for automatic actions, NFR-6, NFR-11) |
 

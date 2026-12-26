@@ -267,17 +267,47 @@ BE.googleName = function (name, prof, town, fallback) {
   var q = BE.googleQ(name, prof, town);
   return '<a class="gname" href="https://www.google.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener noreferrer" title="' + h(L('Öffnet eine normale Google-Suche in einem neuen Tab: ', 'Opens a normal Google search in a new tab: ') + q) + '">' + h(name) + '</a>';
 };
+/* ---------- corrections to an application (INB-10): the pencil opens a form; the server keeps the original and the correction apart.
+   The view switch shows the corrected values (default) or both. */
+BE.appView = localStorage.getItem('praxis.appView') === 'both' ? 'both' : 'fixed'; BE.appEdit = null;
+var FIXF = [['name', 'from_name', ['Name', 'Name']], ['email', 'from_email', ['E-Mail', 'Email']], ['mobile', 'from_mobile', ['Telefon', 'Phone']], ['prof', 'prof', ['Beruf', 'Profession']],
+  ['specialty', 'x:specialty', ['Fachgebiet', 'Specialty']], ['town', 'x:town', ['Ort', 'Town']], ['languages', 'x:languages', ['Sprachen', 'Languages']]];
+var fixVal = function (x, col) { return col.indexOf('x:') === 0 ? ((x.extracted || {})[col.slice(2)] || '') : (x[col] || ''); };
+var profName = function (p) { return p === 'mfa' ? 'MFA' : p === 'doctor' ? L('Ärztin/Arzt', 'Doctor') : p ? p : '–'; };
+// the "edited" mark for a field, and in "both" view the original next to it
+var fixMark = function (x, f) {
+  if (!x.fixed || !x.fixed[f]) return '';
+  var o = (x.original || {})[f];
+  return ' <span class="tag edited" data-edited="' + f + '">' + L('geändert', 'edited') + '</span>' +
+    (BE.appView === 'both' ? ' <span class="small muted orig" data-orig="' + f + '">' + L('Original: ', 'original: ') + h(f === 'prof' ? profName(o) : (o || '–')) + '</span>' : '');
+};
+var fixForm = function (x) {
+  return '<tr class="fixrow" data-fix="' + x.id + '"><td colspan="3"><div class="fixform">' + FIXF.map(function (d) {
+    var f = d[0], v = fixVal(x, d[1]), id = 'bf-' + f + '-' + x.id, lab = L(d[2][0], d[2][1]);
+    var input = f === 'prof'
+      ? '<select id="' + id + '" aria-label="' + h(lab) + '">' + [['', L('unbekannt', 'unknown')], ['doctor', L('Ärztin/Arzt', 'Doctor')], ['mfa', 'MFA']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
+      : '<input id="' + id + '" aria-label="' + h(lab) + '" value="' + h(v) + '"' + (f === 'email' ? ' type="email"' : f === 'mobile' ? ' type="tel"' : '') + '>';
+    return '<label class="small">' + h(lab) + input + (x.fixed && x.fixed[f] ? ' ' + U.btn('↺', 'bAppFixReset', { id: x.id, f: f }, 'sm ghost') + ' <span class="small muted">' + L('Original: ', 'original: ') + h(f === 'prof' ? profName((x.original || {})[f]) : ((x.original || {})[f] || '–')) + '</span>' : '') + '</label>';
+  }).join('') + '<div>' + U.btn(L('Speichern', 'Save'), 'bAppFixSave', { id: x.id }, 'sm') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppFixCancel', {}, 'sm ghost') + '</div></div></td></tr>';
+};
+var viewSwitch = function () {
+  var b = function (v, t) { return '<button type="button" data-a="bAppView" data-v="' + v + '" class="' + (BE.appView === v ? 'on' : '') + '" aria-pressed="' + (BE.appView === v) + '">' + t + '</button>'; };
+  return '<div class="row small" id="app-viewsw" style="justify-content:flex-end;align-items:center;gap:6px">' + L('Ansicht der Angaben:', 'Show details:') + ' <div class="seg" role="group" aria-label="' + h(L('Ansicht der Angaben', 'Show details')) + '">' + b('fixed', L('Korrigiert', 'Corrected')) + b('both', L('Beides', 'Both')) + '</div></div>';
+};
 BE.appsCard = function () {
   appsLoad(); var list = BE.apps || [];
   var rows = list.map(function (x) {
     var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; });
-    return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b><div class="small muted">' + h(x.from_email || x.from_mobile || '') + ' · ' + h(x.channel) + (x.source ? ' · ' + U.tag(x.source, 'info') : '') + '</div></td>' +
-      '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof ? ' ' + U.tag(x.prof === 'mfa' ? 'MFA' : L('Ärztin/Arzt', 'Doctor'), '') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
-      '<div class="small">' + h([e.specialty, e.town, e.languages].filter(Boolean).join(' · ')) + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
+    var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
+    return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
+      ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' +
+      '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + ' · ' + h(x.channel) + (x.source ? ' · ' + U.tag(x.source, 'info') : '') + '</div></td>' +
+      '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
+      '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
       (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
-      '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + U.btn(L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, 'sm') + ' ' : '') + U.btn(L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, 'sm ghost') + ' ' + U.btn(L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, 'sm ghost') + '</td></tr>';
+      '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + U.btn(L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, 'sm') + ' ' : '') + U.btn(L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, 'sm ghost') + ' ' + U.btn(L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, 'sm ghost') + '</td></tr>' + (BE.appEdit === x.id ? fixForm(x) : '');
   }).join('');
-  return '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
+  return viewSwitch() + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
     '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
     (BE.rki && BE.rki.connected ? (function (k) {
       var when = k.last_sync ? RM.fmtDT(k.last_sync) : L('noch nie', 'never');
@@ -298,6 +328,23 @@ RM.ACT.bAppAdd = function () {
   var t = val('ba-text'); if (!t) return RM.toast('warn', L('Bitte Text einfügen', 'Please paste the text'));
   appsRefresh(BE.api('POST', '/api/applications/inbound', { text: t, from_email: val('ba-email'), channel: val('ba-ch') || 'email' }), function (r) { return r.state === 'suppressed' ? L('Auf der Liste "nicht kontaktieren": nichts gespeichert', 'On the do-not-contact list: nothing stored') : r.state === 'linked' ? L('Bekannte Person: der Text wurde ihrem Verlauf zugefügt', 'Known person: added to their history') : L('Gelesen: ', 'Read: ') + L(KIND[r.kind][0], KIND[r.kind][1]); });
 };
+RM.ACT.bAppView = function (el) { BE.appView = el.dataset.v === 'both' ? 'both' : 'fixed'; localStorage.setItem('praxis.appView', BE.appView); RM.render(); };
+RM.ACT.bAppEdit = function (el) { var id = +el.dataset.id; BE.appEdit = BE.appEdit === id ? null : id; RM.render(); var f = document.getElementById('bf-name-' + id); if (f) f.focus(); };
+RM.ACT.bAppFixCancel = function () { BE.appEdit = null; RM.render(); };
+var appFix = function (id, body) {
+  return BE.api('PUT', '/api/applications/' + id + '/fix', body).then(function (r) {
+    RM.toast(r.state === 'linked' ? 'warn' : 'ok', r.state === 'linked' ? L('Bekannte Person: die Nachricht wurde ihrem Verlauf zugefügt', 'Known person: the message was added to their history') : L('Gespeichert. Das Original bleibt erhalten.', 'Saved. The original is kept.'));
+    BE.appEdit = r.state === 'new' ? id : null; BE.apps = null; return BE.sync(true).then(function () { return true; });
+  }).catch(function (e) { RM.toast('bad', e.message); return false; });                                     // a refused edit keeps the form and what was typed
+};
+RM.ACT.bAppFixSave = function (el) {
+  var id = +el.dataset.id, x = (BE.apps || []).filter(function (a) { return a.id === id; })[0]; if (!x) return;
+  var body = {};
+  FIXF.forEach(function (d) { var e = document.getElementById('bf-' + d[0] + '-' + id); if (e && e.value.trim() !== fixVal(x, d[1])) body[d[0]] = e.value.trim(); });
+  if (!Object.keys(body).length) { BE.appEdit = null; RM.render(); return; }
+  appFix(id, body).then(function (ok) { if (ok && BE.appEdit === id) { BE.appEdit = null; RM.render(); } });
+};
+RM.ACT.bAppFixReset = function (el) { appFix(+el.dataset.id, { reset: [el.dataset.f] }); };
 RM.ACT.bRkiSync = function () {
   appsRefresh(BE.api('POST', '/api/recruitingki/sync', {}), function (r) { return r.ok ? L('recruiting.ki gelesen: ', 'recruiting.ki read: ') + r.imported + L(' neu', ' new') : L('recruiting.ki konnte nicht gelesen werden: ', 'recruiting.ki could not be read: ') + r.error; });
 };
@@ -388,6 +435,11 @@ var BT = {
   bReply: ['Trägt eine Antwort von Hand ein. Die Engine ordnet sie ein.', 'Enters a reply by hand. The engine classifies it.'],
   bClassify: ['Speichert die gewählte Einordnung. Die Engine lernt daraus.', 'Saves the chosen class. The engine learns from it.'],
   bAppAccept: ['Legt die Person als Kandidat an und bereitet einen Dank als Entwurf vor. Es wird nichts gesendet.', 'Creates the candidate and drafts a thank-you. Nothing is sent.'],
+  bAppEdit: ['Angaben korrigieren: Name, E-Mail, Telefon, Beruf und mehr. Das Original bleibt gespeichert.', 'Correct the details: name, email, phone, profession and more. The original is kept.'],
+  bAppFixSave: ['Speichert die Korrekturen. Das Original bleibt gespeichert.', 'Saves the corrections. The original is kept.'],
+  bAppFixCancel: ['Schließt das Formular, ohne zu speichern.', 'Closes the form without saving.'],
+  bAppFixReset: ['Setzt dieses Feld auf das Original zurück.', 'Resets this field to the original.'],
+  bAppView: ['Korrigiert: zeigt die korrigierten Angaben. Beides: zeigt auch das Original daneben.', 'Corrected: shows the corrected details. Both: also shows the original next to them.'],
   bAppDismiss: ['Lehnt den Vorschlag ab. Es wird nichts gesendet; die Daten werden nach der Frist gelöscht.', 'Dismisses the proposal. Nothing is sent; the data is deleted after the retention period.'],
   bAppAdd: ['Lässt eine eingefügte Bewerbung lesen. Daraus wird ein Vorschlag, nichts wird angelegt.', 'Has a pasted application read. It becomes a proposal; nothing is created.'],
   bRkiSync: ['Liest jetzt neue Bewerber aus recruiting.ki. Sie kommen als Vorschläge.', 'Reads new applicants from recruiting.ki now. They arrive as proposals.'],
