@@ -74,6 +74,22 @@ var rsn = function (r) { var x = reasonTxt[r]; return x ? L(x[0], x[1]) : r; };
 var simNote = function () { return '<div class="note">' + L('Simulierte Seite: noch nicht mit dem Backend verbunden. Alle Daten hier sind Beispieldaten.', 'Simulated page: not connected to the backend yet. All data here is sample data.') + '</div>'; };
 var loading = function (title) { return '<h1>' + title + '</h1><div class="card">' + (BE.err ? '<div class="note bad">' + h(BE.err) + '</div>' : L('Lädt …', 'Loading …')) + '</div>'; };
 var isOwner = function () { return BE.data && BE.data.state.user.role === 'owner'; };
+/* web search messages (spec SRC-34): the server sends a code; the page says what it means and what to do. A failed search never
+   blocks the page: it is shown where the results would be. */
+BE.SEARCH_MSG = {
+  search_off: ['Die Websuche ist ausgeschaltet. Der Inhaber wählt den Anbieter unter Einstellungen → Websuche.', 'Web search is switched off. The owner chooses the provider under Settings → Web search.'],
+  no_key: ['Für den gewählten Suchanbieter ist kein Schlüssel gespeichert (Einstellungen → Websuche).', 'No key is stored for the chosen search provider (Settings → Web search).'],
+  bad_key: ['Der Suchanbieter lehnt den Schlüssel ab. Bitte den Schlüssel prüfen (Einstellungen → Websuche).', 'The search provider refuses the key. Please check the key (Settings → Web search).'],
+  rate_limited: ['Zu viele Suchen in kurzer Zeit. Bitte in einer Minute noch einmal versuchen.', 'Too many searches in a short time. Please try again in a minute.'],
+  provider_quota: ['Das Guthaben oder Kontingent beim Suchanbieter ist aufgebraucht. Bitte dort aufladen.', 'The credit or quota at the search provider is used up. Please top it up there.'],
+  daily_limit_exceeded: ['Das Tageslimit für Websuchen ist erreicht. Morgen geht es weiter, oder der Inhaber erhöht das Limit.', 'The daily limit for web searches is reached. It resets tomorrow, or the owner raises the limit.'],
+  budget_exceeded: ['Das Monatsbudget für Websuchen ist aufgebraucht. Der Inhaber kann es unter Einstellungen → Websuche erhöhen.', 'The monthly budget for web searches is used up. The owner can raise it under Settings → Web search.'],
+  provider_down: ['Der Suchanbieter ist gerade nicht erreichbar. Bitte später noch einmal versuchen.', 'The search provider cannot be reached right now. Please try again later.'],
+  timeout: ['Der Suchanbieter hat nicht rechtzeitig geantwortet. Bitte noch einmal versuchen.', 'The search provider did not answer in time. Please try again.'],
+  provider_error: ['Der Suchanbieter hat die Anfrage abgelehnt.', 'The search provider refused the request.'],
+  metering_failed: ['Die Suche wurde nicht gestartet: die Kosten konnten nicht erfasst werden.', 'The search was not started: its cost could not be recorded.']
+};
+BE.searchMsg = function (code) { var m = BE.SEARCH_MSG[code]; return m ? L(m[0], m[1]) : code; };
 var ownerOnly = function () { return isOwner() ? '' : ' disabled title="' + h(L('Nur der Inhaber', 'Owner only')) + '"'; };
 var val = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; };
 var byId = function (arr, id) { return arr.filter(function (x) { return x.id === id; })[0]; };
@@ -236,15 +252,25 @@ RM.V.roles = function () {
   var rs = BE.match && BE.match.results || [];
   var match = '<div class="card" id="rmatch"><h2>' + L('Kandidaten finden', 'Find candidates') + '</h2><p class="small muted">' + L('Websuche, Duplikate werden übersprungen, fehlende Muss-Kriterien filtern aus, das KI-Modell bewertet (wenn aktiviert unter Entscheidungen & Regeln). Jede Person bekommt eine Quelle.', 'Web search, duplicates are skipped, a missing must-have filters out, the AI model scores (when switched on under Decisions & rules). Every person gets a source.') + '</p>' +
     '<div class="row"><select id="bm-p" style="width:auto">' + D.positions.map(function (p) { return '<option value="' + p.id + '">' + h(p.title) + '</option>'; }).join('') + '</select><input id="bm-q" placeholder="' + h(L('Suche, z. B. Internist Düsseldorf', 'Query, e.g. Internist Düsseldorf')) + '" style="flex:1"><select id="bm-prof" style="width:auto"><option value="doctor">' + L('Arzt', 'Doctor') + '</option><option value="mfa">MFA</option></select><button class="btn pri sm" data-a="bMatch">' + L('Suchen', 'Search') + '</button></div>' +
-    (BE.match ? (rs.length ? '<table style="margin-top:8px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Ergebnis', 'Result') + '</th><th>' + L('Passung', 'Fit') + '</th><th>' + L('Grund', 'Reason') + '</th></tr></thead><tbody>' + rs.map(function (x) {
-      return '<tr><td>' + h(x.name) + '</td><td>' + (x.skipped ? U.tag(L('Duplikat, übersprungen', 'Duplicate, skipped'), '') : stTag(x.state)) + '</td><td>' + (x.score != null ? x.score : '–') + '</td><td class="small muted">' + h(x.reason || '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine Treffer.', 'No results.') + '</p>') : '') + '</div>';
+    (BE.match && BE.match.error ? '<div class="note warn" id="bm-err" role="status" style="margin-top:8px">' + h(BE.searchMsg(BE.match.error)) + '</div>' : '') +
+    (BE.match && BE.match.saved === false && rs.length ? '<p class="small muted" style="margin-top:8px">' + L('Die Nutzungsbedingungen dieses Suchanbieters erlauben kein Speichern der Ergebnisse: nichts wurde gespeichert. Übernehmen Sie die passenden Personen einzeln in den Pool.', 'This search provider\'s terms do not allow storing results: nothing was saved. Add the people who fit to the pool one by one.') + '</p>' : '') +
+    (BE.match && !BE.match.error ? (rs.length ? '<table style="margin-top:8px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Ergebnis', 'Result') + '</th><th>' + L('Passung', 'Fit') + '</th><th>' + L('Grund', 'Reason') + '</th></tr></thead><tbody>' + rs.map(function (x) {
+      return '<tr><td>' + (x.link ? '<a href="' + h(x.link) + '" target="_blank" rel="noopener noreferrer">' + h(x.name) + '</a>' : h(x.name)) + '</td><td>' + (x.skipped ? U.tag(L('Duplikat, übersprungen', 'Duplicate, skipped'), '') : stTag(x.state)) +
+        (x.saved === false ? ' ' + (x.added ? U.tag(L('im Pool', 'in the pool'), 'ok') : U.btn(L('In den Pool', 'Add to pool'), 'bMatchAdd', { i: rs.indexOf(x) }, 'sm')) : '') + '</td><td>' + (x.score != null ? x.score : '–') + '</td><td class="small muted">' + h(x.reason || '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine Treffer.', 'No results.') + '</p>') : '') + '</div>';
   return '<h1>' + L('Stellen', 'Roles') + '</h1>' + list + match;
 };
 RM.ACT.bPosSave = function (el) { var id = el.dataset.id, b = {}; RF.forEach(function (f) { b[f[0]] = val('rp' + id + '-' + f[0]); }); BE.act(BE.api('POST', '/api/positions/' + id + '/update', b), L('Gespeichert', 'Saved')); };
 RM.ACT.bMatch = function () {
   var p = val('bm-p'); if (!p) return RM.toast('warn', L('Zuerst eine Stelle anlegen', 'Create a role first'));
   RM.toast('info', L('Suche läuft …', 'Searching …'));
-  BE.api('POST', '/api/positions/' + p + '/match', { q: val('bm-q'), prof: val('bm-prof') }).then(function (r) { BE.match = r; return BE.sync(); }).catch(function (e) { RM.toast('bad', e.message); });
+  BE.api('POST', '/api/positions/' + p + '/match', { q: val('bm-q'), prof: val('bm-prof') }).then(function (r) { BE.match = r; BE.match.pos = +p; BE.match.prof = val('bm-prof'); return BE.sync(); })
+    .catch(function (e) { if (e.message === 'unauthorized') return; if (BE.SEARCH_MSG[e.message]) { BE.match = { error: e.message, results: [] }; RM.render(); } else RM.toast('bad', e.message); });
+};
+RM.ACT.bMatchAdd = function (el) { // a provider that forbids storing results: a person saves the one they chose (name, link; no snippet)
+  var m = BE.match, x = m && m.results[+el.dataset.i]; if (!x) return;
+  BE.api('POST', '/api/search/external/add', { items: [{ name: x.name, link: x.link, badges: x.badges || [] }], role_id: m.pos, prof: m.prof || 'doctor' })
+    .then(function (r) { x.added = true; RM.toast('ok', L('Zum Pool hinzugefügt. Information innerhalb von ', 'Added to the pool. Inform within ') + r.info_due_days + L(' Tagen.', ' days.')); return BE.sync(true); })
+    .catch(function (e) { RM.toast('bad', e.message); });
 };
 
 /* ---------- Contracts: owner only */

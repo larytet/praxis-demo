@@ -42,6 +42,7 @@ Internet
 - **Inbox poller:** IMAP polling (and webhooks where available) feeds replies to the classifier (RSP-1).
 - **Clock:** one `Clock` interface. Production uses system time. Tests use a controllable clock (section 7).
 - **Integrations:** one adapter per external service behind an interface (`Mailer`, `LlmClient`, `Registry`, `PubSource`, `Vault`, `MetaAds`, `Calendar`). Each adapter calls the **metering wrapper** (2.3). Base URLs come from configuration so tests can point them at stubs.
+- **Web search (SRC-34):** one function `webSearch` (backend/websearch.go) with a provider chosen in the settings (`search_provider`: brave, staan, google, off; without a choice, Google when its key is set up, else off). Each provider is metered under its own name, so the existing price list, daily limit and budget apply. Failures become a `SearchErr` with a stable code (the UI maps the code to German and English text); the HTTP layer answers it without logging. A provider's `Store` flag says whether its terms allow keeping results; role matching saves candidates only when it is set.
 
 ### 2.1a Lead sources (spec 5.5.1 INB-8, SET-16)
 

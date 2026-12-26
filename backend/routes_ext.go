@@ -62,18 +62,15 @@ func (a *App) routesExt() []route {
 		if prof == "" {
 			prof = "doctor"
 		}
-		res, err := a.adapters.googleSearch(r.Ctx, q, fmt.Sprintf("match:%d", num(pos, "id")))
+		found, prov, err := a.adapters.webSearch(r.Ctx, q, fmt.Sprintf("match:%d", num(pos, "id")), "")
 		if err != nil {
 			panic(err)
 		}
-		items, _ := res.JSON["items"].([]any)
+		sp, _ := searchProvByID(prov)
 		minScore := a.settingInt("min_score", 60)
 		var out []Row
-		for _, it := range items {
-			m, _ := it.(map[string]any)
-			title, _ := m["title"].(string)
-			link, _ := m["link"].(string)
-			snippet, _ := m["snippet"].(string)
+		for _, it := range found {
+			title, link, snippet := it.Title, it.Link, it.Snippet
 			name := strings.TrimSpace(strings.SplitN(title, " - ", 2)[0])
 			if name == "" || a.exists("SELECT 1 x FROM candidate WHERE lower(name)=lower(?)", name) { // duplicates are skipped (SRC)
 				out = append(out, Row{"name": name, "skipped": "duplicate"})
@@ -98,14 +95,18 @@ func (a *App) routesExt() []route {
 					reason = "not scored: " + err.Error()
 				}
 			}
+			if !sp.Store { // this provider's terms forbid keeping results (SRC-34): show them; a person adds the ones they want to the pool
+				out = append(out, Row{"name": name, "link": link, "state": state, "score": score, "reason": reason, "saved": false, "badges": []string{prov}})
+				continue
+			}
 			id := newCandidateRow(a, name, prof, "", "", "", link, rid(), false, score)
 			a.run("UPDATE candidate SET state=?, score_reason=? WHERE id=?", state, reason, id)
-			a.startInfoDuty(id, []string{"google"}) // saving a person found outside starts the information-duty clock, as when a person adds a result
+			a.startInfoDuty(id, []string{prov}) // saving a person found outside starts the information-duty clock, as when a person adds a result
 			a.run("INSERT OR IGNORE INTO candidate_position VALUES (?,?)", id, num(pos, "id"))
 			out = append(out, Row{"id": id, "name": name, "state": state, "score": score, "reason": reason})
 		}
-		a.audit(actor(r), "match_run", Row{"position": num(pos, "id"), "found": len(out)})
-		return Row{"results": out}
+		a.audit(actor(r), "match_run", Row{"position": num(pos, "id"), "found": len(out), "provider": prov})
+		return Row{"results": out, "provider": prov, "saved": sp.Store}
 	})
 
 	// ---- register check and publications

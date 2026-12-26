@@ -70,7 +70,7 @@ test('E2E-SRC-2 a missing must-have filters the person out @p1', async ({ reques
 test('E2E-SRC-3 search provider failing: clear error, usage shows the failed attempts @p1', async ({ request }) => {
   const pos = await mkPosition(request); await fault(request, 'google', '500');
   const r = await call(request, 'POST', `/api/positions/${pos}/match`, { q: 'x' });
-  expect(r.status).toBe(500);
+  expect([r.status, r.json.error, r.json.provider]).toEqual([503, 'provider_down', 'google']);                 // a code the page can explain (SRC-34)
   expect((await call(request, 'GET', '/api/usage')).json.rows.filter((u: any) => u.integration === 'google').length).toBe(3);
 });
 

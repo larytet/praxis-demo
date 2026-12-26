@@ -169,7 +169,8 @@ BE.poolCard = function () {
   if (P.rows) c += (P.rows.length ? '<table style="margin-top:6px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Status', 'Status') + '</th><th>' + L('Entfernung', 'Distance') + '</th><th>' + L('Quelle', 'Source') + '</th></tr></thead><tbody>' + P.rows.map(function (x) {
     return '<tr><td>' + BE.googleName(x.name, x.prof, x.town, '') + (x.selectable === false ? ' ' + U.tag(L('nicht kontaktieren', 'do not contact'), 'bad') : '') + '</td><td>' + U.tag(x.state, '') + '</td><td class="small muted">' + (x.distance_km != null ? Math.round(x.distance_km) + ' km (' + L('Arbeitsort', 'workplace') + ')' : x.location === 'unknown' ? L('Ort unbekannt', 'place unknown') : '–') + '</td><td class="small muted">' + h(x.source) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine Treffer.', 'No matches.') + '</p>');
   if (P.ext) {
-    c += '<h3 style="margin-top:12px">' + L('Außerhalb des Pools (nichts gespeichert, bis Sie es hinzufügen)', 'Outside the pool (nothing is saved until you add it)') + '</h3><p class="small">' + P.ext.sources.map(function (s) { return U.tag(s.source + ': ' + (s.status === 'ok' ? s.count : s.status), s.status === 'ok' ? 'ok' : ''); }).join(' ') + ' ' + U.tag(L('Kosten ', 'Cost ') + P.ext.estimated_cents + ' ct', '') + '</p>' +
+    c += '<h3 style="margin-top:12px">' + L('Außerhalb des Pools (nichts gespeichert, bis Sie es hinzufügen)', 'Outside the pool (nothing is saved until you add it)') + '</h3><p class="small">' + P.ext.sources.map(function (s) { return U.tag(srcLabel(s) + ': ' + (s.status === 'ok' ? s.count : s.status), s.status === 'ok' ? 'ok' : ''); }).join(' ') + ' ' + U.tag(L('Kosten ', 'Cost ') + P.ext.estimated_cents + ' ct', '') + '</p>' +
+      P.ext.sources.filter(function (s) { return BE.SEARCH_MSG[s.status]; }).map(function (s) { return '<div class="note warn small" id="ext-web-err" role="status">' + h(srcLabel(s) + ': ' + BE.searchMsg(s.status)) + '</div>'; }).join('') +
       (P.ext.results.length ? '<table><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Gefunden in', 'Found in') + '</th><th></th></tr></thead><tbody>' + P.ext.results.map(function (x, i) {
         return '<tr><td>' + h(x.name) + (x.employer ? '<div class="small muted">' + h(x.employer) + '</div>' : '') + '</td><td>' + x.badges.map(function (b) { return U.tag(b, 'info'); }).join(' ') + '</td><td>' + (x.in_pool ? U.tag(L('schon im Pool', 'already in pool'), '') : U.btn(L('Zum Pool hinzufügen', 'Add to pool'), 'bExtAdd', { i: i }, 'sm')) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine externen Treffer.', 'No outside matches.') + '</p>');
   }
@@ -180,6 +181,9 @@ BE.poolCard = function () {
       U.btn(L('Zusammenführen', 'Merge'), 'bDupDecide', { id: d.id, d: 'merge' }, 'sm') + ' ' + U.btn(L('Verschiedene Personen', 'Different people'), 'bDupDecide', { id: d.id, d: 'different' }, 'sm ghost') + ' ' + U.btn(L('KI-Meinung', 'AI opinion'), 'bDupAI', { id: d.id }, 'sm ghost') + '</td></tr>'; }).join('') + '</tbody></table>';
   return c + '</div>';
 };
+// the web search source is shown with the provider that answered (spec SRC-34)
+var PROV_NAME = { brave: 'Brave', staan: 'Staan', google: 'Google' };
+var srcLabel = function (s) { return s.source === 'google' ? L('Web', 'Web') + (s.provider && PROV_NAME[s.provider] ? ' (' + PROV_NAME[s.provider] + ')' : '') : s.source; };
 var s0 = RM.V.search;
 RM.V.search = function () { return (BE.token ? BE.poolCard() : '') + s0.apply(this, arguments); };
 RM.ACT.bPoolSearch = function () {
@@ -423,6 +427,66 @@ RM.ACT.bRkiKey = function () {
 RM.ACT.bRkiHook = function () { rkiRefresh(BE.api('POST', '/api/recruitingki/webhook', {}), function (r) { return L('Webhook eingerichtet: ', 'Webhook set up: ') + r.verification_status; }); };
 RM.ACT.bRkiDel = function () { rkiRefresh(BE.api('DELETE', '/api/secrets/RECRUITINGKI_TOKEN'), L('Schlüssel entfernt. recruiting.ki wird nicht mehr gelesen.', 'Key removed. recruiting.ki is no longer read.')); };
 RM.ACT.bRkiMins = function () { var m = parseInt(val('rki-mins'), 10); if (isNaN(m) || m < 0) return; rkiRefresh(BE.api('POST', '/api/settings', { rki_sync_minutes: m }), L('Gespeichert', 'Saved')); };
+/* ---------- web search provider (Settings page, its own tab #/settings/set-search, spec SRC-34): provider, key, test, daily limit, monthly
+   budget. The owner changes them; everyone sees the state. Keys are stored encrypted on the server and never shown again. */
+BE.wsSet = null; BE.wsTest = {};
+var wsLoad = function () {
+  if (!BE.token || BE.wsSet || BE.wsLoading) return; BE.wsLoading = true;
+  BE.api('GET', '/api/websearch').then(function (w) { BE.wsSet = w; BE.wsLoading = false; RM.render(); }).catch(function () { BE.wsLoading = false; BE.wsSet = { providers: [] }; });
+};
+var WS_INFO = {
+  brave: function () { return L('Brave Search API: 5 $ je 1.000 Suchen, 5 $ Guthaben im Monat frei. Schlüssel: api-dashboard.search.brave.com → API Keys (Plan „Search“). Die Nutzungsbedingungen verbieten, Ergebnisse zu speichern: sie werden nur angezeigt.', 'Brave Search API: $5 per 1,000 searches, $5 free credit a month. Key: api-dashboard.search.brave.com → API keys (plan "Search"). Its terms forbid storing results: they are only shown.'); },
+  staan: function () { return L('Staan (europäisch, Qwant und Ecosia): 2 € je 1.000 Suchen, 1.000 Suchen im Monat frei. Schlüssel: Konsole auf staan.ai. Die Nutzungsbedingungen gibt es erst bei der Anmeldung: bis sie gelesen sind, werden Ergebnisse wie bei Brave nur angezeigt.', 'Staan (European, Qwant and Ecosia): €2 per 1,000 searches, 1,000 searches a month free. Key: the console at staan.ai. Its terms are given only at sign-up: until they are read, results are only shown, as with Brave.'); },
+  google: function () { return L('Google Custom Search: braucht Schlüssel und Suchmaschinen-ID (cx). Google nimmt keine neuen Kunden mehr an und stellt die Schnittstelle am 1. Januar 2027 ein.', 'Google Custom Search: needs a key and a search engine id (cx). Google takes no new customers and shuts the API down on 1 January 2027.'); }
+};
+var wsKeyName = { brave: 'BRAVE_API_KEY', staan: 'STAAN_API_KEY', google: 'GOOGLE_KEY' };
+BE.wsCard = function () {
+  wsLoad(); var w = BE.wsSet || { providers: [] }, own = isOwner(BE.data);
+  var dis = own ? '' : ' disabled title="' + h(L('Nur der Inhaber', 'Owner only')) + '"';
+  var ob = function (label, act, data, cls) { return '<button class="btn sm ' + (cls || '') + '" data-a="' + act + '"' + Object.keys(data || {}).map(function (k) { return ' data-' + k + '="' + h(String(data[k])) + '"'; }).join('') + dis + '>' + label + '</button>'; };
+  var cur = w.provider || 'off';
+  var opt = function (v, t) { return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + t + '</option>'; };
+  var rows = w.providers.map(function (p) {
+    var t = BE.wsTest[p.id], key = p.key_set ? U.tag(L('Schlüssel gespeichert ', 'Key stored ') + (p.key_hint || (p.key_in_env ? L('(aus der Server-Konfiguration)', '(from the server configuration)') : '')), 'ok') : U.tag(L('kein Schlüssel', 'no key'), 'warn');
+    return '<div class="card" style="background:var(--panel2)" id="ws-' + p.id + '"><div class="row" style="justify-content:space-between"><b>' + h(p.name) + (cur === p.id ? ' ' + U.tag(L('in Gebrauch', 'in use'), 'ok') : '') + '</b><a class="small" href="' + h(p.docs) + '" target="_blank" rel="noopener noreferrer">' + L('API-Dokumentation', 'API documentation') + '</a></div>' +
+      '<p class="small muted">' + h(WS_INFO[p.id]()) + '</p>' +
+      '<div class="small" style="margin:4px 0">' + key + ' · ' + L('diesen Monat: ', 'this month: ') + p.calls_month + L(' Suchen, ', ' searches, ') + (p.spent_cents / 100).toFixed(2) + ' € · ' + L('heute: ', 'today: ') + p.calls_today +
+      (p.last_call_at ? ' · ' + (p.last_ok ? U.tag(L('letzte Suche ok', 'last search ok'), 'ok') : U.tag(L('letzte Suche fehlgeschlagen', 'last search failed'), 'bad')) : '') + '</div>' +
+      (t ? '<div class="note ' + (t.ok ? 'ok' : 'warn') + ' small" role="status" id="ws-test-' + p.id + '">' + h(t.ok ? L('Test erfolgreich: ', 'Test passed: ') + t.count + L(' Treffer', ' results') : BE.searchMsg(t.error)) + '</div>' : '') +
+      '<div class="row"><input type="password" id="ws-key-' + p.id + '" autocomplete="off" aria-label="' + h(p.name + ' ' + L('Schlüssel', 'key')) + '" placeholder="' + h(p.key_set ? L('neuer Schlüssel', 'new key') : L('Schlüssel einfügen', 'paste the key')) + '" style="flex:1"' + dis + '>' +
+      (p.id === 'google' ? '<input id="ws-cx" autocomplete="off" aria-label="Google cx" placeholder="cx" style="width:9em"' + dis + '>' : '') +
+      ob(L('Speichern', 'Save'), 'bWsKey', { p: p.id }, 'pri') + ' ' + ob(L('Testen', 'Test'), 'bWsTest', { p: p.id }) + (p.key_set && !p.key_in_env ? ' ' + ob(L('Schlüssel entfernen', 'Remove key'), 'bWsDel', { p: p.id }, 'danger') : '') + '</div>' +
+      '<div class="row" style="margin-top:6px;align-items:center;gap:8px"><label class="small">' + L('Suchen pro Tag (leer = ohne Limit)', 'Searches a day (empty = no limit)') + ' <input type="number" min="0" max="100000" step="1" id="ws-day-' + p.id + '" style="width:7em" value="' + (p.daily_limit != null ? h(String(p.daily_limit)) : '') + '"' + dis + '></label>' +
+      '<label class="small">' + L('Budget pro Monat in € (leer = ohne)', 'Budget a month in € (empty = none)') + ' <input type="text" inputmode="decimal" id="ws-bud-' + p.id + '" style="width:7em" value="' + (p.budget_cents != null ? (p.budget_cents / 100).toFixed(2).replace('.', L(',', '.')) : '') + '"' + dis + '></label>' +
+      ob(L('Übernehmen', 'Apply'), 'bWsLimits', { p: p.id }, 'ghost') + '</div></div>';
+  }).join('');
+  return '<div class="card" id="set-search"><h2>' + L('Websuche', 'Web search') + '</h2>' +
+    '<p class="small muted">' + L('Für „Auch außerhalb suchen“, „Kandidaten finden“ (Stellen) und die allgemeine Websuche. Eine Suche läuft nur, wenn eine Person sie startet – nie automatisch nach Bewerbern oder Kandidaten. Suchbegriffe und Schlüssel kommen nicht in die Protokolle. Der Name einer Person öffnet weiterhin Google im Browser.',
+      'For "Search outside too", "Find candidates" (Roles) and the general web search. A search runs only when a person starts it – never automatically for applicants or candidates. Queries and keys do not go into the logs. A person\'s name still opens Google in the browser.') + '</p>' +
+    '<div class="row" style="align-items:center;gap:8px"><label for="ws-prov">' + L('Anbieter', 'Provider') + '</label><select id="ws-prov" style="width:auto"' + dis + '>' + opt('off', L('Aus', 'Off')) + opt('brave', 'Brave Search') + opt('staan', 'Staan') + opt('google', 'Google Custom Search') + '</select>' + ob(L('Speichern', 'Save'), 'bWsProv', {}, 'pri') +
+    (own ? '' : '<span class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</span>') + '</div>' + rows + '</div>';
+};
+var wsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast('ok', typeof msg === 'function' ? msg(r) : msg); BE.wsSet = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', BE.SEARCH_MSG[e.message] ? BE.searchMsg(e.message) : e.message + (e.issues ? ': ' + e.issues.join(', ') : '')); BE.wsSet = null; RM.render(); }); };
+RM.ACT.bWsProv = function () { var v = val('ws-prov'); wsRefresh(BE.api('POST', '/api/settings', { search_provider: v }), v === 'off' ? L('Websuche ausgeschaltet', 'Web search switched off') : L('Suchanbieter gespeichert', 'Search provider saved')); };
+RM.ACT.bWsKey = function (el) {
+  var p = el.dataset.p, v = val('ws-key-' + p), cx = p === 'google' ? val('ws-cx') : ''; if (!v && !cx) return RM.toast('warn', L('Bitte den Schlüssel einfügen', 'Please paste the key'));
+  var e = document.getElementById('ws-key-' + p); if (e) e.value = '';
+  var ps = []; if (v) ps.push(BE.api('PUT', '/api/secrets/' + wsKeyName[p], { value: v })); if (cx) ps.push(BE.api('PUT', '/api/secrets/GOOGLE_CX', { value: cx }));
+  BE.wsTest[p] = null;
+  wsRefresh(Promise.all(ps), L('Schlüssel gespeichert. Er wird nicht wieder angezeigt.', 'Key saved. It is not shown again.'));
+};
+RM.ACT.bWsDel = function (el) { var p = el.dataset.p; BE.wsTest[p] = null; wsRefresh(BE.api('DELETE', '/api/secrets/' + wsKeyName[p]), L('Schlüssel entfernt', 'Key removed')); };
+RM.ACT.bWsTest = function (el) {
+  var p = el.dataset.p; RM.toast('info', L('Test läuft …', 'Testing …'));
+  BE.api('POST', '/api/websearch/test', { provider: p }).then(function (r) { BE.wsTest[p] = r; BE.wsSet = null; RM.render(); }).catch(function (e) { BE.wsTest[p] = { ok: false, error: e.message }; RM.render(); });
+};
+RM.ACT.bWsLimits = function (el) {
+  var p = el.dataset.p, d = String(val('ws-day-' + p)).trim(), b = String(val('ws-bud-' + p)).trim(), body = {};
+  if (d !== '') { if (!/^\d+$/.test(d)) return RM.toast('warn', L('Suchen pro Tag: eine ganze Zahl', 'Searches a day: a whole number')); body['daily_calls_' + p] = +d; }
+  if (b !== '') { var c = Math.round(parseFloat(b.replace(',', '.')) * 100); if (!/^\d+([.,]\d{1,2})?$/.test(b) || isNaN(c) || c < 0) return RM.toast('warn', L('Budget: ein Betrag in €', 'Budget: an amount in €')); body['budget_cents_' + p] = c; }
+  if (!Object.keys(body).length) return RM.toast('warn', L('Bitte ein Limit oder ein Budget eintragen', 'Please enter a limit or a budget'));
+  wsRefresh(BE.api('POST', '/api/settings', body), L('Gespeichert', 'Saved'));
+};
 /* ---------- retention period (spec SET-18): the owner sets it; shortening it first shows what the next clean-up would delete */
 BE.ret = null; // {months, applications, candidates} while a shorter period waits for confirmation
 BE.retCard = function () {
@@ -453,6 +517,7 @@ RM.ACT.bRetCancel = function () { BE.ret = null; RM.render(); };
 /* Settings tabs: recruiting.ki is its own tab (after "Ads & Meta"); the retention card belongs to the "Timers" tab. Without a server
    connection neither card is rendered, so the tab is simply not there (like the other server-only parts). */
 RM.TABS.settings.push(['set-rki', 'recruiting.ki', 'recruiting.ki']);
+RM.TABS.settings.push(['set-search', 'Websuche', 'Web search']);
 // puts html at the end of a tab's section: before the next tab's card, or before the closing help, or at the end
 var intoTab = function (out, tab, add) {
   var i = out.indexOf('id="' + tab + '"'), st = i < 0 ? -1 : out.lastIndexOf('<div class="card"', i);
@@ -465,7 +530,7 @@ var st0 = RM.V.settings;
 RM.V.settings = function () {
   var out = st0.apply(this, arguments); if (!BE.token || !BE.data) return out;
   out = intoTab(out, 'set-timers', BE.retCard()) || BE.retCard() + out;
-  var hi = out.indexOf('<details class="inner"'), rki = BE.rkiCard();
+  var hi = out.indexOf('<details class="inner"'), rki = BE.rkiCard() + BE.wsCard();
   return hi >= 0 ? out.slice(0, hi) + rki + out.slice(hi) : out + rki;
 };
 
@@ -564,6 +629,12 @@ var BT = {
   bSavedDel: ['Löscht die gespeicherte Suche.', 'Deletes the saved search.'],
   bExtSearch: ['Sucht außerhalb des Bestands (Google, Publikationen, Register). Kann kosten.', 'Searches outside the pool (Google, publications, registers). May cost money.'],
   bExtAdd: ['Übernimmt das Ergebnis in den Bestand. Die Informationspflicht beginnt.', 'Adds the result to the pool. The information duty starts.'],
+  bMatchAdd: ['Übernimmt diese Person in den Pool (Name und Link, ohne Auszug). Die Informationspflicht beginnt.', 'Adds this person to the pool (name and link, no excerpt). The information duty starts.'],
+  bWsProv: ['Wählt den Suchanbieter für alle Websuchen. „Aus“ schaltet die Websuche ab. Nur der Inhaber.', 'Chooses the search provider for every web search. "Off" switches web search off. Owner only.'],
+  bWsKey: ['Speichert den Schlüssel verschlüsselt auf dem Server. Er wird nie wieder angezeigt.', 'Stores the key encrypted on the server. It is never shown again.'],
+  bWsTest: ['Eine Testsuche („Hausarztpraxis Düsseldorf“, kein Personenname). Kostet eine Suche.', 'One test search ("Hausarztpraxis Düsseldorf", no person\'s name). Costs one search.'],
+  bWsDel: ['Löscht den gespeicherten Schlüssel. Danach sucht dieser Anbieter nicht mehr.', 'Deletes the stored key. This provider then searches no more.'],
+  bWsLimits: ['Speichert das Tageslimit und das Monatsbudget. Ist eins erreicht, startet keine Suche mehr.', 'Saves the daily limit and the monthly budget. Once one is reached, no search starts.'],
   bDupAI: ['Fragt das Modell nach einer zweiten Meinung. Es führt nichts zusammen.', 'Asks the model for a second opinion. It merges nothing.'],
   bTick: ['Test: lässt den Hintergrund-Worker einmal laufen.', 'Test: runs the background worker once.'],
   bAdvance: ['Test: stellt die Uhr einen Werktag vor.', 'Test: moves the clock one business day ahead.']

@@ -40,6 +40,7 @@ func newAdapters(app *App) *Adapters {
 		"whatsapp": env("WHATSAPP_BASE", "https://graph.facebook.com"), "linkedin": env("LINKEDIN_BASE", "https://api.linkedin.com"),
 		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid"), "emailfinder": env("EMAILFINDER_BASE", "https://emailfinder.invalid"), "phonedir": env("PHONEDIR_BASE", "https://phonedir.invalid"), "recruitingki": env("RECRUITINGKI_BASE", "https://connect.recruiting.ki/v1"),
 		"llm": env("LLM_BASE", "https://api.anthropic.com"), "calendar": env("CALENDAR_BASE", "https://www.googleapis.com"), "vault": env("VAULT_BASE", "https://vault.invalid"),
+		"brave": env("BRAVE_BASE", "https://api.search.brave.com"), "staan": env("STAAN_BASE", "https://api.staan.ai"),
 		"registers": env("REGISTERS_BASE", "https://registers.invalid"), "publications": env("PUBLICATIONS_BASE", "https://eutils.ncbi.nlm.nih.gov")}}
 }
 
@@ -49,6 +50,12 @@ type HTTPResult struct {
 }
 
 func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, body any) (*HTTPResult, error) {
+	return ad.doH(ctx, integration, ref, method, u, body, nil)
+}
+
+// doH is do with request headers of its own: a provider that authenticates with a header of its own (Brave, Staan) gets exactly these,
+// and no Authorization header made from another name.
+func (ad *Adapters) doH(ctx context.Context, integration, ref, method, u string, body any, hdr map[string]string) (*HTTPResult, error) {
 	var last error
 	for attempt := 1; attempt <= 3; attempt++ {
 		res, err := ad.app.metered(ctx, integration, ref, 1, func() (any, error) {
@@ -61,7 +68,13 @@ func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, 
 			defer cancel()
 			req, _ := http.NewRequestWithContext(rctx, method, u, rd)
 			req.Header.Set("content-type", "application/json")
-			req.Header.Set("authorization", "Bearer "+ad.app.cred(strings.ToUpper(integration)+"_TOKEN", "none"))
+			if hdr != nil {
+				for k, v := range hdr {
+					req.Header.Set(k, v)
+				}
+			} else {
+				req.Header.Set("authorization", "Bearer "+ad.app.cred(strings.ToUpper(integration)+"_TOKEN", "none"))
+			}
 			if integration == "llm" { // Anthropic Messages API
 				req.Header.Set("x-api-key", ad.app.cred("ANTHROPIC_API_KEY", "none"))
 				req.Header.Set("anthropic-version", "2023-06-01")
@@ -77,7 +90,7 @@ func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, 
 				if ra == 0 {
 					ra = 1
 				}
-				return nil, &StatusErr{r.StatusCode, ra}
+				return nil, &StatusErr{Status: r.StatusCode, RetryAfter: ra, Code: providerCode(raw)}
 			}
 			j := map[string]any{}
 			if len(raw) > 0 && json.Unmarshal(raw, &j) != nil {
@@ -90,6 +103,9 @@ func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, 
 		}
 		last = err
 		se, retryable := err.(*StatusErr)
+		if retryable && quotaCodes[se.Code] { // the plan's own quota or credit is used up: trying again does not help
+			retryable = false
+		}
 		if !retryable || attempt == 3 { // blocked, network error, or out of attempts
 			return nil, err
 		}
@@ -102,9 +118,6 @@ func (ad *Adapters) do(ctx context.Context, integration, ref, method, u string, 
 	return nil, last
 }
 
-func (ad *Adapters) googleSearch(ctx context.Context, q, ref string) (*HTTPResult, error) {
-	return ad.do(ctx, "google", ref, "GET", fmt.Sprintf("%s/customsearch/v1?q=%s&cx=%s&key=%s", ad.base["google"], url.QueryEscape(q), ad.app.cred("GOOGLE_CX", "cx"), ad.app.cred("GOOGLE_KEY", "key")), nil)
-}
 func (ad *Adapters) waSend(ctx context.Context, to string, payload map[string]any, ref string) (*HTTPResult, error) {
 	payload["messaging_product"] = "whatsapp"
 	payload["to"] = to

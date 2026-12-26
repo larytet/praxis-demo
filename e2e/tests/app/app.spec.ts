@@ -432,7 +432,7 @@ test('APP-37 every button has a tooltip; it shows ABOVE the button on hover and 
     const bare = await page.evaluate(() => [...document.querySelectorAll('#app button, #app .btn, #app [data-a]')].filter((e) => (e as HTMLElement).offsetParent !== null && !e.getAttribute('data-tip')).map((e) => (e as HTMLElement).dataset.a || (e as HTMLElement).textContent?.trim()));
     expect(bare, 'buttons without a tooltip on ' + v).toEqual([]);
   }
-  for (const k of ['set-timers', 'set-rki']) {                                                                                   // the server-only tabs too
+  for (const k of ['set-timers', 'set-search', 'set-rki']) {                                                                                   // the server-only tabs too
     await tab(page, 'settings', k);
     const bare = await page.evaluate(() => [...document.querySelectorAll('#app button, #app .btn, #app [data-a]')].filter((e) => (e as HTMLElement).offsetParent !== null && !e.getAttribute('data-tip')).map((e) => (e as HTMLElement).dataset.a || e.textContent));
     expect(bare, 'buttons without a tooltip on settings/' + k).toEqual([]);
@@ -701,4 +701,34 @@ test('APP-33 recruiting.ki: the Replies page shows the connection, "Read now" br
   expect((await call(request, 'GET', '/api/candidates')).json.some((c: any) => c.name.includes('Testbewerber'))).toBe(false);   // a proposal only
   await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'wrong' });
   await line.locator('[data-a="bRkiSync"]').click(); await expect(toast(page)).toContainText(/could not be read|konnte nicht gelesen/);
+});
+
+test('APP-46 web search settings (SRC-34): owner picks the provider, stores a key it never sees again, tests it; a wrong key shows a clear message in German; a manager only reads @p1', async ({ page, request, browser }) => {
+  await open(page, OWNER, 'de'); await go(page, 'settings'); await tab(page, 'settings', 'set-search');
+  const card = page.locator('#set-search');
+  await expect(card.locator('#ws-google')).toContainText('in Gebrauch');                                                       // the test server already has a Google key
+  await card.locator('#ws-key-brave').fill('brv-test-key-4321'); await card.locator('#ws-brave [data-a="bWsKey"]').click();
+  await expect(card.locator('#ws-brave')).toContainText('…4321');
+  await expect(card.locator('#ws-key-brave')).toHaveValue('');
+  await card.locator('#ws-prov').selectOption('brave'); await card.locator('[data-a="bWsProv"]').click();
+  await expect(card.locator('#ws-brave')).toContainText('in Gebrauch');
+  await card.locator('#ws-brave [data-a="bWsTest"]').click();
+  await expect(card.locator('#ws-test-brave')).toContainText('Test erfolgreich: 2 Treffer');
+  await request.post(simBase('brave') + '/__sim/fault', { data: { service: 'brave', mode: 'badkey' } });
+  await card.locator('#ws-brave [data-a="bWsTest"]').click();
+  await expect(card.locator('#ws-test-brave')).toContainText('lehnt den Schlüssel ab');
+  await card.locator('#ws-day-brave').fill('50'); await card.locator('#ws-bud-brave').fill('2,50'); await card.locator('#ws-brave [data-a="bWsLimits"]').click();
+  await expect.poll(async () => (await call(request, 'GET', '/api/websearch')).json.providers.find((p: any) => p.id === 'brave')).toMatchObject({ daily_limit: 50, budget_cents: 250 });
+  expect(await page.content()).not.toContain('brv-test-key');
+  // a failing web search does not block the role search page: the message is shown where the results would be
+  await mkPosition(request);
+  await go(page, 'roles'); await tab(page, 'roles', 'rmatch'); await page.locator('[data-a="bMatch"]').click();
+  await expect(page.locator('#bm-err')).toContainText('lehnt den Schlüssel ab');
+  await expect(page.locator('[data-a="bMatch"]')).toBeEnabled();
+  await tab(page, 'roles', 'rlist'); await expect(page.locator('#rlist')).toBeVisible();
+  const ctx = await browser.newContext(); const mp = await ctx.newPage();
+  await open(mp, MANAGER, 'en'); await go(mp, 'settings'); await tab(mp, 'settings', 'set-search');
+  await expect(mp.locator('#set-search #ws-prov')).toBeDisabled();
+  await expect(mp.locator('#set-search')).toContainText('Only the owner can change this.');
+  await ctx.close();
 });

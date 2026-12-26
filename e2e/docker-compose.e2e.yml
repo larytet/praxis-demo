@@ -46,6 +46,10 @@ services:
       APP_SECRET: e2e-app-secret
       PUBLIC_URL: http://app:8080
       GOOGLE_BASE: http://sim:9000
+      GOOGLE_KEY: sim-google-key   # an installation that already has a Google key keeps searching with Google (SRC-12)
+      GOOGLE_CX: sim-cx
+      BRAVE_BASE: http://sim:9000
+      STAAN_BASE: http://sim:9000
       META_BASE: http://sim:9000
       WHATSAPP_BASE: http://sim:9000
       LINKEDIN_BASE: http://sim:9000

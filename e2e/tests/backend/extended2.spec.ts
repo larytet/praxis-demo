@@ -20,17 +20,19 @@ test('E2E-SEC-1 webhooks need a valid HMAC signature of the raw body @smoke @p1'
 
 // ---------------------------------------------------------------- encrypted keys
 test('E2E-SEC-2 a stored key is used for provider calls, never shown, owner only @p1', async ({ request }) => {
-  expect((await call(request, 'PUT', '/api/secrets/GOOGLE_KEY', { value: 'stored-google-key-9999' }, MANAGER)).status).toBe(403);
-  expect((await call(request, 'PUT', '/api/secrets/google key', { value: 'x' })).status).toBe(400);          // not a valid name
-  expect((await call(request, 'PUT', '/api/secrets/GOOGLE_KEY', { value: '' })).status).toBe(400);
-  expect((await call(request, 'PUT', '/api/secrets/GOOGLE_KEY', { value: 'stored-google-key-9999' })).status).toBe(200);
-  const list = await call(request, 'GET', '/api/secrets'); expect(list.json[0]).toMatchObject({ name: 'GOOGLE_KEY', last4: '9999' });
-  expect(JSON.stringify(list.json)).not.toContain('stored-google');
+  expect((await call(request, 'PUT', '/api/secrets/BRAVE_API_KEY', { value: 'stored-brave-key-9999' }, MANAGER)).status).toBe(403);
+  expect((await call(request, 'PUT', '/api/secrets/brave key', { value: 'x' })).status).toBe(400);          // not a valid name
+  expect((await call(request, 'PUT', '/api/secrets/BRAVE_API_KEY', { value: '' })).status).toBe(400);
+  expect((await call(request, 'PUT', '/api/secrets/BRAVE_API_KEY', { value: 'stored-brave-key-9999' })).status).toBe(200);
+  const list = await call(request, 'GET', '/api/secrets'); expect(list.json[0]).toMatchObject({ name: 'BRAVE_API_KEY', last4: '9999' });
+  expect(JSON.stringify(list.json)).not.toContain('stored-brave');
+  await call(request, 'POST', '/api/settings', { search_provider: 'brave' });
   await call(request, 'POST', '/api/search', { q: 'Internist' });
-  expect((await simLog(request, 'google'))[0].query.key).toBe('stored-google-key-9999');
-  const audit = JSON.stringify((await call(request, 'GET', '/api/audit')).json); expect(audit).toContain('secret_set'); expect(audit).not.toContain('stored-google');
-  expect((await call(request, 'DELETE', '/api/secrets/GOOGLE_KEY')).status).toBe(200);
-  await call(request, 'POST', '/api/search', { q: 'Internist' }); expect((await simLog(request, 'google')).pop().query.key).toBe('key');   // back to the default
+  expect((await simLog(request, 'brave'))[0].headers['x-subscription-token']).toBe('stored-brave-key-9999');
+  const audit = JSON.stringify((await call(request, 'GET', '/api/audit')).json); expect(audit).toContain('secret_set'); expect(audit).not.toContain('stored-brave');
+  expect((await call(request, 'DELETE', '/api/secrets/BRAVE_API_KEY')).status).toBe(200);
+  expect((await call(request, 'POST', '/api/search', { q: 'Internist' })).json.error).toBe('no_key');              // gone: no call is made
+  expect(await simLog(request, 'brave')).toHaveLength(1);
 });
 
 // ---------------------------------------------------------------- scorecards

@@ -6,6 +6,7 @@
 // Control API (tests only, on every container):
 //   GET /__sim/requests          what the app sent          POST /__sim/reset
 //   POST /__sim/fault {service?, mode:"500"|"429"|"timeout"|"off"}   (no service = all)
+//        brave and staan also: "badkey" (the provider's wrong-key answer), "quota" (plan or credit used up), "empty" (no results)
 //   POST /__sim/whatsapp/inbound {from,text}   POST /__sim/meta/lead {leadgen_id,name,email}   (push webhooks to the app)
 //   POST /__sim/recruitingki/applicants {applicants:[...]}   (the vendor's candidate list, field names as in its API reference)
 //   POST /__sim/recruitingki/push {data, event?, secret?, unsigned?}   (a signed webhook event; the secret is the registered webhook's by default)
@@ -93,8 +94,25 @@ function llmRespond(b) { // deterministic stand-in for a model: keyword rules ke
   return { id: 'msg_sim' + seq++, type: 'message', role: 'assistant', model: b.model || 'sim', content: [{ type: 'text', text: out }], usage: { input_tokens: Math.ceil((sys.length + user.length) / 4), output_tokens: Math.ceil(out.length / 4) }, stop_reason: 'end_turn' };
 }
 
+// Web search providers, shaped like their documented answers (Brave: api-dashboard.search.brave.com API reference; Staan: docs.staan.ai).
+// Two fictitious people; a query with "keine" finds nothing.
+const WEB = [
+  { title: 'Dr. Anna Beispiel - Fachärztin für Allgemeinmedizin, Düsseldorf', url: 'https://praxis-beispiel.example/team', text: 'Fachärztin für Allgemeinmedizin in Düsseldorf-Bilk' },
+  { title: 'Jonas Muster - Medizinischer Fachangestellter, Neuss', url: 'https://mvz-beispiel.example/mfa', text: 'MFA mit Erfahrung in der Hausarztpraxis' }];
+function webSearch(svc, req, res, q) {
+  const f = faults[svc], key = svc === 'brave' ? req.headers['x-subscription-token'] : (req.headers.authorization || '').replace(/^Bearer /, '');
+  if (!key) return svc === 'brave' ? send(res, 422, { type: 'ErrorResponse', error: { status: 422, code: 'SUBSCRIPTION_TOKEN_INVALID', detail: 'missing token' } }) : send(res, 401, { error: 'INVALID_KEY_FORMAT' });
+  if (f === 'badkey') return svc === 'brave' ? send(res, 422, { type: 'ErrorResponse', error: { status: 422, code: 'SUBSCRIPTION_TOKEN_INVALID', detail: 'The provided subscription token is invalid.' } }) : send(res, 401, { error: 'INVALID_CREDENTIALS' });
+  if (f === 'quota') return svc === 'brave' ? send(res, 429, { type: 'ErrorResponse', error: { status: 429, code: 'QUOTA_LIMITED', detail: 'Request quota limit exceeded for plan.' } }) : send(res, 402, { error: 'INSUFFICIENT_BALANCE' });
+  const qq = (q.get('q') || '').toLowerCase(), hits = f === 'empty' || qq.includes('keine') ? [] : WEB;
+  if (svc === 'brave') return send(res, 200, { type: 'search', query: { original: q.get('q'), more_results_available: false }, web: { type: 'search', results: hits.map((x) => ({ type: 'search_result', title: x.title, url: x.url, description: x.text, meta_url: { hostname: new URL(x.url).hostname } })) } });
+  return send(res, 200, { search_id: 'sim-' + seq++, query: { q: q.get('q'), market: q.get('market') || 'fr-fr', count: hits.length, offset: 0, safesearch: q.get('safesearch') || 'off' }, web: { results: hits.map((x) => ({ title: x.title, url: x.url, snippet: x.text, display_url: x.url.replace('https://', ''), hostname: new URL(x.url).hostname })) } });
+}
+
 async function handle(svc, req, res, p, b, q) {
   switch (svc) {
+    case 'brave': if (p === '/res/v1/web/search') return webSearch(svc, req, res, q); break;
+    case 'staan': if (p === '/v2/search/web') return webSearch(svc, req, res, q); break;
     case 'google':
       if (p === '/customsearch/v1') return send(res, 200, { searchInformation: { totalResults: '2' }, items: [
         { title: 'Dr. Anna Beispiel - Fachärztin für Innere Medizin, Düsseldorf', link: 'https://praxis-beispiel.example/team', snippet: 'Fachärztin für Innere Medizin, Düsseldorf' },
@@ -202,6 +220,8 @@ async function handle(svc, req, res, p, b, q) {
 
 function classify(p) { // when several services share one port ("all")
   if (p.startsWith('/customsearch') || p.startsWith('/maps')) return 'google';
+  if (p.startsWith('/res/v1/')) return 'brave';
+  if (p.startsWith('/v2/search/')) return 'staan';
   if (/^\/v\d+\.\d+\/\d+\/messages/.test(p)) return 'whatsapp';
   if (p.startsWith('/v1/messages')) return 'llm';
   if (p.startsWith('/calendar')) return 'calendar';
@@ -248,7 +268,7 @@ http.createServer(async (req, res) => {
   }
   const svc = ENABLED.length === 1 && ENABLED[0] !== 'all' ? ENABLED[0] : classify(p);
   if (ENABLED[0] !== 'all' && !ENABLED.includes(svc)) return send(res, 404, { error: 'service not enabled here' });
-  log.push({ t: Date.now(), service: svc, method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: b, headers: { authorization: req.headers.authorization || '' } });
+  log.push({ t: Date.now(), service: svc, method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: b, headers: { authorization: req.headers.authorization || '', 'x-subscription-token': req.headers['x-subscription-token'] || '' } });
   const fault = faults[svc] || faults.all;
   if (fault === 'timeout') return; // never answer
   if (fault === '500') return send(res, 500, { error: 'simulated failure' });

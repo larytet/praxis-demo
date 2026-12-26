@@ -469,7 +469,7 @@ func (a *App) routes() []route {
 	})
 	add("GET", "/api/state", ANY, func(r *Req) any {
 		return Row{"user": r.User, "kill": a.settingInt("kill", 0) == 1, "test_mode": a.test, "now": a.clock.ISO(), "follow_days": a.followDays(),
-			"quiet_from": a.settingInt("quiet_from", 20), "quiet_to": a.settingInt("quiet_to", 8), "daily_limit_email": a.settingInt("daily_limit_email", 50), "use_llm": a.settingInt("use_llm", 0) == 1, "autopilot": a.settingInt("autopilot", 0) == 1, "autopilot_today": a.autopilotUsed(), "autopilot_limit": a.settingInt("autopilot_limit", 20), "autopilot_min_score": a.settingInt("autopilot_min_score", 85), "llm_available": a.llmAvailable(), "retention_months": a.retentionMonths()}
+			"quiet_from": a.settingInt("quiet_from", 20), "quiet_to": a.settingInt("quiet_to", 8), "daily_limit_email": a.settingInt("daily_limit_email", 50), "use_llm": a.settingInt("use_llm", 0) == 1, "autopilot": a.settingInt("autopilot", 0) == 1, "autopilot_today": a.autopilotUsed(), "autopilot_limit": a.settingInt("autopilot_limit", 20), "autopilot_min_score": a.settingInt("autopilot_min_score", 85), "llm_available": a.llmAvailable(), "retention_months": a.retentionMonths(), "search_provider": a.searchProvider()}
 	})
 	add("POST", "/api/settings/loosen", OWNER, func(r *Req) any {
 		v := 0
@@ -531,7 +531,8 @@ func (a *App) routes() []route {
 			bad(400, "q, or 1 to 100 queries")
 		}
 		// SET-15: a search whose estimated cost is above the threshold needs a person's approval first (the estimate itself costs nothing).
-		est := float64(len(qs)) * a.priceCents("google")
+		prov := a.searchProvider()
+		est := float64(len(qs)) * a.priceCents(prov)
 		limit := a.settingFloat("search_approval_cents", 10)
 		if len(qs) > 1 && est > limit && !bb(r.Body, "approved") {
 			panic(&HTTPError{Status: 409, Msg: "approval_required", Issues: []string{fmt.Sprintf("estimated %.2f cents for %d queries, above the limit of %.2f cents", est, len(qs), limit)}})
@@ -539,25 +540,24 @@ func (a *App) routes() []route {
 		seen := map[string]bool{}
 		results := []Row{}
 		for _, q := range qs {
-			res, err := a.adapters.googleSearch(r.Ctx, q, "search")
+			found, _, err := a.adapters.webSearch(r.Ctx, q, "search", prov)
 			if err != nil {
 				panic(err)
 			}
 			items := []Row{}
-			for _, i := range list(res.JSON["items"]) {
-				link, _ := i["link"].(string)
-				if len(qs) > 1 && link != "" && seen[link] { // the same page found by two queries is listed once
+			for _, i := range found {
+				if len(qs) > 1 && i.Link != "" && seen[i.Link] { // the same page found by two queries is listed once
 					continue
 				}
-				seen[link] = true
-				items = append(items, Row{"title": i["title"], "link": i["link"], "snippet": i["snippet"]})
+				seen[i.Link] = true
+				items = append(items, Row{"title": i.Title, "link": i.Link, "snippet": i.Snippet})
 			}
 			results = append(results, Row{"q": q, "items": items})
 		}
 		if len(qs) == 1 {
-			return Row{"items": results[0]["items"], "estimated_cents": est}
+			return Row{"items": results[0]["items"], "estimated_cents": est, "provider": prov}
 		}
-		return Row{"results": results, "estimated_cents": est}
+		return Row{"results": results, "estimated_cents": est, "provider": prov}
 	})
 	add("GET", "/api/linkedin/search", ANY, func(r *Req) any {
 		res, err := a.adapters.linkedinSearch(r.Ctx, r.Q.Get("q"))
@@ -650,6 +650,7 @@ func (a *App) routes() []route {
 	rs = append(rs, a.routesData()...)
 	rs = append(rs, a.routesAfter()...)
 	rs = append(rs, a.routesIntegrations()...)
+	rs = append(rs, a.routesWebSearch()...)
 	rs = append(rs, a.routesPool()...)
 	rs = append(rs, a.routesDup()...)
 	rs = append(rs, a.routesProfile()...)
@@ -720,6 +721,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				send(code, Row{"error": e.Reason})
 			case *StatusErr:
 				send(e.Status, Row{"error": e.Error()})
+			case *SearchErr: // what failed, never the query
+				send(e.Status, Row{"error": e.Code, "provider": e.Provider, "message": e.Msg})
 			default:
 				log.Printf("error: %v", rec)
 				send(500, Row{"error": fmt.Sprint(rec)})

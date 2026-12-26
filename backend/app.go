@@ -41,6 +41,7 @@ func (b *Blocked) Error() string { return b.Reason }
 type StatusErr struct {
 	Status     int
 	RetryAfter int
+	Code       string // the provider's own error code from the body, when it sends one (Brave: RATE_LIMITED, QUOTA_LIMITED, ...)
 }
 
 func (e *StatusErr) Error() string { return "http " + strconv.Itoa(e.Status) }
@@ -186,7 +187,7 @@ type price struct {
 	cents float64
 }
 
-var prices = map[string]price{"google": {"query", 0.5}, "whatsapp": {"message", 6}, "meta": {"call", 0}, "linkedin": {"call", 0}, "jobboards": {"call", 0}, "llm": {"ktoken", 0.3}, "email": {"message", 0}, "calendar": {"call", 0}, "vault": {"call", 0}, "registers": {"call", 0}, "publications": {"call", 0}, "emailfinder": {"call", 3}, "phonedir": {"call", 1}, "recruitingki": {"call", 0}}
+var prices = map[string]price{"google": {"query", 0.5}, "brave": {"query", 0.5}, "staan": {"query", 0.2}, "whatsapp": {"message", 6}, "meta": {"call", 0}, "linkedin": {"call", 0}, "jobboards": {"call", 0}, "llm": {"ktoken", 0.3}, "email": {"message", 0}, "calendar": {"call", 0}, "vault": {"call", 0}, "registers": {"call", 0}, "publications": {"call", 0}, "emailfinder": {"call", 3}, "phonedir": {"call", 1}, "recruitingki": {"call", 0}}
 
 func (a *App) month() string { return a.clock.ISO()[:7] }
 func (a *App) spent(integration string) float64 {
@@ -253,7 +254,7 @@ func (a *App) metered(ctx context.Context, integration, ref string, qty float64,
 	res, ferr := fn()
 	ms := time.Since(t0).Milliseconds()
 	if ferr != nil {
-		d := ferr.Error()
+		d := redactURLs(ferr.Error()) // a failed request's URL can hold a query or a key (SRC-34)
 		if len(d) > 200 {
 			d = d[:200]
 		}

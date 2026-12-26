@@ -21,6 +21,7 @@ type extResult struct {
 
 type srcStatus struct {
 	Source, Status, Error string
+	Provider              string `json:",omitempty"` // for the web search: which provider answered
 	Count                 int
 	MS                    int64
 }
@@ -36,19 +37,18 @@ func (a *App) runSource(ctx context.Context, src, q, prof string) ([]extResult, 
 	var out []extResult
 	switch src {
 	case "google":
-		res, err := a.adapters.googleSearch(cctx, q, "external")
-		if err != nil {
-			return nil, srcStatus{Source: src, Status: statusOf(err), Error: err.Error(), MS: time.Since(t0).Milliseconds()}
+		found, prov, err := a.adapters.webSearch(cctx, q, "external", "")
+		if err != nil { // the other sources still run; the page shows why the web search gave nothing (SRC-34)
+			e := err.(*SearchErr)
+			return nil, srcStatus{Source: src, Status: e.Code, Error: e.Msg, Provider: prov, MS: time.Since(t0).Milliseconds()}
 		}
-		for _, i := range list(res.JSON["items"]) {
-			title, _ := i["title"].(string)
-			name := strings.TrimSpace(strings.SplitN(title, " - ", 2)[0])
+		st.Provider = prov
+		for _, i := range found {
+			name := strings.TrimSpace(strings.SplitN(i.Title, " - ", 2)[0])
 			if name == "" {
 				continue
 			}
-			link, _ := i["link"].(string)
-			snip, _ := i["snippet"].(string)
-			out = append(out, extResult{Name: name, Link: link, Snippet: snip, Badges: []string{"google"}})
+			out = append(out, extResult{Name: name, Link: i.Link, Snippet: i.Snippet, Badges: []string{prov}})
 		}
 	case "publications":
 		if prof == "mfa" {
@@ -123,7 +123,11 @@ func (a *App) routesExternal() []route {
 		for _, s := range chosen {
 			supported := s == "google" || (s == "publications" && prof != "mfa") || s == "linkedin"
 			c := 0.0
-			if supported {
+			if s == "google" { // "google" is the web search source; its price is the chosen provider's
+				if p := a.searchProvider(); p != "off" {
+					c = a.priceCents(p)
+				}
+			} else if supported {
 				c = a.priceCents(s)
 			}
 			est += c
@@ -206,7 +210,11 @@ func (a *App) routesExternal() []route {
 		}
 		sort2 := make([]Row, 0, len(statuses))
 		for _, s := range statuses {
-			sort2 = append(sort2, Row{"source": s.Source, "status": s.Status, "count": s.Count, "error": s.Error, "ms": s.MS})
+			row := Row{"source": s.Source, "status": s.Status, "count": s.Count, "error": s.Error, "ms": s.MS}
+			if s.Provider != "" {
+				row["provider"] = s.Provider
+			}
+			sort2 = append(sort2, row)
 		}
 		a.audit(actor(r), "external_search", Row{"sources": chosen, "results": len(merged)}) // no query text in the log: it can contain a person's name
 		return Row{"results": merged, "sources": sort2, "estimated_cents": est, "saved": false}

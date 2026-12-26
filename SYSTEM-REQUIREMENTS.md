@@ -316,7 +316,8 @@ the engine suggests switching that rule off.
   Google account) with a switch per service:
   - web search through a programmable search API, for facts that exist only on
     the web, such as practice pages, clinic staff lists and conference
-    programmes
+    programmes (since SRC-34, web search is one of several providers:
+    Brave, Staan or Google)
   - places or business data, to check a practice's address and phone number
   - calendar and Meet (5.7), Gmail (5.4), sign-in (SET-5)
   Google Scholar is listed as "no official API" (to be checked). The engine
@@ -518,6 +519,62 @@ the engine suggests switching that rule off.
   chip menu opens as a sheet at the bottom of the screen.
 - SRC-30 **Examples.** While the box is empty the page shows example queries
   as chips. Sort, view density and the fisheye switch stay above the results.
+- SRC-34 **Web search provider.** One web search function serves all three
+  callers: "Search outside too" (SRC-13), "Find candidates" on a role (SRC-1)
+  and the general web search (`POST /api/search`). The owner chooses the
+  provider in Settings → Web search: Brave Search, Staan, Google Custom
+  Search, or off. A fresh installation is off. An installation that already
+  has a Google key and engine id, and no choice saved, keeps using Google.
+  - Sources, read on 26 Dec 2026, used as documented, nothing guessed:
+    - Brave: `GET https://api.search.brave.com/res/v1/web/search`, header
+      `X-Subscription-Token`, parameters `q`, `count` (at most 20),
+      `country`, `search_lang`, `ui_lang`, `safesearch`, `text_decorations`.
+      Results are in `web.results[]` as `title`, `url` and `description`.
+      A wrong key returns 422 `SUBSCRIPTION_TOKEN_INVALID`; a rate limit
+      returns 429 `RATE_LIMITED`; a used-up plan returns 429 `QUOTA_LIMITED`.
+      Price: $5 per 1,000 requests, with $5 of free credit a month.
+      Documentation: https://api-dashboard.search.brave.com/api-reference/web/search/get.
+      Terms: https://api-dashboard.search.brave.com/terms-of-service, section
+      3(b). Search results may not be stored, cached or collected into a
+      database, except briefly as needed to run the application. Attribution
+      is optional.
+    - Staan (European Search Perspective, Qwant and Ecosia):
+      `GET https://api.staan.ai/v2/search/web`, header
+      `Authorization: Bearer`, parameters `q` (at most 400 characters),
+      `market` (`de-de`) and `safesearch`; 10 results per page. Results are in
+      `web.results[]` as `title`, `url` and `snippet`. A missing or wrong key
+      returns 401; a disabled key returns 403; an expired key returns 410.
+      The limit is 20 requests per second. Price: €2 per 1,000 requests, with
+      1,000 free a month. Documentation: https://docs.staan.ai/docs/web-search
+      and https://docs.staan.ai/api/search. Staan gives its terms of service
+      only at registration, so until someone has read them, results are
+      treated as not storable, as with Brave.
+    - Google Custom Search JSON API: as before. Google takes no new
+      customers and shuts the API down on 1 January 2027.
+  - Storing: with a provider whose terms do not allow storing (Brave, and
+    Staan until its terms are read), results are shown and never kept. "Find
+    candidates" then lists the people found without creating candidates; a
+    person adds the ones they choose to the pool (name, link and workplace,
+    never the snippet). With Google, results are saved as before.
+  - Settings, owner only: the provider, its key, and the monthly budget.
+    The key is stored encrypted (NFR-8) and never shown again; only its last
+    four characters are shown. Also in Settings: a test button, which runs one
+    fixed query with no person's name and is metered like any search, and a
+    daily limit, which a manager may also set. Cost uses the shared metering
+    and price list (USE-2): Brave 0.5 ct, Staan 0.2 ct and Google 0.5 ct per
+    query.
+  - Errors: each failure has its own code with a German and an English text.
+    The codes are `search_off`, `no_key`, `bad_key`, `rate_limited`,
+    `provider_quota`, `daily_limit_exceeded`, `budget_exceeded`,
+    `provider_down`, `timeout` and `provider_error`. With no key, off, the
+    limit reached or the budget used up, no call is made. A failed web search
+    never blocks the rest of the page. In "Search outside too" it is that one
+    source's status, and the other sources still answer.
+  - Privacy: a search runs only when a person starts it. No timer or rule
+    looks up applicants or candidates by name. Queries, keys and names go into
+    neither the log nor the usage table; error texts have the query part of
+    URLs removed. Clicking a person's name still opens a normal Google search
+    in the browser (no API, no cost).
 
 ### 5.4 Contact and follow-up [P1]
 - CON-1 Sending channels: email when an address exists (marked **verified by a

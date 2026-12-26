@@ -26,6 +26,7 @@ var settingRules = map[string]settingSpec{
 	"rki_sync_minutes": {kind: "int", min: 0, max: 1440}, "mailbox_applications": {kind: "int", min: 0, max: 1}, "notice_reminder_days": {kind: "int", min: 0, max: 365},
 	"talent_recontact_months": {kind: "int", min: 1, max: 60}, "source_min_sample": {kind: "int", min: 1, max: 1000}, "source_min_accuracy": {kind: "num", min: 0, max: 1},
 	"search_approval_cents": {kind: "num", min: 0, max: 1000000},
+	"search_provider":       {kind: "oneof", words: []string{"brave", "staan", "google", "off"}, owner: true}, // SRC-34: which provider, the owner's choice
 	"default_search":        {kind: "oneof", words: []string{"most_used", "recent", "none"}}, "saved_search_order": {kind: "oneof", words: []string{"uses", "recent"}},
 	"waterfall_stop": {kind: "oneof", words: []string{"first_hit", "all"}}, "waterfall_order": {kind: "waterfall"},
 }
@@ -41,7 +42,8 @@ func settingRule(k string) (settingSpec, bool) {
 		max    float64
 	}{{"budget_cents_", 10000000}, {"daily_calls_", 100000}} {
 		if len(k) > len(p.prefix) && k[:len(p.prefix)] == p.prefix && reSettingSuffix.MatchString(k[len(p.prefix):]) {
-			return settingSpec{kind: "int", min: 0, max: p.max}, true
+			_, isSearch := searchProvByID(k[len(p.prefix):])
+			return settingSpec{kind: "int", min: 0, max: p.max, owner: isSearch && p.prefix == "budget_cents_"}, true // a web search budget is the owner's (SRC-34)
 		}
 	}
 	return settingSpec{}, false

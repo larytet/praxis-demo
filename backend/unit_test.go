@@ -206,3 +206,37 @@ func TestRetentionBadStoredValue(t *testing.T) { // SET-18: a bad stored value n
 		t.Fatal("a valid value is used")
 	}
 }
+
+func TestSearchProviderDefault(t *testing.T) { // SRC-34: a fresh installation searches nothing; an existing Google key keeps working
+	t.Setenv("GOOGLE_KEY", "")
+	t.Setenv("GOOGLE_CX", "")
+	a := testApp(t)
+	if p := a.searchProvider(); p != "off" {
+		t.Fatalf("fresh: %s", p)
+	}
+	if _, _, err := a.adapters.webSearch(context.Background(), "x", "t", ""); err == nil || err.(*SearchErr).Code != "search_off" {
+		t.Fatalf("off must refuse: %v", err)
+	}
+	t.Setenv("GOOGLE_KEY", "k")
+	t.Setenv("GOOGLE_CX", "c")
+	if p := a.searchProvider(); p != "google" {
+		t.Fatalf("google key set: %s", p)
+	}
+	a.setSetting("search_provider", "brave")
+	if p := a.searchProvider(); p != "brave" {
+		t.Fatalf("chosen: %s", p)
+	}
+	if _, _, err := a.adapters.webSearch(context.Background(), "x", "t", ""); err == nil || err.(*SearchErr).Code != "no_key" {
+		t.Fatalf("brave without key: %v", err)
+	}
+	if a.count("SELECT COUNT(*) n FROM usage WHERE integration='brave'") != 0 {
+		t.Fatal("a search without a key must not be metered")
+	}
+}
+
+func TestRedactURLs(t *testing.T) { // SRC-34: no query or key from a failed URL in the usage table
+	got := redactURLs(`Get "https://www.googleapis.com/customsearch/v1?q=Anna+Beispiel&key=SECRET": context deadline exceeded`)
+	if strings.Contains(got, "Anna") || strings.Contains(got, "SECRET") || !strings.Contains(got, "customsearch/v1?…") {
+		t.Fatal(got)
+	}
+}
