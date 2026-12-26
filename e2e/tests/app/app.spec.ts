@@ -476,20 +476,27 @@ test('APP-39 the suggested profession is pre-selected with its reason; a person 
   expect((await call(request, 'GET', '/api/candidates')).json.find((c: any) => c.name === 'Testbewerberin Acht')).toMatchObject({ prof: 'mfa' });
 });
 
-test('APP-40 a Google button next to an applicant and a pool person opens a normal Google search in a new tab, without sending the app address @p1', async ({ page, request }) => {
+test('APP-40 the name of an applicant and of a pool person is a link to a normal Google search in a new tab, with the tooltip above it and no app address sent; without a name the text stays plain @p1', async ({ page, request }) => {
   await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_email: 'eins@mail.example', from_name: 'Testbewerberin Eins' });
-  await mkCandidate(request, { name: 'Dr. Testarzt Zwei', prof: 'doctor', email: 'zwei@mail.example' });
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_email: 'ohnename@mail.example' });
+  await mkCandidate(request, { name: 'Dr. Testarzt <Zwei>', prof: 'doctor', email: 'zwei@mail.example' });
   await open(page); await go(page, 'replies');
-  const g = page.locator('#applications tr[data-app] a.gbtn');
-  await expect(g).toHaveText('Google'); await expect(g).toHaveAttribute('target', '_blank'); await expect(g).toHaveAttribute('rel', /noreferrer/);
+  await expect(page.locator('a.gbtn')).toHaveCount(0);                                                                           // no separate button any more
+  const g = page.locator('#applications tr[data-app] a.gname');
+  await expect(g).toHaveCount(1); await expect(g).toHaveText('Testbewerberin Eins');
+  await expect(g).toHaveAttribute('target', '_blank'); await expect(g).toHaveAttribute('rel', 'noopener noreferrer');
   const href = await g.getAttribute('href'); expect(href).toMatch(/^https:\/\/www\.google\.com\/search\?q=/);
-  expect(decodeURIComponent(href!.split('q=')[1])).toBe('"Testbewerberin Eins" MFA Neuss');                                                 // name, profession, town
-  await expect(g).toHaveAttribute('data-tip', /new tab/);
+  expect(decodeURIComponent(href!.split('q=')[1])).toBe('"Testbewerberin Eins" MFA Neuss');                                  // name, profession, town
+  await expect(g).toHaveAttribute('data-tip', /Opens a normal Google search in a new tab/); await expect(g).not.toHaveAttribute('title', /.*/);
+  await expect(page.locator('#applications tr[data-app]').filter({ hasText: 'ohnename@mail.example' }).locator('b a')).toHaveCount(0);   // no name: plain text
+  await g.hover(); await expect(page.locator('#tipbox')).toContainText('Opens a normal Google search');
+  const gb = await g.boundingBox(), tb = await page.locator('#tipbox').boundingBox(); expect(tb!.y + tb!.height).toBeLessThanOrEqual(gb!.y + 1);   // above the name
+  await page.mouse.move(0, 0); await g.focus(); await expect(page.locator('#tipbox')).toHaveClass(/on/);                           // keyboard focus too
   const [popup] = await Promise.all([page.waitForEvent('popup'), page.route('https://www.google.com/**', (r) => r.fulfill({ body: 'ok' })).then(() => g.click())]);
   expect(popup.url()).toContain('google.com/search'); await popup.close();
   await go(page, 'search'); await page.locator('#bp-q').fill('Testarzt'); await page.locator('[data-a="bPoolSearch"]').click();
-  const pg = page.locator('a.gbtn').filter({ hasText: 'Google' }).first(); await expect(pg).toBeVisible();
-  expect(decodeURIComponent((await pg.getAttribute('href'))!.split('q=')[1])).toContain('"Dr. Testarzt Zwei" doctor');
+  const pg = page.locator('a.gname').first(); await expect(pg).toHaveText('Dr. Testarzt <Zwei>');                                    // escaped, shown as text
+  expect(decodeURIComponent((await pg.getAttribute('href'))!.split('q=')[1])).toContain('doctor');
 });
 
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
