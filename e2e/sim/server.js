@@ -10,6 +10,7 @@
 //   POST /__sim/recruitingki/applicants {applicants:[...]}   (the vendor's candidate list, field names as in its API reference)
 //   POST /__sim/recruitingki/push {data, event?, secret?, unsigned?}   (a signed webhook event; the secret is the registered webhook's by default)
 //   POST /__sim/recruitingki/challenge   (send a webhook.verification to the app, report whether it answered)
+//   POST /__sim/recruitingki/jobs {jobs:[{id,title,status,apply:{list_id}}]}   (the vendor's job feed)
 //   POST /__sim/recruitingki/scopes {scopes:[...]|null}   (limit the test key's permissions; null = all)
 // recruitingki follows the vendor's reference (docs/vendor/recruitingki). Assumed, as in backend/recruitingki.go: the timestamp header
 // X-Webhook-Timestamp and the event body {event, data}.
@@ -21,9 +22,9 @@ const WEBHOOK_BASE = process.env.WEBHOOK_BASE || 'http://app:8080/webhooks';
 const APP_SECRET = process.env.APP_SECRET || '';
 const ENABLED = (process.env.SERVICES || 'all').split(',').map((s) => s.trim());
 
-let log = [], faults = {}, leads = {}, wa24h = new Set(), seq = 1, docs = {}, vaultAudit = [], events = {}, rki = [], rkiHooks = [], rkiScopes = null;
+let log = [], faults = {}, leads = {}, wa24h = new Set(), seq = 1, docs = {}, vaultAudit = [], events = {}, rki = [], rkiHooks = [], rkiScopes = null, rkiJobs = [];
 const RKI_KEY = process.env.RKI_KEY || 'rki-test-key';
-const reset = () => { rki = []; rkiHooks = []; rkiScopes = null; log = []; faults = {}; leads = {}; wa24h = new Set(); seq = 1; docs = {}; vaultAudit = []; events = {}; };
+const reset = () => { rki = []; rkiHooks = []; rkiScopes = null; rkiJobs = []; log = []; faults = {}; leads = {}; wa24h = new Set(); seq = 1; docs = {}; vaultAudit = []; events = {}; };
 
 const body = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(d ? JSON.parse(d) : {}); } catch (e) { ok({ _raw: d }); } }); });
 const send = (res, code, obj, h) => { res.writeHead(code, Object.assign({ 'content-type': 'application/json', 'access-control-allow-origin': '*' }, h)); res.end(JSON.stringify(obj)); };
@@ -160,6 +161,12 @@ async function handle(svc, req, res, p, b, q) {
         const total = rki.length, pages = Math.max(1, Math.ceil(total / per));
         return send(res, 200, { data: rki.slice((page - 1) * per, page * per), pagination: { page, per_page: per, total, total_pages: pages, has_next: page < pages, has_prev: page > 1 } });
       }
+      if (p === '/recruitingki/v1/jobs/feed' && req.method === 'GET') {
+        if (need('jobs:read')) return;
+        const st = (q.get('status') || 'published').split(','), all = rkiJobs.filter((j) => st.includes(j.status || 'published'));
+        const page = Math.max(1, parseInt(q.get('page') || '1', 10)), per = Math.min(100, Math.max(1, parseInt(q.get('per_page') || '25', 10))), pages = Math.max(1, Math.ceil(all.length / per));
+        return send(res, 200, { data: all.slice((page - 1) * per, page * per), pagination: { page, per_page: per, total: all.length, total_pages: pages, has_next: page < pages, has_prev: page > 1 } });
+      }
       if (p === '/recruitingki/v1/webhooks' && req.method === 'POST') {
         if (need('webhooks:manage')) return;
         if (!b.url || !Array.isArray(b.events) || !b.events.length) return err(422, 'validation_error', 'url und events sind Pflicht');
@@ -223,6 +230,7 @@ http.createServer(async (req, res) => {
     return send(res, 200, { delivered_to_app: code });
   }
   if (p === '/__sim/recruitingki/applicants') { rki = b.applicants || []; return send(res, 200, { count: rki.length }); }
+  if (p === '/__sim/recruitingki/jobs') { rkiJobs = b.jobs || []; return send(res, 200, { count: rkiJobs.length }); }
   if (p === '/__sim/recruitingki/scopes') { rkiScopes = b.scopes || null; return send(res, 200, { scopes: rkiScopes }); }
   if (p === '/__sim/recruitingki/challenge') return send(res, 200, await rkiChallenge());
   if (p === '/__sim/recruitingki/push') {

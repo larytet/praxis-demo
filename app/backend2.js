@@ -243,6 +243,14 @@ var appsLoad = function () {
   BE.api('GET', '/api/applications').then(function (r) { BE.apps = r; BE.appsLoading = false; RM.render(); }).catch(function () { BE.appsLoading = false; BE.apps = []; });
 };
 var KIND = { application: ['Bewerbung', 'Application'], inquiry: ['Anfrage', 'Inquiry'], agency_or_spam: ['Agentur / Werbung', 'Agency / spam'], other: ['Sonstiges', 'Other'] };
+var PROF_FROM = { job: ['Stelle', 'job'], position: ['Position', 'position'], qualification: ['Qualifikation', 'qualification'], ad: ['Anzeige', 'ad'], answer: ['Antwort', 'answer'] };
+// the profession for accept: the suggestion is pre-selected, with where it came from; a person confirms or changes it
+var profPick = function (x) {
+  var e = x.extracted || {}, p = x.prof || '', from = PROF_FROM[e.prof_from];
+  var opt = function (v, l) { return '<option value="' + v + '"' + (p === v ? ' selected' : '') + '>' + l + '</option>'; };
+  return '<select id="ba-prof-' + x.id + '" style="width:auto" aria-label="' + h(L('Beruf', 'Profession')) + '">' + opt('', L('Beruf wählen', 'Choose profession')) + opt('doctor', L('Ärztin/Arzt', 'Doctor')) + opt('mfa', 'MFA') + '</select> ' +
+    (p && from ? '<div class="small muted prof-why">' + L('Vorschlag aus ', 'Suggested from ') + L(from[0], from[1]) + ': „' + h(e.prof_why || '') + '“</div>' : '');
+};
 BE.appsCard = function () {
   appsLoad(); var list = BE.apps || [];
   var rows = list.map(function (x) {
@@ -251,7 +259,7 @@ BE.appsCard = function () {
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof ? ' ' + U.tag(x.prof === 'mfa' ? 'MFA' : L('Ärztin/Arzt', 'Doctor'), '') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + h([e.specialty, e.town, e.languages].filter(Boolean).join(' · ')) + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
       (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
-      '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? (x.prof ? '' : '<select id="ba-prof-' + x.id + '" style="width:auto" aria-label="' + h(L('Beruf', 'Profession')) + '"><option value="">' + L('Beruf wählen', 'Choose profession') + '</option><option value="doctor">' + L('Ärztin/Arzt', 'Doctor') + '</option><option value="mfa">MFA</option></select> ') + U.btn(L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, 'sm') + ' ' : '') + U.btn(L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, 'sm ghost') + ' ' + U.btn(L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, 'sm ghost') + '</td></tr>';
+      '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + U.btn(L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, 'sm') + ' ' : '') + U.btn(L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, 'sm ghost') + ' ' + U.btn(L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, 'sm ghost') + '</td></tr>';
   }).join('');
   return '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
     '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
@@ -290,7 +298,7 @@ BE.rkiCard = function () {
   var ob = function (label, act, cls) { return '<button class="btn sm ' + (cls || '') + '" data-a="' + act + '"' + dis + '>' + label + '</button>'; };
   var hook = k.webhook_status ? U.tag(k.webhook_status === 'verified' ? L('Webhook aktiv', 'Webhook active') : L('Webhook: ', 'Webhook: ') + k.webhook_status, k.webhook_status === 'verified' ? 'ok' : 'warn') : U.tag(L('kein Webhook (Abruf alle ', 'no webhook (read every ') + (k.sync_minutes == null ? 15 : k.sync_minutes) + ' min)', '');
   var status = !BE.rkiSet ? '<span class="muted">…</span>' : k.connected
-    ? U.tag(k.last_error ? L('Fehler beim Lesen', 'Could not be read') : L('verbunden', 'connected'), k.last_error ? 'bad' : 'ok') + ' ' + L('Schlüssel ', 'Key ') + '<code>' + h(k.key_hint || '') + '</code> · ' + L('zuletzt gelesen: ', 'last read: ') + h(k.last_sync ? RM.fmtDT(k.last_sync) : '–') + ' · ' + L('übernommen: ', 'imported: ') + (k.imported || 0) + ' · ' + hook + (k.last_error ? '<div class="small">' + h(k.last_error) + '</div>' : '')
+    ? U.tag(k.last_error ? L('Fehler beim Lesen', 'Could not be read') : L('verbunden', 'connected'), k.last_error ? 'bad' : 'ok') + ' ' + L('Schlüssel ', 'Key ') + '<code>' + h(k.key_hint || '') + '</code> · ' + L('zuletzt gelesen: ', 'last read: ') + h(k.last_sync ? RM.fmtDT(k.last_sync) : '–') + ' · ' + L('übernommen: ', 'imported: ') + (k.imported || 0) + ' · ' + hook + (k.last_error ? '<div class="small">' + h(k.last_error) + '</div>' : '') + (k.jobs_error ? '<div class="small">' + U.tag(L('Stellen nicht lesbar', 'Jobs not readable'), 'warn') + ' ' + h(k.jobs_error) + L(' – der Beruf wird aus den anderen Feldern geraten.', ' – the profession is guessed from the other fields.') + '</div>' : '')
     : U.tag(L('nicht verbunden', 'not connected'), 'warn');
   return '<div class="card" id="set-rki"><h2>recruiting.ki</h2>' +
     '<p class="small muted">' + L('Bewerber aus recruiting.ki kommen als Vorschläge in „Antworten“. Nichts wird angelegt oder gesendet, bis eine Person entscheidet. Schlüssel anlegen: recruiting.ki → Einstellungen → Integrationen → Neuer API Key, nur mit der Berechtigung candidates:read (für den Webhook zusätzlich webhooks:manage). Der Schlüssel wird verschlüsselt auf dem Server gespeichert und nie wieder angezeigt.', 'Applicants from recruiting.ki arrive as proposals under "Replies". Nothing is created or sent until a person decides. Create a key: recruiting.ki → Settings → Integrations → New API key, with the permission candidates:read only (for the webhook also webhooks:manage). The key is stored encrypted on the server and never shown again.') + '</p>' +

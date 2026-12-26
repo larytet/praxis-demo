@@ -35,7 +35,8 @@ test('E2E-RKI-1 the key is owner only, stored encrypted and never shown; sync ne
   expect(await mailbox(request, 'bewerber1@mail.example')).toHaveLength(0);                                                    // nothing was sent
   const calls = await simLog(request, 'recruitingki');
   expect(calls.every((x: any) => x.headers.authorization === 'Bearer ' + KEY)).toBe(true);                                     // the key went out as a Bearer token
-  expect(calls.every((x: any) => x.path === '/recruitingki/v1/candidates' && x.query.per_page === '100')).toBe(true);           // the real endpoint, 100 a page
+  expect(calls.filter((x: any) => x.path === '/recruitingki/v1/candidates').every((x: any) => x.query.per_page === '100')).toBe(true);
+  expect(calls.every((x: any) => ['/recruitingki/v1/candidates', '/recruitingki/v1/jobs/feed'].includes(x.path))).toBe(true);           // the real endpoint, 100 a page
   expect((await call(request, 'GET', '/api/audit')).json.some((x: any) => x.action === 'rki_sync')).toBe(true);
 });
 
@@ -43,7 +44,7 @@ test('E2E-RKI-2 the same applicant is never stored twice: repeat sync, pages, an
   await setKey(request); await setHook(request);
   await feed(request, Array.from({ length: 250 }, (_, i) => applicant(i + 1)));                                                 // three pages of 100, until has_next is false
   expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json).toMatchObject({ ok: true, imported: 250, seen: 250 });
-  expect((await simLog(request, 'recruitingki')).length).toBe(3);
+  expect((await simLog(request, 'recruitingki')).filter((x: any) => x.path === '/recruitingki/v1/candidates').length).toBe(3);
   expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json).toMatchObject({ ok: true, imported: 0, seen: 250 });
   expect(await push(request, applicant(7))).toBe(200);                                                                          // the webhook for one already read
   expect((await inbox(request))).toHaveLength(250);
@@ -155,3 +156,38 @@ test('E2E-RKI-9 a recruiting.ki lead without a position is still an application;
   expect(shape.json.list['email']).toMatch(/^string, filled in 1 of 1$/);
   expect((await call(request, 'GET', '/api/recruitingki/shape', undefined, MANAGER)).status).toBe(403);
 });
+
+test('E2E-RKI-10 the profession is suggested from the job applied for, else the qualification, the ad or the Approbation answer; undecided rows catch up; without jobs:read the read still works @p1', async ({ request }) => {
+  await setKey(request);
+  const lead = (n: number, o: any) => applicant(n, { additional_data: {}, source: 'facebook_lead', ...o });
+  await feed(request, [
+    lead(1, { list_id: 'L-doc' }),                                                                                                 // job title via the applicant list
+    lead(2, { list_id: 'L-x', additional_data: { ki_bewertung: { job_id: 'J-mfa' } } }),                                         // job title via the AI rating's job id
+    lead(3, { list_id: 'L-none', additional_data: { meta: { campaign_name: 'MFA Neuss Frühjahr' } } }),                           // from the ad
+    lead(4, { list_id: 'L-none', additional_data: { answer_labels: { custom_haben_sie_eine_abgeschlossene_approbatio: 'Ja, in Deutschland' } } }),   // from the answer
+    lead(5, { list_id: 'L-none' }),                                                                                                // nothing to go on
+  ]);
+  await call(request, 'POST', '/api/recruitingki/sync', {});                                                                       // no jobs yet in the feed
+  let rows = await inbox(request); const by = (id: string) => rows.find((x: any) => x.ext_id === id);
+  expect(by('ap-1').prof || '').toBe(''); expect(by('ap-3')).toMatchObject({ prof: 'mfa', extracted: { prof_from: 'ad' } });
+  await request.post(SIM() + '/__sim/recruitingki/jobs', { data: { jobs: [
+    { id: 'J-doc', title: 'Assistenzarzt Innere Medizin (m/w/d)', status: 'published', apply: { list_id: 'L-doc' } },
+    { id: 'J-mfa', title: 'Medizinische Fachangestellte (m/w/d)', status: 'paused', apply: { list_id: 'L-mfa' } }] } });
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json).toMatchObject({ ok: true, imported: 0 });
+  rows = await inbox(request);
+  expect(by('ap-1')).toMatchObject({ prof: 'doctor', extracted: { prof_from: 'job', prof_why: 'Assistenzarzt Innere Medizin (m/w/d)' } });
+  expect(by('ap-1').text).toContain('Bewerbung als Assistenzarzt Innere Medizin');
+  expect(by('ap-2')).toMatchObject({ prof: 'mfa', extracted: { prof_from: 'job' } });                                            // a paused job counts too
+  expect(by('ap-4')).toMatchObject({ prof: 'doctor', extracted: { prof_from: 'answer' } });
+  expect(by('ap-5').prof || '').toBe('');
+  const feedCall = (await simLog(request, 'recruitingki')).find((x: any) => x.path === '/recruitingki/v1/jobs/feed');
+  expect(feedCall.query.status).toContain('closed');
+  await call(request, 'POST', `/api/applications/${by('ap-1').id}/accept`, { prof: 'mfa' });                                     // a person may overrule the suggestion
+  await request.post(SIM() + '/__sim/recruitingki/jobs', { data: { jobs: [] } });
+  await call(request, 'POST', '/api/recruitingki/sync', {});
+  expect(((await inbox(request)).find((x: any) => x.ext_id === 'ap-1'))).toMatchObject({ state: 'accepted' });                    // decided rows are left alone
+  await scopes(request, ['candidates:read']);
+  const ro = await call(request, 'POST', '/api/recruitingki/sync', {}); expect(ro.json.ok).toBe(true);
+  expect((await call(request, 'GET', '/api/recruitingki')).json.jobs_error).toContain('jobs:read');
+});
+

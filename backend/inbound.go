@@ -41,6 +41,9 @@ type inboundFacts struct {
 	Languages string   `json:"languages"`
 	Summary   string   `json:"summary"`
 	Missing   []string `json:"missing"`
+	// where a suggested profession came from (job, qualification, ad, answer) and the text it came from; a person confirms it
+	ProfFrom string `json:"prof_from,omitempty"`
+	ProfWhy  string `json:"prof_why,omitempty"`
 }
 
 // redactForModel removes what identifies the writer: addresses, numbers, links and every word of the name (NFR-15).
@@ -459,6 +462,9 @@ func (a *App) ingestInbound(r *Req, body map[string]any, source, ext string) Row
 		facts.Kind = "application"
 	}
 	prof := facts.Prof
+	if h := bs(body, "prof_hint"); h == "doctor" || h == "mfa" { // the source knows better than the text (e.g. the job applied for)
+		prof, facts.ProfFrom, facts.ProfWhy = h, bs(body, "prof_from"), bs(body, "prof_why")
+	}
 	if prof == "" {
 		prof = rulesFacts(text).Prof
 	}

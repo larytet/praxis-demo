@@ -268,6 +268,13 @@ the engine suggests switching that rule off.
   counts as an application, and accept asks for the profession (doctor or MFA)
   when the text gives none. `GET /api/recruitingki/shape` (owner) shows which
   fields the real records fill: names, types and counts, never values.
+  The profession is suggested from, in this order: the job applied for (the
+  applicant list or the job id, looked up in `GET /jobs/feed` over all
+  statuses; scope `jobs:read`), the position, the qualification, the ad
+  (campaign, ad set, ad name) and an answer about the Approbation. The row
+  shows the suggestion pre-selected with its source; a person confirms or
+  changes it. Undecided rows are brought up to date on every read. Not taken
+  over: CV data, date of birth, nationality, salary, ad ids.
 - SET-17 **Job ad channels [P1 simulated].** A list of places where a role's ad
   can be published, separate from the sources where people are searched
   (SET-2): Indeed and StepStone (paid, partner interfaces), Google Jobs (free,

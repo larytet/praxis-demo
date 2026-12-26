@@ -5,7 +5,9 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -28,13 +30,107 @@ import (
 // every event is refused.
 const rkiSource = "recruiting.ki"
 
-// rkiApplicantBody turns one candidate of the vendor into the body of an inbound message. The list has no free text, so the text is built
-// from the position, the town and the vendor's own source; an optional custom field "nachricht" or "message" is added when the funnel sets one.
-func rkiApplicantBody(m map[string]any) map[string]any {
+// rkiJobs maps an applicant list id and a job id to the job title (GET /jobs/feed, all statuses; scope jobs:read).
+type rkiJobs map[string]string
+
+func (a *App) rkiLoadJobs(r *Req) (rkiJobs, error) {
+	jobs := rkiJobs{}
+	for page := 1; page <= 5; page++ {
+		res, err := a.adapters.do(r.Ctx, "recruitingki", fmt.Sprintf("jobs%d", page), "GET", fmt.Sprintf("%s/jobs/feed?status=draft,active,published,internal,paused,closed&per_page=100&page=%d", a.adapters.base["recruitingki"], page), nil)
+		if err != nil {
+			return jobs, err
+		}
+		if res.Status >= 300 {
+			return jobs, rkiErr(res, "jobs:read")
+		}
+		items := list(res.JSON["data"])
+		for _, j := range items {
+			t := strings.TrimSpace(bs(j, "title"))
+			if t == "" {
+				continue
+			}
+			if id := bs(j, "id"); id != "" {
+				jobs[id] = t
+			}
+			if ap, ok := j["apply"].(map[string]any); ok && bs(ap, "list_id") != "" {
+				jobs[bs(ap, "list_id")] = t
+			}
+		}
+		pg, _ := res.JSON["pagination"].(map[string]any)
+		if len(items) == 0 || pg["has_next"] != true {
+			break
+		}
+	}
+	return jobs, nil
+}
+
+// rkiJobTitle finds the job a candidate applied for: its applicant list, else the job id in the vendor's AI rating.
+func rkiJobTitle(m map[string]any, jobs rkiJobs) string {
+	if t := jobs[bs(m, "list_id")]; t != "" {
+		return t
+	}
 	ad, _ := m["additional_data"].(map[string]any)
+	for _, k := range []string{"ki_bewertung", "ki_match_score"} {
+		if o, ok := ad[k].(map[string]any); ok {
+			if t := jobs[bs(o, "job_id")]; t != "" {
+				return t
+			}
+		}
+	}
+	return ""
+}
+
+// rkiProfGuess suggests doctor or MFA, most reliable source first: the job title, the qualification, the ad, an answer about the
+// Approbation. It returns the profession, where it came from and the text it came from. A person confirms it on accept.
+func rkiProfGuess(m map[string]any, jobs rkiJobs) (prof, from, why string) {
+	ad, _ := m["additional_data"].(map[string]any)
+	meta, _ := ad["meta"].(map[string]any)
+	var adText []string
+	for _, k := range []string{"campaign_name", "adset_name", "ad_name"} {
+		if t := strings.TrimSpace(bs(meta, k)); t != "" {
+			adText = append(adText, t)
+		}
+	}
+	for _, c := range [][2]string{{"job", rkiJobTitle(m, jobs)}, {"position", strings.TrimSpace(bs(ad, "position"))}, {"qualification", strings.TrimSpace(bs(ad, "qualification"))}, {"ad", strings.Join(adText, " / ")}} {
+		if c[1] == "" {
+			continue
+		}
+		if p := rulesFacts(c[1]).Prof; p != "" {
+			return p, c[0], c[1]
+		}
+	}
+	if al, ok := ad["answer_labels"].(map[string]any); ok { // "Haben Sie eine abgeschlossene Approbation?" answered yes: a doctor
+		keys := make([]string, 0, len(al))
+		for k := range al {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if strings.Contains(k, "approb") && strings.HasPrefix(fold(bs(al, k)), "ja") {
+				return "doctor", "answer", "Approbation: " + bs(al, k)
+			}
+		}
+	}
+	return "", "", ""
+}
+
+// rkiApplicantBody turns one candidate of the vendor into the body of an inbound message. The vendor has no free text, so the text is built
+// from the job applied for, the qualification, the ad, the town and the vendor's own source; a custom field "nachricht" or "message" is
+// added when the funnel sets one. Personal details the vendor also holds (date of birth, nationality, CV data, salary) are left out.
+func rkiApplicantBody(m map[string]any, jobs rkiJobs) map[string]any {
+	ad, _ := m["additional_data"].(map[string]any)
+	meta, _ := ad["meta"].(map[string]any)
 	var parts []string
-	if pos := strings.TrimSpace(bs(ad, "position")); pos != "" {
+	if t := rkiJobTitle(m, jobs); t != "" {
+		parts = append(parts, "Bewerbung als "+t+".")
+	} else if pos := strings.TrimSpace(bs(ad, "position")); pos != "" {
 		parts = append(parts, "Bewerbung als "+pos+".")
+	}
+	if q := strings.TrimSpace(bs(ad, "qualification")); q != "" {
+		parts = append(parts, "Qualifikation: "+q+".")
+	}
+	if c := strings.TrimSpace(bs(meta, "campaign_name")); c != "" {
+		parts = append(parts, "Anzeige: "+c+".")
 	}
 	if loc := strings.TrimSpace(bs(m, "location")); loc != "" {
 		parts = append(parts, "Ort: "+loc+".")
@@ -48,7 +144,9 @@ func rkiApplicantBody(m map[string]any) map[string]any {
 	if src := strings.TrimSpace(bs(m, "source")); src != "" {
 		parts = append(parts, "(Quelle bei recruiting.ki: "+src+")")
 	}
-	return map[string]any{"kind_hint": "application", "text": strings.Join(parts, "\n"), "channel": "web", "from_name": bs(m, "name"), "from_email": bs(m, "email"), "from_mobile": bs(m, "phone")}
+	prof, from, why := rkiProfGuess(m, jobs)
+	return map[string]any{"kind_hint": "application", "prof_hint": prof, "prof_from": from, "prof_why": why,
+		"text": strings.Join(parts, "\n"), "channel": "web", "from_name": bs(m, "name"), "from_email": bs(m, "email"), "from_mobile": bs(m, "phone")}
 }
 
 func (a *App) rkiKeyOn() bool { return a.cred("RECRUITINGKI_TOKEN", "") != "" }
@@ -74,6 +172,12 @@ const rkiMaxPages = 20 // 2,000 applicants a read; the vendor allows 100 request
 func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 	// stored before every recruiting.ki applicant counted as an application: put those right (only undecided ones)
 	a.run("UPDATE inbound SET kind='application' WHERE source=? AND kind='other' AND state='new'", rkiSource)
+	jobs, jerr := a.rkiLoadJobs(r) // without jobs:read the profession is guessed from the other fields; the status says why
+	if jerr != nil {
+		a.setSetting("rki_jobs_error", jerr.Error())
+	} else {
+		a.setSetting("rki_jobs_error", "")
+	}
 	for page := 1; page <= rkiMaxPages; page++ {
 		res, e := a.adapters.do(r.Ctx, "recruitingki", fmt.Sprintf("page%d", page), "GET", fmt.Sprintf("%s/candidates?page=%d&per_page=100&sort=created_at&order=desc", a.adapters.base["recruitingki"], page), nil)
 		if e != nil {
@@ -89,7 +193,7 @@ func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 				continue
 			}
 			seen++
-			if a.rkiTake(r, m) {
+			if a.rkiTake(r, m, jobs) {
 				imported++
 			}
 		}
@@ -102,12 +206,27 @@ func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 }
 
 // rkiTake stores one vendor candidate as a proposal unless it is known already. It reports whether a new proposal was made.
-func (a *App) rkiTake(r *Req, m map[string]any) bool {
+func (a *App) rkiTake(r *Req, m map[string]any, jobs rkiJobs) bool {
 	id := bs(m, "id")
-	if a.exists("SELECT 1 FROM inbound WHERE source=? AND ext_id=?", rkiSource, id) {
+	body := rkiApplicantBody(m, jobs)
+	if old := a.one("SELECT id, state, extracted FROM inbound WHERE source=? AND ext_id=?", rkiSource, id); old != nil {
+		if str(old, "state") == "new" { // not decided yet: bring the text and the suggested profession up to date
+			var f map[string]any
+			json.Unmarshal([]byte(str(old, "extracted")), &f)
+			if f == nil {
+				f = map[string]any{}
+			}
+			if p := bs(body, "prof_hint"); p != "" {
+				f["prof"], f["prof_from"], f["prof_why"] = p, body["prof_from"], body["prof_why"]
+				ex, _ := json.Marshal(f)
+				a.run("UPDATE inbound SET text=?, prof=?, extracted=? WHERE id=? AND state='new'", body["text"], p, string(ex), num(old, "id"))
+			} else {
+				a.run("UPDATE inbound SET text=? WHERE id=? AND state='new'", body["text"], num(old, "id"))
+			}
+		}
 		return false
 	}
-	out := a.ingestInbound(r, rkiApplicantBody(m), rkiSource, id)
+	out := a.ingestInbound(r, body, rkiSource, id)
 	return out["duplicate"] == nil && out["id"] != nil
 }
 
@@ -217,8 +336,8 @@ func (a *App) routesRecruitingKi() []route {
 	add("GET", "/api/recruitingki", ANY, func(r *Req) any {
 		out := Row{"connected": a.rkiKeyOn(), "base": a.adapters.base["recruitingki"], "webhook_secret_set": a.cred("RECRUITINGKI_WEBHOOK_SECRET", "") != "",
 			"webhook_id": a.settingStr("rki_webhook_id", ""), "webhook_status": a.settingStr("rki_webhook_status", ""),
-			"sync_minutes": a.settingInt("rki_sync_minutes", 15),
-			"imported":     a.count("SELECT COUNT(*) n FROM inbound WHERE source=?", rkiSource)}
+			"sync_minutes": a.settingInt("rki_sync_minutes", 15), "jobs_error": a.settingStr("rki_jobs_error", ""),
+			"imported": a.count("SELECT COUNT(*) n FROM inbound WHERE source=?", rkiSource)}
 		if sc := a.one("SELECT last4 FROM secret WHERE name='RECRUITINGKI_TOKEN'"); sc != nil {
 			out["key_hint"] = "…" + str(sc, "last4") // the key itself is never returned (NFR-8)
 		}
@@ -340,7 +459,7 @@ func (a *App) routesRecruitingKi() []route {
 		if id == "" {
 			bad(400, "data.id is missing")
 		}
-		out := a.ingestInbound(r, rkiApplicantBody(data), rkiSource, id)
+		out := a.ingestInbound(r, rkiApplicantBody(data, nil), rkiSource, id) // the next read adds the job title
 		return Row{"id": out["id"], "state": out["state"], "duplicate": out["duplicate"] == true}
 	})
 	return rs
