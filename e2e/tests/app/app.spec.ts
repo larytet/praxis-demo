@@ -410,6 +410,31 @@ test('APP-32 unsolicited applications: paste a message, the proposal is shown, a
   expect((await call(request, 'GET', '/api/messages?state=sent')).json.some((m: any) => m.kind === 'ack')).toBe(false);                  // nothing sent
 });
 
+test('APP-34 recruiting.ki on the Settings page: the owner saves the key (tested at once, never shown), sets up the webhook, changes the interval and removes the key; a manager only sees the status @p1', async ({ page, request }) => {
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [{ id: 'ap-9', name: 'Testbewerberin Neun', email: 'neun@mail.example', location: 'Neuss', source: 'Facebook', additional_data: { position: 'MFA (m/w/d)' } }] } });
+  await open(page); await go(page, 'settings');
+  const card = page.locator('#set-rki'); await expect(card).toContainText(/not connected|nicht verbunden/);
+  await card.locator('#rki-key').fill('wrong-key'); await card.locator('[data-a="bRkiKey"]').click();
+  await expect(toast(page)).toContainText(/could not be read|konnte nicht gelesen/);                                           // saved, but the test read failed
+  await expect(card.locator('#rki-status')).toContainText(/refused/);
+  await card.locator('#rki-key').fill('rki-test-key'); await card.locator('[data-a="bRkiKey"]').click();
+  await expect(toast(page)).toContainText(/read: 1 new|gelesen: 1 neu/);
+  await expect(card.locator('#rki-status')).toContainText(/connected|verbunden/); await expect(card.locator('#rki-status')).toContainText('…-key');
+  await expect(card.locator('#rki-key')).toHaveValue('');                                                                       // the key is not kept in the page
+  expect(await page.content()).not.toContain('rki-test-key');
+  await card.locator('[data-a="bRkiHook"]').click(); await expect(toast(page)).toContainText(/verified/);
+  await expect(card.locator('#rki-status')).toContainText(/Webhook active|Webhook aktiv/);
+  await card.locator('#rki-mins').fill('30'); await card.locator('[data-a="bRkiMins"]').click(); await expect(toast(page)).toContainText(/Saved|Gespeichert/);
+  expect((await call(request, 'GET', '/api/recruitingki')).json.sync_minutes).toBe(30);
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload(); await go(page, 'settings');
+  await expect(page.locator('#set-rki #rki-status')).toContainText(/connected|verbunden/);
+  await expect(page.locator('#set-rki #rki-key')).toBeDisabled(); await expect(page.locator('#set-rki [data-a="bRkiDel"]')).toBeDisabled();
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), OWNER); await page.reload(); await go(page, 'settings');
+  await page.locator('#set-rki [data-a="bRkiDel"]').click(); await expect(toast(page)).toContainText(/Key removed|Schlüssel entfernt/);
+  await expect(page.locator('#set-rki')).toContainText(/not connected|nicht verbunden/);
+  expect((await call(request, 'GET', '/api/recruitingki')).json.connected).toBe(false);
+});
+
 test('APP-33 recruiting.ki: the Replies page shows the connection, "Read now" brings its applicants in as proposals with the source, a refused key shows the error @p1', async ({ page, request }) => {
   await open(page); await go(page, 'replies');
   await expect(page.locator('#rki-line')).toHaveCount(0);                                                                    // no key: no line

@@ -275,4 +275,39 @@ RM.ACT.bAppAccept = function (el) {
 };
 RM.ACT.bAppDismiss = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/dismiss', { reason: el.dataset.r }), L('Abgelehnt, es wird nichts gesendet', 'Dismissed, nothing is sent')); };
 
+
+/* ---------- recruiting.ki connection (Settings page, spec SET-16): key, test, webhook, interval. Owner changes, everyone sees the status. */
+BE.rkiSet = null;
+var rkiLoad = function () {
+  if (!BE.token || BE.rkiSet || BE.rkiLoading) return; BE.rkiLoading = true;
+  BE.api('GET', '/api/recruitingki').then(function (k) { BE.rkiSet = k; BE.rki = k; BE.rkiLoading = false; RM.render(); }).catch(function () { BE.rkiLoading = false; BE.rkiSet = {}; });
+};
+BE.rkiCard = function () {
+  rkiLoad(); var k = BE.rkiSet || {}, own = BE.data && BE.data.state.user.role === 'owner';
+  var dis = own ? '' : ' disabled title="' + h(L('Nur der Inhaber', 'Owner only')) + '"';
+  var ob = function (label, act, cls) { return '<button class="btn sm ' + (cls || '') + '" data-a="' + act + '"' + dis + '>' + label + '</button>'; };
+  var hook = k.webhook_status ? U.tag(k.webhook_status === 'verified' ? L('Webhook aktiv', 'Webhook active') : L('Webhook: ', 'Webhook: ') + k.webhook_status, k.webhook_status === 'verified' ? 'ok' : 'warn') : U.tag(L('kein Webhook (Abruf alle ', 'no webhook (read every ') + (k.sync_minutes == null ? 15 : k.sync_minutes) + ' min)', '');
+  var status = !BE.rkiSet ? '<span class="muted">…</span>' : k.connected
+    ? U.tag(k.last_error ? L('Fehler beim Lesen', 'Could not be read') : L('verbunden', 'connected'), k.last_error ? 'bad' : 'ok') + ' ' + L('Schlüssel ', 'Key ') + '<code>' + h(k.key_hint || '') + '</code> · ' + L('zuletzt gelesen: ', 'last read: ') + h(k.last_sync ? RM.fmtDT(k.last_sync) : '–') + ' · ' + L('übernommen: ', 'imported: ') + (k.imported || 0) + ' · ' + hook + (k.last_error ? '<div class="small">' + h(k.last_error) + '</div>' : '')
+    : U.tag(L('nicht verbunden', 'not connected'), 'warn');
+  return '<div class="card" id="set-rki"><h2>recruiting.ki</h2>' +
+    '<p class="small muted">' + L('Bewerber aus recruiting.ki kommen als Vorschläge in „Antworten“. Nichts wird angelegt oder gesendet, bis eine Person entscheidet. Schlüssel anlegen: recruiting.ki → Einstellungen → Integrationen → Neuer API Key, nur mit der Berechtigung candidates:read (für den Webhook zusätzlich webhooks:manage). Der Schlüssel wird verschlüsselt auf dem Server gespeichert und nie wieder angezeigt.', 'Applicants from recruiting.ki arrive as proposals under "Replies". Nothing is created or sent until a person decides. Create a key: recruiting.ki → Settings → Integrations → New API key, with the permission candidates:read only (for the webhook also webhooks:manage). The key is stored encrypted on the server and never shown again.') + '</p>' +
+    '<div id="rki-status" style="margin:8px 0">' + status + '</div>' +
+    '<div class="row"><input type="password" id="rki-key" autocomplete="off" placeholder="rki_live_…" style="flex:1"' + dis + '>' + ob(k.connected ? L('Schlüssel ersetzen', 'Replace key') : L('Speichern und testen', 'Save and test'), 'bRkiKey', 'pri') + '</div>' +
+    '<div class="row" style="margin-top:8px">' + (k.connected ? U.btn(L('Jetzt lesen', 'Read now'), 'bRkiSync', {}, 'sm') + ' ' + ob(L('Webhook einrichten', 'Set up webhook'), 'bRkiHook') + ' ' + ob(L('Schlüssel entfernen', 'Remove key'), 'bRkiDel', 'danger') : '') +
+    '<label class="small" style="margin-left:auto">' + L('Abruf alle (Minuten, 0 = aus)', 'Read every (minutes, 0 = off)') + ' <input type="number" id="rki-mins" min="0" max="1440" style="width:70px" value="' + h(String(k.sync_minutes == null ? 15 : k.sync_minutes)) + '"' + dis + '></label>' + ob(L('Übernehmen', 'Apply'), 'bRkiMins', 'ghost') + '</div></div>';
+};
+var rkiRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast(r && r.ok === false ? 'bad' : 'ok', typeof msg === 'function' ? msg(r) : msg); BE.rkiSet = null; BE.apps = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); BE.rkiSet = null; RM.render(); }); };
+RM.ACT.bRkiKey = function () {
+  var v = val('rki-key'); if (!v) return RM.toast('warn', L('Bitte den Schlüssel einfügen', 'Please paste the key'));
+  var el = document.getElementById('rki-key'); if (el) el.value = '';
+  rkiRefresh(BE.api('PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: v }).then(function () { return BE.api('POST', '/api/recruitingki/sync', {}); }),
+    function (r) { return r.ok ? L('Gespeichert. recruiting.ki gelesen: ', 'Saved. recruiting.ki read: ') + r.imported + L(' neu', ' new') : L('Gespeichert, aber recruiting.ki konnte nicht gelesen werden: ', 'Saved, but recruiting.ki could not be read: ') + r.error; });
+};
+RM.ACT.bRkiHook = function () { rkiRefresh(BE.api('POST', '/api/recruitingki/webhook', {}), function (r) { return L('Webhook eingerichtet: ', 'Webhook set up: ') + r.verification_status; }); };
+RM.ACT.bRkiDel = function () { rkiRefresh(BE.api('DELETE', '/api/secrets/RECRUITINGKI_TOKEN'), L('Schlüssel entfernt. recruiting.ki wird nicht mehr gelesen.', 'Key removed. recruiting.ki is no longer read.')); };
+RM.ACT.bRkiMins = function () { var m = parseInt(val('rki-mins'), 10); if (isNaN(m) || m < 0) return; rkiRefresh(BE.api('POST', '/api/settings', { rki_sync_minutes: m }), L('Gespeichert', 'Saved')); };
+var st0 = RM.V.settings;
+RM.V.settings = function () { var out = st0.apply(this, arguments); return BE.token && BE.data ? BE.rkiCard() + out : out; };
+
 })();

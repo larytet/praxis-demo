@@ -165,7 +165,8 @@ func (a *App) routesRecruitingKi() []route {
 	add("GET", "/api/recruitingki", ANY, func(r *Req) any {
 		out := Row{"connected": a.rkiKeyOn(), "base": a.adapters.base["recruitingki"], "webhook_secret_set": a.cred("RECRUITINGKI_WEBHOOK_SECRET", "") != "",
 			"webhook_id": a.settingStr("rki_webhook_id", ""), "webhook_status": a.settingStr("rki_webhook_status", ""),
-			"imported": a.count("SELECT COUNT(*) n FROM inbound WHERE source=?", rkiSource)}
+			"sync_minutes": a.settingInt("rki_sync_minutes", 15),
+			"imported":     a.count("SELECT COUNT(*) n FROM inbound WHERE source=?", rkiSource)}
 		if sc := a.one("SELECT last4 FROM secret WHERE name='RECRUITINGKI_TOKEN'"); sc != nil {
 			out["key_hint"] = "…" + str(sc, "last4") // the key itself is never returned (NFR-8)
 		}

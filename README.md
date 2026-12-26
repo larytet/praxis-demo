@@ -88,7 +88,7 @@ Tests in `e2e/tests/real` skip themselves when their key is missing and cap spen
 
 ### The backend-connected UI (`app/`)
 
-`app/` is a clone of the mock, wired to the backend. `recruiting-engine/` (the GitHub Pages mock) is left untouched. In `app/`, **Contact (people, register check, publications, appointments), Roles (details and candidate matching), Replies, Decisions & rules (including the AI-model switch), Contracts (owner only) and Usage** read and write through the API (`app/backend.js`). The other pages (overview, search, ads, interview to start, metrics, settings) are still the simulated mock and say so on screen. Open it at `/app/` on the same host as the API and sign in with the owner or manager token. Behind Caddy `/` redirects there. On GitHub Pages `app/` has no backend, so use it only with a running backend.
+`app/` is a clone of the mock, wired to the backend. `recruiting-engine/` (the GitHub Pages mock) is left untouched. In `app/`, **Contact (people, register check, publications, appointments), Roles (details and candidate matching), Replies, Decisions & rules (including the AI-model switch), Contracts (owner only) and Usage** read and write through the API (`app/backend.js`). The Settings page has one real card, recruiting.ki (key, test, webhook, read interval; `app/backend2.js`). The other pages (overview, search, ads, interview to start, metrics, the rest of settings) are still the simulated mock and say so on screen. Open it at `/app/` on the same host as the API and sign in with the owner or manager token. Behind Caddy `/` redirects there. On GitHub Pages `app/` has no backend, so use it only with a running backend.
 
 ### Run the backend locally
 

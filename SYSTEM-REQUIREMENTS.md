@@ -259,7 +259,10 @@ the engine suggests switching that rule off.
   `X-Webhook-Signature` (HMAC-SHA256 over timestamp and body) does not match.
   Still **assumed**: the name of the timestamp header (`X-Webhook-Timestamp`) and
   the event body (`{event, data}`); check them with the vendor's test event.
-  A read-only key (`candidates:read` only) is enough for polling.
+  A read-only key (`candidates:read` only) is enough for polling. In `app/`
+  the Settings page has a recruiting.ki card: the owner pastes the key (it is
+  tested at once and never shown again), sets up the webhook, changes the read
+  interval and removes the key; other users see the status only.
 - SET-17 **Job ad channels [P1 simulated].** A list of places where a role's ad
   can be published, separate from the sources where people are searched
   (SET-2): Indeed and StepStone (paid, partner interfaces), Google Jobs (free,
