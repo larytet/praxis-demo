@@ -29,7 +29,7 @@ var NAV = [
 var DEPTH = {high:['hoch', 'deep'], med:['mittel', 'medium'], low:['leicht', 'light']};
 
 function nav() {
-  var S = RM.S, badge = {replies:S.replies.filter(function (r) { return !r.done; }).length, contact:RM.due().length, decisions:S.suggestions.filter(function (s) { return s.status === 'open'; }).length, search:S.dups.filter(function (d) { return d.status === 'open'; }).length};
+  var S = RM.S, badge = RM.navBadges ? RM.navBadges() : {replies:S.replies.filter(function (r) { return !r.done; }).length, contact:RM.due().length, decisions:S.suggestions.filter(function (s) { return s.status === 'open'; }).length, search:S.dups.filter(function (d) { return d.status === 'open'; }).length};
   return '<nav class="nav" aria-label="Navigation">' + NAV.map(function (n) {
     if (n[0] === '_g') return '<div class="grp">' + h(RM.T(n[1])) + '</div>';
     return '<button data-a="nav" data-v="' + n[0] + '" class="' + (S.view === n[0] ? 'on' : '') + '"><span>' + h(RM.T(n[1])) + (badge[n[0]] ? ' <span class="tag bad">' + badge[n[0]] + '</span>' : '') + '</span>' + (n[2] ? '<span class="depth" title="' + h(L('Tiefe im Mock', 'Depth in the mock')) + '">' + h(RM.T(DEPTH[n[2]])) + '</span>' : '') + '</button>';

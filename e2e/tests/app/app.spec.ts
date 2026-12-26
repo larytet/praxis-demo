@@ -445,6 +445,20 @@ test('APP-37 every button has a tooltip; it shows ABOVE the button on hover and 
   await page.locator('#set-rki [data-a="bRkiKey"]').hover(); await expect(box).toContainText(/verschlüsselt/);
 });
 
+test('APP-38 menu badges count the server to-dos, not the browser sample data, and match the page headings @p1', async ({ page, request }) => {
+  const badge = (v: string) => page.locator(`nav [data-v="${v}"] .tag`);
+  await open(page);
+  for (const v of ['contact', 'replies', 'decisions', 'search']) await expect(badge(v)).toHaveCount(0);                     // empty server: no badges, whatever the sample data holds
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_email: 'eins@mail.example', from_name: 'Testbewerberin Eins' });
+  const two = await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Düsseldorf.', from_email: 'zwei@mail.example', from_name: 'Testbewerberin Zwei' });
+  await page.reload(); await page.waitForLoadState('networkidle');
+  await expect(badge('replies')).toHaveText('2');
+  await call(request, 'POST', `/api/applications/${two.json.id}/accept`, {});                                                     // makes a thank-you draft
+  await go(page, 'contact');
+  await expect(badge('replies')).toHaveText('1'); await expect(badge('contact')).toHaveText('1');
+  await tab(page, 'contact', 'approval'); await expect(page.locator('#approval h2')).toContainText('(1)');                                                              // same number as the heading
+});
+
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
   await page.goto(URL);
   const tok = page.locator('#btoken'), eye = page.locator('[data-eye="btoken"]');

@@ -435,4 +435,17 @@ document.addEventListener('click', tipHide, true);
 window.addEventListener('scroll', tipHide, true);
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') tipHide(); });
 
+
+/* ---------- menu badges: to-do counts from the server, the same lists the page headings count (not the browser's sample data) */
+RM.navBadges = function () {
+  var D = BE.data; if (!BE.token || !D) return {};
+  var n = function (l, f) { return (l || []).filter(f).length; };
+  return {
+    contact: n(D.msgs, function (m) { return m.state === 'draft'; }) + n(D.tasks, function (t) { return t.kind === 'follow_up'; }) + n(D.cands, function (c) { return c.state === 'verify' || c.state === 'invalid_contact'; }),
+    replies: n(D.tasks, function (t) { return t.kind === 'review_reply' || t.kind === 'review_ooo'; }) + n(D.apps, function (x) { return x.state === 'new'; }),
+    decisions: n(D.suggestions, function (s) { return s.state === 'open'; }),
+    search: (D.dups || []).length
+  };
+};
+
 })();

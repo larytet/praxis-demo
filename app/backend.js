@@ -20,12 +20,12 @@ BE.seq = 0;
 BE.sync = function (keep) {
   var mine = ++BE.seq;
   var g = function (p) { return BE.api('GET', p); };
-  return Promise.all([g('/api/state'), g('/api/candidates'), g('/api/positions'), g('/api/messages'), g('/api/tasks'), g('/api/replies'), g('/api/suggestions'), g('/api/rules'), g('/api/decisions'), g('/api/usage'), g('/api/alerts'), g('/api/appointments'), BE.api('GET', '/api/contracts').catch(function () { return null; }), g('/api/templates'), g('/api/rules/stats'), g('/api/offers'), g('/api/usage/invoices'), g('/api/prices'), BE.api('GET', '/api/users').catch(function () { return null; })]).then(function (r) {
+  return Promise.all([g('/api/state'), g('/api/candidates'), g('/api/positions'), g('/api/messages'), g('/api/tasks'), g('/api/replies'), g('/api/suggestions'), g('/api/rules'), g('/api/decisions'), g('/api/usage'), g('/api/alerts'), g('/api/appointments'), BE.api('GET', '/api/contracts').catch(function () { return null; }), g('/api/templates'), g('/api/rules/stats'), g('/api/offers'), g('/api/usage/invoices'), g('/api/prices'), BE.api('GET', '/api/users').catch(function () { return null; }), BE.api('GET', '/api/applications').catch(function () { return []; }), BE.api('GET', '/api/duplicates').catch(function () { return []; })]).then(function (r) {
     if (mine !== BE.seq) return;
     var skip = {}; (Array.isArray(keep) ? keep : []).forEach(function (id) { skip[id] = 1; });
     var snap = {}; if (keep) document.querySelectorAll('input[id],textarea[id],select[id]').forEach(function (e) { snap[e.id] = e.type === 'checkbox' ? e.checked : e.value; });
     var focusId = keep && document.activeElement ? document.activeElement.id : '';
-    BE.data = { state: r[0], cands: r[1], positions: r[2], msgs: r[3], tasks: r[4], replies: r[5], suggestions: r[6], rules: r[7], decisions: r[8], usage: r[9], alerts: r[10], appts: r[11], contracts: r[12], templates: r[13], stats: r[14], offers: r[15], invoices: r[16], prices: r[17], users: r[18] };
+    BE.data = { state: r[0], cands: r[1], positions: r[2], msgs: r[3], tasks: r[4], replies: r[5], suggestions: r[6], rules: r[7], decisions: r[8], usage: r[9], alerts: r[10], appts: r[11], contracts: r[12], templates: r[13], stats: r[14], offers: r[15], invoices: r[16], prices: r[17], users: r[18], apps: r[19] || [], dups: r[20] || [] };
     BE.err = '';
     RM.S.alerts = r[10].map(function (a) { return { id: 'b' + a.id, read: !!a.read, de: a.text, en: a.text, t: a.created_at, tone: a.kind === 'positive_reply' ? 'ok' : 'warn', view: a.kind === 'positive_reply' ? 'replies' : 'contact' }; });
     RM.render();
