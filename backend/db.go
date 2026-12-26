@@ -197,8 +197,9 @@ func migrate(db *sql.DB) error {
 // so the previous build still opens the file and going back stays possible. Anything else (a new table, a changed column, data
 // rewritten) is a numbered migration above, which older code refuses on purpose (OPS-2).
 var additive = []struct{ table, column, decl string }{
-	{"inbound", "rki_status", "TEXT"},    // INB-13: the last pipeline_status read from recruiting.ki; our own state stays in inbound.state
-	{"inbound", "rki_status_at", "TEXT"}, // INB-13: when that status was read
+	{"inbound", "rki_status", "TEXT"},      // INB-13: the last pipeline_status read from recruiting.ki; our own state stays in inbound.state
+	{"inbound", "rki_status_at", "TEXT"},   // INB-13: when that status was read
+	{"inbound", "rki_status_type", "TEXT"}, // INB-13: the stage type there (default, hired, rejected), when known
 }
 
 func addColumns(db *sql.DB) error {

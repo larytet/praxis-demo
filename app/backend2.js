@@ -317,10 +317,11 @@ var iconBtn = function (icon, label, act, data, tipExtra, pre) {
 var RKI_ST = { neu: ['Neu', 'New', 'info'], 'new': ['Neu', 'New', 'info'], interview: ['Interview', 'Interview', 'info'], eingestellt: ['Eingestellt', 'Hired', 'ok'], hired: ['Eingestellt', 'Hired', 'ok'],
   abgelehnt: ['Abgelehnt', 'Rejected', 'bad'], rejected: ['Abgelehnt', 'Rejected', 'bad'] };
 var rkiKey = function (x) { return String(x && x.rki_status || '').trim().toLowerCase(); };
-BE.rkiRejected = function (x) { var k = rkiKey(x); return x && x.source === 'recruiting.ki' && (k === 'abgelehnt' || k === 'rejected'); };
+BE.rkiRejected = function (x) { var k = rkiKey(x); return !!x && x.source === 'recruiting.ki' && (x.rki_status_type === 'rejected' || k === 'abgelehnt' || k === 'rejected'); };
 var rkiStTag = function (x) {
   if (!x.rki_status) return '';
   var m = RKI_ST[rkiKey(x)], t = m ? L(m[0], m[1]) : x.rki_status;
+  if (!m && x.rki_status_type === 'rejected') m = ['', '', 'bad']; else if (!m && x.rki_status_type === 'hired') m = ['', '', 'ok'];   // a custom stage: its own name, coloured by its type
   var tip = L('Status in recruiting.ki, gelesen am ', 'Status in recruiting.ki, read at ') + (x.rki_status_at ? RM.fmtDT(x.rki_status_at) : '–');
   return ' <span class="tag rkist ' + (m ? m[2] : '') + '" tabindex="0" data-rkist="' + h(rkiKey(x)) + '" title="' + h(tip) + '" aria-label="' + h('recruiting.ki: ' + t + '. ' + tip) + '">' + h(t) + '</span>';
 };

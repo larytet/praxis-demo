@@ -115,7 +115,7 @@ not from the database or the image. The API never returns a full key.
 Migrations: numbered SQL files applied at start inside one transaction. The app refuses to start when
 the schema is newer than the code. Additive columns (nullable, never read by older code, list `additive`
 in db.go) are added at start when missing, without a new schema version: the previous build still opens
-the file, so going back stays possible. The recruiting.ki status (INB-13) is the first such pair.
+the file, so going back stays possible. The recruiting.ki status (INB-13: status, type, time) is the first such set.
 
 ## 4. Mapping the mock to the backend
 

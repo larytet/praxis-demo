@@ -100,3 +100,32 @@ test('E2E-RKS-4 the stage_changed webhook updates the status only; it creates no
   expect((await simLog(request, 'recruitingki')).filter((x: any) => x.path.endsWith('/candidates')).length).toBeLessThanOrEqual(1 + 3 + 3);   // within the vendor's rate limit
   void mkCandidate;
 });
+
+test('E2E-RKS-5 a pipeline_status that is a stage id becomes the stage name and type, read once from the processes; without the permission the id stays as it is @p1', async ({ request }) => {
+  await setup(request);
+  const S_REJ = '764705ab-503c-45cd-b7d0-6078a51e89ea', S_HIRED = '26ddfa8f-9e2d-4c5d-9a72-aee4963bec33', S_OTHER = '0e921496-ed26-4077-9a08-1e051265d84b';
+  const P = 'aaaaaaaa-1111-4222-8333-444444444444';
+  await request.post(SIM() + '/__sim/recruitingki/processes', { data: { processes: [{ id: P, titel: 'MFA Neuss', stages: [
+    { id: S_REJ, name: 'Absage', type: 'rejected', color: 'red', position: 7 }, { id: S_HIRED, name: 'Eingestellt', type: 'hired', color: 'green', position: 6 }] }] } });
+  await request.post(SIM() + '/__sim/recruitingki/scopes', { data: { scopes: ['candidates:read', 'jobs:read'] } });   // no processes:read yet
+  await feed(request, [ap(1, S_REJ), ap(2, 'neu')]);
+  expect((await sync(request)).ok).toBe(true);                                                              // the read itself still works
+  expect((await byExt(request, 'ap-1')).rki_status).toBe(S_REJ);                                           // shown as it is
+  expect((await call(request, 'GET', '/api/recruitingki')).json.ok !== false).toBe(true);
+  await request.post(SIM() + '/__sim/recruitingki/scopes', { data: { scopes: null } });
+  await feed(request, [ap(1, S_REJ), ap(2, S_HIRED), ap(3, S_OTHER.toUpperCase())]);
+  await sync(request);
+  expect([(await byExt(request, 'ap-1')).rki_status, (await byExt(request, 'ap-1')).rki_status_type]).toEqual(['Absage', 'rejected']);
+  expect([(await byExt(request, 'ap-2')).rki_status, (await byExt(request, 'ap-2')).rki_status_type]).toEqual(['Eingestellt', 'hired']);
+  expect((await byExt(request, 'ap-3')).rki_status).toBe(S_OTHER.toUpperCase());                          // not in any pipeline: as it is
+  expect((await byExt(request, 'ap-3')).state).toBe('new');
+  const calls = (await simLog(request, 'recruitingki')).filter((x: any) => /\/processes/.test(x.path));
+  expect(calls.filter((x: any) => x.path.endsWith('/pipeline'))).toHaveLength(1);
+  expect(calls.every((x: any) => x.method === 'GET')).toBe(true);
+  // the webhook uses the stages already read, without calling recruiting.ki
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_WEBHOOK_SECRET', { value: 'whsec_test-secret' });
+  const n = (await simLog(request, 'recruitingki')).length;
+  await request.post(SIM() + '/__sim/recruitingki/push', { data: { data: { id: 'ap-2', pipeline_status: S_REJ }, event: 'candidate.stage_changed' } });
+  expect([(await byExt(request, 'ap-2')).rki_status, (await byExt(request, 'ap-2')).rki_status_type, (await byExt(request, 'ap-2')).state]).toEqual(['Absage', 'rejected', 'new']);
+  expect((await simLog(request, 'recruitingki')).filter((x: any) => !x.path.startsWith('/__sim')).length).toBe(n);
+});

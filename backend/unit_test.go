@@ -288,3 +288,17 @@ func TestAdditiveColumns(t *testing.T) {
 		db.Close()
 	}
 }
+
+// INB-13: a stage id becomes its name and type; documented words get their type; anything else stays as it is
+func TestRkiStatusOf(t *testing.T) {
+	st := map[string]rkiStage{"764705ab-503c-45cd-b7d0-6078a51e89ea": {"Absage", "rejected"}}
+	for _, c := range []struct{ in, name, typ string }{
+		{"764705AB-503c-45cd-b7d0-6078a51e89ea", "Absage", "rejected"},
+		{"0e921496-ed26-4077-9a08-1e051265d84b", "0e921496-ed26-4077-9a08-1e051265d84b", ""},
+		{" Abgelehnt ", "Abgelehnt", "rejected"}, {"hired", "hired", "hired"}, {"neu", "neu", ""}, {"<b>x</b>", "<b>x</b>", ""},
+	} {
+		if n, ty := rkiStatusOf(c.in, st); n != c.name || ty != c.typ {
+			t.Errorf("%q: got %q %q", c.in, n, ty)
+		}
+	}
+}

@@ -784,8 +784,8 @@ more frequent than outbound search. It is not confirmed with the owner.
   - An accepted candidate's own source is the channel ("inbound:web"), so
     candidate lists show no recruiting.ki label and no logo.
 - INB-13 **The applicant's status in recruiting.ki, kept apart from ours.**
-  Two columns hold the last `pipeline_status` read from recruiting.ki and the
-  time it was read. Our own state (new, dismissed, accepted, purged) stays in
+  Columns hold the last `pipeline_status` read from recruiting.ki, its stage
+  type when known, and the time it was read. Our own state (new, dismissed, accepted, purged) stays in
   its own column.
   - Neither changes the other. A read never touches our state, the decision
     fields, the corrections or the retention clock. Our decision is never sent
@@ -798,9 +798,18 @@ more frequent than outbound search. It is not confirmed with the owner.
     has no status in it, the last known status stays with its time.
   - Values: the vendor documents `pipeline_status` as free text (examples
     "neu", "interview") and pipeline stages named Neu, Interview, Eingestellt,
-    Abgelehnt. Shown in DE/EN: Neu/New, Interview, Eingestellt/Hired,
-    Abgelehnt/Rejected (any letter case; English forms too). Any other value
-    is shown as it is, escaped, never as an error.
+    Abgelehnt, each with a type (default, hired, rejected). In a real read it
+    holds either such a text or the id (UUID) of a pipeline stage. An id the
+    app does not know makes the read look the stages up once
+    (GET /processes, GET /processes/{id}/pipeline; scopes processes:read and
+    pipeline:read; at most 3 pages and 40 pipelines). The status is then
+    stored as the stage's name, with its type in a third column; the stages
+    are kept, so a webhook needs no call. Shown in DE/EN: Neu/New, Interview,
+    Eingestellt/Hired, Abgelehnt/Rejected (any letter case; English forms
+    too); a custom stage by its own name, coloured by its type. "Rejected"
+    means the type rejected, or the word. An id that cannot be looked up, or
+    any other value, is shown as it is, escaped, never as an error; the read
+    itself goes on.
   - Replies list and dismissed list: a small label right by the logo, tooltip
     "Status in recruiting.ki, gelesen am <Zeit>" / "read at <time>". Our own
     state is shown as before.

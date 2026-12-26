@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -179,6 +180,7 @@ func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 	} else {
 		a.setSetting("rki_jobs_error", "")
 	}
+	stages, tried := a.rkiStages(), false
 	for page := 1; page <= rkiMaxPages; page++ {
 		res, e := a.adapters.do(r.Ctx, "recruitingki", fmt.Sprintf("page%d", page), "GET", fmt.Sprintf("%s/candidates?page=%d&per_page=100&sort=created_at&order=desc", a.adapters.base["recruitingki"], page), nil)
 		if e != nil {
@@ -194,7 +196,16 @@ func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 				continue
 			}
 			seen++
-			if a.rkiTake(r, m, jobs) {
+			if st := strings.ToLower(strings.TrimSpace(bs(m, "pipeline_status"))); !tried && reUUID.MatchString(st) && stages[st].Name == "" {
+				tried = true // an unknown stage id: read the pipelines once; without them the id is shown as it is
+				if s, serr := a.rkiLoadStages(r); serr == nil {
+					stages = s
+					a.setSetting("rki_stages_error", "")
+				} else {
+					a.setSetting("rki_stages_error", serr.Error())
+				}
+			}
+			if a.rkiTake(r, m, jobs, stages) {
 				imported++
 			}
 		}
@@ -206,27 +217,110 @@ func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 	return imported, seen, nil
 }
 
-// rkiStatus stores the applicant's pipeline_status as read from recruiting.ki, with the time (spec INB-13). Only these two columns change:
-// never our own state, the decision, the corrections or the retention clock. A purged row gets nothing back. Without a status in the
-// answer the last known one stays.
-func (a *App) rkiStatus(extID string, m map[string]any) {
-	st, ok := m["pipeline_status"].(string)
-	if !ok || extID == "" {
+// rkiStage is a pipeline stage in recruiting.ki: its name and type (default, hired, rejected).
+type rkiStage struct{ Name, Type string }
+
+// In a real read, pipeline_status holds either a text ("neu") or the id of a custom pipeline stage. Stage ids are looked up through
+// GET /processes and GET /processes/{id}/pipeline (scopes processes:read, pipeline:read) and kept in the setting rki_stages, so a
+// webhook can use them too. Read only when a read meets an id it does not know: at most 3 pages of processes and 40 pipelines.
+func (a *App) rkiStages() map[string]rkiStage {
+	out := map[string]rkiStage{}
+	if v, ok := a.setting("rki_stages"); ok {
+		b, _ := json.Marshal(v)
+		json.Unmarshal(b, &out)
+	}
+	return out
+}
+
+func (a *App) rkiLoadStages(r *Req) (map[string]rkiStage, error) {
+	base, ids := a.adapters.base["recruitingki"], []string{}
+	for page := 1; page <= 3; page++ {
+		res, err := a.adapters.do(r.Ctx, "recruitingki", fmt.Sprintf("processes%d", page), "GET", fmt.Sprintf("%s/processes?per_page=100&page=%d", base, page), nil)
+		if err != nil {
+			return nil, err
+		}
+		if res.Status >= 300 {
+			return nil, rkiErr(res, "processes:read")
+		}
+		items := list(res.JSON["data"])
+		for _, p := range items {
+			if id := bs(p, "id"); reUUID.MatchString(id) {
+				ids = append(ids, id)
+			}
+		}
+		pg, _ := res.JSON["pagination"].(map[string]any)
+		if len(items) == 0 || pg["has_next"] != true {
+			break
+		}
+	}
+	if len(ids) > 40 {
+		ids = ids[:40]
+	}
+	out := map[string]rkiStage{}
+	for _, id := range ids {
+		res, err := a.adapters.do(r.Ctx, "recruitingki", "pipeline", "GET", base+"/processes/"+id+"/pipeline", nil)
+		if err != nil {
+			return nil, err
+		}
+		if res.Status >= 300 {
+			return nil, rkiErr(res, "pipeline:read")
+		}
+		for _, s := range list(res.JSON["data"]) {
+			if sid := strings.ToLower(bs(s, "id")); reUUID.MatchString(sid) {
+				out[sid] = rkiStage{Name: clip(strings.TrimSpace(bs(s, "name")), 60), Type: clip(strings.TrimSpace(bs(s, "type")), 20)}
+			}
+		}
+	}
+	a.setSetting("rki_stages", out)
+	return out, nil
+}
+
+var reUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// rkiStatusOf turns a pipeline_status into the stored status and its type: a known stage id becomes the stage's name and type; a
+// text keeps its words, with the type for the documented names; anything else stays as it is (shown escaped, never an error).
+func rkiStatusOf(st string, stages map[string]rkiStage) (string, string) {
+	st = clip(strings.TrimSpace(st), 60)
+	if s, ok := stages[strings.ToLower(st)]; ok && s.Name != "" {
+		return s.Name, s.Type
+	}
+	switch strings.ToLower(st) {
+	case "abgelehnt", "rejected":
+		return st, "rejected"
+	case "eingestellt", "hired":
+		return st, "hired"
+	}
+	return st, ""
+}
+
+// rkiStatus stores the applicant's pipeline_status as read from recruiting.ki, with its type and the time (spec INB-13). Only these
+// columns change: never our own state, the decision, the corrections or the retention clock. A purged row gets nothing back. Without a
+// status in the answer the last known one stays.
+func (a *App) rkiStatus(extID string, m map[string]any, stages map[string]rkiStage) {
+	raw, ok := m["pipeline_status"].(string)
+	if !ok || extID == "" || strings.TrimSpace(raw) == "" {
 		return
 	}
-	st = strings.TrimSpace(st)
-	if len(st) > 60 {
-		st = st[:60]
+	if stages == nil {
+		stages = a.rkiStages()
 	}
-	a.run("UPDATE inbound SET rki_status=?, rki_status_at=? WHERE source=? AND ext_id=? AND state<>'purged'", st, a.clock.ISO(), rkiSource, extID)
+	st, typ := rkiStatusOf(raw, stages)
+	a.run("UPDATE inbound SET rki_status=?, rki_status_type=?, rki_status_at=? WHERE source=? AND ext_id=? AND state<>'purged'", st, typ, a.clock.ISO(), rkiSource, extID)
 }
 
 // rkiTake stores one vendor candidate as a proposal unless it is known already. It reports whether a new proposal was made. Known ones,
 // decided or not, get their recruiting.ki status brought up to date.
-func (a *App) rkiTake(r *Req, m map[string]any, jobs rkiJobs) bool {
+func (a *App) rkiTake(r *Req, m map[string]any, jobs rkiJobs, stages map[string]rkiStage) bool {
 	id := bs(m, "id")
 	body := rkiApplicantBody(m, jobs)
-	defer a.rkiStatus(id, m)
+	defer a.rkiStatus(id, m, stages)
 	if old := a.one("SELECT id, state, extracted FROM inbound WHERE source=? AND ext_id=?", rkiSource, id); old != nil {
 		if str(old, "state") == "new" && jobs != nil { // not decided yet (and the job list was read): bring the text and the suggested profession up to date
 			var f map[string]any
@@ -479,11 +573,11 @@ func (a *App) routesRecruitingKi() []route {
 			bad(400, "data.id is missing")
 		}
 		if event == "candidate.stage_changed" { // only the status there changes; nothing here is created or decided (INB-13)
-			a.rkiStatus(id, data)
+			a.rkiStatus(id, data, nil)
 			return Row{"updated": a.exists("SELECT 1 x FROM inbound WHERE source=? AND ext_id=? AND state<>'purged'", rkiSource, id)}
 		}
 		out := a.ingestInbound(r, rkiApplicantBody(data, nil), rkiSource, id) // the next read adds the job title
-		a.rkiStatus(id, data)
+		a.rkiStatus(id, data, nil)
 		return Row{"id": out["id"], "state": out["state"], "duplicate": out["duplicate"] == true}
 	})
 	return rs
