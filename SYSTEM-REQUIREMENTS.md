@@ -275,6 +275,11 @@ the engine suggests switching that rule off.
   shows the suggestion pre-selected with its source; a person confirms or
   changes it. Undecided rows are brought up to date on every read. Not taken
   over: CV data, date of birth, nationality, salary, ad ids.
+  Applicants are kept in our own database. When recruiting.ki fails or does
+  not answer, they are still listed and can be decided; a failed or empty
+  read deletes or blanks nothing. The Replies card then says that
+  recruiting.ki cannot be reached and shows the time of the last successful
+  read (`last_sync`; the last attempt is `last_attempt`).
 - SET-17 **Job ad channels [P1 simulated].** A list of places where a role's ad
   can be published, separate from the sources where people are searched
   (SET-2): Indeed and StepStone (paid, partner interfaces), Google Jobs (free,

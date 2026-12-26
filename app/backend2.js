@@ -239,8 +239,9 @@ RM.ACT.bSavedDel = function (el) { savedRefresh(BE.api('DELETE', '/api/saved-sea
 BE.apps = null; BE.rki = null;
 var appsLoad = function () {
   if (!BE.token || BE.apps || BE.appsLoading) return; BE.appsLoading = true;
-  BE.api('GET', '/api/recruitingki').then(function (k) { BE.rki = k; }).catch(function () {});
-  BE.api('GET', '/api/applications').then(function (r) { BE.apps = r; BE.appsLoading = false; RM.render(); }).catch(function () { BE.appsLoading = false; BE.apps = []; });
+  // the saved applications come from our own database; the vendor's status only adds the notice, and is waited for so the notice is current
+  var k = BE.api('GET', '/api/recruitingki').then(function (x) { BE.rki = x; }).catch(function () {});
+  Promise.all([BE.api('GET', '/api/applications'), k]).then(function (r) { BE.apps = r[0]; BE.appsLoading = false; RM.render(); }).catch(function () { BE.appsLoading = false; BE.apps = []; });
 };
 var KIND = { application: ['Bewerbung', 'Application'], inquiry: ['Anfrage', 'Inquiry'], agency_or_spam: ['Agentur / Werbung', 'Agency / spam'], other: ['Sonstiges', 'Other'] };
 var PROF_FROM = { job: ['Stelle', 'job'], position: ['Position', 'position'], qualification: ['Qualifikation', 'qualification'], ad: ['Anzeige', 'ad'], answer: ['Antwort', 'answer'] };
@@ -278,14 +279,21 @@ BE.appsCard = function () {
   }).join('');
   return '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
     '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
-    (BE.rki && BE.rki.connected ? '<p class="small" id="rki-line">recruiting.ki: ' + (BE.rki.last_error ? U.tag(L('Fehler beim Lesen', 'Could not be read'), 'bad') + ' ' + h(BE.rki.last_error) : U.tag(L('verbunden', 'connected'), 'ok')) + ' · ' + L('zuletzt gelesen: ', 'last read: ') + h(BE.rki.last_sync ? RM.fmtDT(BE.rki.last_sync) : '–') + ' ' + U.btn(L('Jetzt lesen', 'Read now'), 'bRkiSync', {}, 'sm ghost') + '</p>' : '') +
+    (BE.rki && BE.rki.connected ? (function (k) {
+      var when = k.last_sync ? RM.fmtDT(k.last_sync) : L('noch nie', 'never');
+      return k.last_error
+        ? '<div class="note warn small" id="rki-line" role="status">' + U.tag(L('recruiting.ki nicht erreichbar', 'recruiting.ki cannot be reached'), 'bad') + ' ' +
+          L('Angezeigt werden die gespeicherten Bewerbungen aus unserer Datenbank. Zuletzt erfolgreich gelesen: ', 'Showing the applications saved in our own database. Last successful read: ') + h(when) +
+          '. <span class="muted">' + h(k.last_error) + '</span> ' + U.btn(L('Erneut versuchen', 'Try again'), 'bRkiSync', {}, 'sm ghost') + '</div>'
+        : '<p class="small" id="rki-line">recruiting.ki: ' + U.tag(L('verbunden', 'connected'), 'ok') + ' · ' + L('zuletzt erfolgreich gelesen: ', 'last successful read: ') + h(when) + ' ' + U.btn(L('Jetzt lesen', 'Read now'), 'bRkiSync', {}, 'sm ghost') + '</p>';
+    })(BE.rki) : '') +
     (rows ? '<table><tbody>' + rows + '</tbody></table>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
     '<details style="margin-top:8px"><summary>' + L('Nachricht einfügen', 'Paste a message') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
     '<textarea id="ba-text" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
 };
 var rp0 = RM.V.replies;
 RM.V.replies = function () { var out = rp0.apply(this, arguments); return BE.token && BE.data ? BE.appsCard() + out : out; };
-var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast('ok', typeof msg === 'function' ? msg(r) : msg); BE.apps = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
+var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast(r && r.ok === false ? 'bad' : 'ok', typeof msg === 'function' ? msg(r) : msg); BE.apps = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
 RM.ACT.bAppAdd = function () {
   var t = val('ba-text'); if (!t) return RM.toast('warn', L('Bitte Text einfügen', 'Please paste the text'));
   appsRefresh(BE.api('POST', '/api/applications/inbound', { text: t, from_email: val('ba-email'), channel: val('ba-ch') || 'email' }), function (r) { return r.state === 'suppressed' ? L('Auf der Liste "nicht kontaktieren": nichts gespeichert', 'On the do-not-contact list: nothing stored') : r.state === 'linked' ? L('Bekannte Person: der Text wurde ihrem Verlauf zugefügt', 'Known person: added to their history') : L('Gelesen: ', 'Read: ') + L(KIND[r.kind][0], KIND[r.kind][1]); });

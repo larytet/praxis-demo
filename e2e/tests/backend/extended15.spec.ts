@@ -2,7 +2,7 @@
 // The simulator follows the vendor's API reference (docs/vendor/recruitingki): GET /v1/candidates with pagination.has_next, scopes, webhook
 // registration with a challenge, events signed with HMAC-SHA256 over "timestamp.body". The timestamp header and the event body are assumed.
 import { test, expect } from '@playwright/test';
-import { reset, call, API, MANAGER, simBase, simLog, tick, mailbox } from './helpers';
+import { reset, call, API, MANAGER, simBase, simLog, simFault, tick, mailbox } from './helpers';
 
 test.beforeEach(async ({ request }) => reset(request));
 const SIM = () => simBase('recruitingki');
@@ -189,5 +189,38 @@ test('E2E-RKI-10 the profession is suggested from the job applied for, else the 
   await scopes(request, ['candidates:read']);
   const ro = await call(request, 'POST', '/api/recruitingki/sync', {}); expect(ro.json.ok).toBe(true);
   expect((await call(request, 'GET', '/api/recruitingki')).json.jobs_error).toContain('jobs:read');
+});
+
+test('E2E-RKI-11 applicants stay in our database when recruiting.ki is down (error, no answer) or returns nothing; they can still be decided; last_sync is the last read that WORKED @p1', async ({ request }) => {
+  test.setTimeout(120_000);
+  const at = (h: number) => request.post(API + '/test/clock', { data: { now: `2026-03-02T${String(h).padStart(2, '0')}:00:00Z` } });
+  await at(9); await setKey(request);
+  await request.post(SIM() + '/__sim/recruitingki/jobs', { data: { jobs: [{ id: 'J-1', title: 'Medizinische Fachangestellte (m/w/d)', status: 'published', apply: { list_id: 'L-1' } }] } });
+  await feed(request, [1, 2, 3].map((n) => applicant(n, { list_id: 'L-1' })));
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json).toMatchObject({ ok: true, imported: 3 });
+  const okAt = (await call(request, 'GET', '/api/recruitingki')).json.last_sync; expect(okAt).toBeTruthy();
+  const snap = (rows: any[]) => rows.filter((x) => x.source === 'recruiting.ki').map((x) => ({ ext: x.ext_id, name: x.from_name, email: x.from_email, mobile: x.from_mobile, prof: x.prof, text: x.text })).sort((a, b) => a.ext.localeCompare(b.ext));
+  const before = snap(await inbox(request));
+  expect(before).toHaveLength(3); expect(before[0]).toMatchObject({ name: 'Testbewerber 1', email: 'bewerber1@mail.example', prof: 'mfa' }); expect(before[0].mobile).toBeTruthy(); expect(before[0].text).toContain('Medizinische Fachangestellte');
+  for (const mode of ['500', 'timeout']) {                                                                                          // server error, then no answer at all (like unreachable)
+    await at(mode === '500' ? 10 : 11); await simFault(request, 'recruitingki', mode);
+    const r = await call(request, 'POST', '/api/recruitingki/sync', {});
+    expect(r.json.ok).toBe(false);
+    const st = (await call(request, 'GET', '/api/recruitingki')).json;
+    expect(st.last_error).toBeTruthy(); expect(st.last_sync).toBe(okAt); expect(st.last_attempt > okAt).toBe(true);                 // the failed attempt does not count as a read
+    expect(snap(await inbox(request))).toEqual(before);                                                                            // nothing deleted or blanked
+  }
+  const rows = await inbox(request); const id = (e: string) => rows.find((x: any) => x.ext_id === e).id;                          // still down: a person can decide
+  expect((await call(request, 'POST', `/api/applications/${id('ap-1')}/accept`, {})).status).toBeLessThan(300);
+  expect((await call(request, 'POST', `/api/applications/${id('ap-2')}/dismiss`, { reason: 'not_suitable' })).status).toBeLessThan(300);
+  await simFault(request, 'recruitingki', 'off');
+  await request.post(SIM() + '/__sim/recruitingki/jobs', { data: { jobs: [] } });                                               // jobs gone from the feed: stored text stays
+  await scopes(request, ['candidates:read']);                                                                                      // and the job list cannot be read: stored text stays too
+  await feed(request, []);                                                                                                         // an empty read deletes nothing
+  await at(12);
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json).toMatchObject({ ok: true, imported: 0 });
+  const after = snap(await inbox(request)); expect(after.map((x) => x.ext)).toEqual(['ap-1', 'ap-2', 'ap-3']);
+  expect(after[2]).toEqual(before[2]);
+  const st = (await call(request, 'GET', '/api/recruitingki')).json; expect(st.last_error || '').toBe(''); expect(st.last_sync > okAt).toBe(true);
 });
 

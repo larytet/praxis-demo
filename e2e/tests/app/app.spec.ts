@@ -499,6 +499,29 @@ test('APP-40 the name of an applicant and of a pool person is a link to a normal
   expect(decodeURIComponent((await pg.getAttribute('href'))!.split('q=')[1])).toContain('doctor');
 });
 
+test('APP-41 recruiting.ki down: the Replies card says so (DE and EN) with the last successful read, and still lists the saved applicants after a reload @p1', async ({ page, request }) => {
+  const rki = simBase('recruitingki');
+  await request.post(API + '/test/clock', { data: { now: '2026-03-02T09:00:00Z' } });
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  await request.post(rki + '/__sim/recruitingki/applicants', { data: { applicants: [1, 2].map((n) => ({ id: 'ap-' + n, name: 'Testbewerberin ' + n, email: `b${n}@mail.example`, source: 'facebook_lead', additional_data: { qualification: 'MFA' } })) } });
+  await call(request, 'POST', '/api/recruitingki/sync', {});
+  await request.post(API + '/test/clock', { data: { now: '2026-03-02T11:00:00Z' } });
+  await request.post(rki + '/__sim/fault', { data: { service: 'recruitingki', mode: '500' } });
+  await open(page); await go(page, 'replies');
+  await expect(page.locator('#rki-line')).toContainText('connected');
+  await page.locator('#rki-line [data-a="bRkiSync"]').click();                                                                      // the read fails
+  const line = page.locator('#rki-line');
+  await expect(line).toContainText('recruiting.ki cannot be reached'); await expect(line).toContainText('Showing the applications saved in our own database');
+  await expect(line).toContainText(/Last successful read: .*09:00|Last successful read: .*10:00/);                                   // 09:00 UTC, shown in local time
+  await expect(page.locator('#applications tr[data-app]')).toHaveCount(2);
+  await page.reload(); await page.waitForLoadState('networkidle'); await go(page, 'replies');
+  await expect(page.locator('#applications tr[data-app]')).toHaveCount(2); await expect(page.locator('#applications')).toContainText('Testbewerberin 1');
+  await expect(line).toContainText('recruiting.ki cannot be reached');
+  await page.locator('[data-a="lang"][data-l="de"]').click();                                                                            // German
+  await expect(line).toContainText('recruiting.ki nicht erreichbar'); await expect(line).toContainText('gespeicherten Bewerbungen aus unserer Datenbank');
+  await request.post(rki + '/__sim/fault', { data: { service: 'recruitingki', mode: 'off' } });
+});
+
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
   await page.goto(URL);
   const tok = page.locator('#btoken'), eye = page.locator('[data-eye="btoken"]');

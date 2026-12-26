@@ -174,6 +174,7 @@ func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 	a.run("UPDATE inbound SET kind='application' WHERE source=? AND kind='other' AND state='new'", rkiSource)
 	jobs, jerr := a.rkiLoadJobs(r) // without jobs:read the profession is guessed from the other fields; the status says why
 	if jerr != nil {
+		jobs = nil // without the job list, stored rows keep their text and suggestion
 		a.setSetting("rki_jobs_error", jerr.Error())
 	} else {
 		a.setSetting("rki_jobs_error", "")
@@ -210,7 +211,7 @@ func (a *App) rkiTake(r *Req, m map[string]any, jobs rkiJobs) bool {
 	id := bs(m, "id")
 	body := rkiApplicantBody(m, jobs)
 	if old := a.one("SELECT id, state, extracted FROM inbound WHERE source=? AND ext_id=?", rkiSource, id); old != nil {
-		if str(old, "state") == "new" { // not decided yet: bring the text and the suggested profession up to date
+		if str(old, "state") == "new" && jobs != nil { // not decided yet (and the job list was read): bring the text and the suggested profession up to date
 			var f map[string]any
 			json.Unmarshal([]byte(str(old, "extracted")), &f)
 			if f == nil {
@@ -244,7 +245,7 @@ func rkiSigOK(secret string, r *Req) bool {
 
 func (a *App) rkiRun(r *Req) Row {
 	imported, seen, err := a.rkiSync(r)
-	a.setSetting("rki_last_sync", a.clock.ISO())
+	a.setSetting("rki_last_attempt", a.clock.ISO()) // drives the schedule; rki_last_sync is the last read that worked
 	out := Row{"imported": imported, "seen": seen, "ok": err == nil}
 	if err != nil {
 		msg := err.Error()
@@ -256,6 +257,7 @@ func (a *App) rkiRun(r *Req) Row {
 		out["error"] = msg
 		return out
 	}
+	a.setSetting("rki_last_sync", a.clock.ISO())
 	a.setSetting("rki_last_error", "")
 	a.setSetting("rki_error_alerted", false)
 	return out
@@ -270,7 +272,7 @@ func (a *App) rkiTick() {
 	if mins <= 0 {
 		return
 	}
-	if v, ok := a.setting("rki_last_sync"); ok {
+	if v, ok := a.setting("rki_last_attempt"); ok {
 		if t, err := time.Parse(isoFmt, fmt.Sprint(v)); err == nil && a.clock.Now().Sub(t) < time.Duration(mins)*time.Minute {
 			return
 		}
@@ -341,7 +343,7 @@ func (a *App) routesRecruitingKi() []route {
 		if sc := a.one("SELECT last4 FROM secret WHERE name='RECRUITINGKI_TOKEN'"); sc != nil {
 			out["key_hint"] = "…" + str(sc, "last4") // the key itself is never returned (NFR-8)
 		}
-		for k, n := range map[string]string{"last_sync": "rki_last_sync", "last_error": "rki_last_error"} {
+		for k, n := range map[string]string{"last_sync": "rki_last_sync", "last_attempt": "rki_last_attempt", "last_error": "rki_last_error"} {
 			if v, ok := a.setting(n); ok {
 				out[k] = v
 			}
