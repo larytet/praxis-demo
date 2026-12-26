@@ -29,7 +29,7 @@ cd e2e
 
 The report is written to `e2e/report/index.html`. External services are simulated (`e2e/sim`: Google, Meta, LinkedIn, job boards, WhatsApp) and email uses GreenMail. Nothing real is called.
 
-Backend unit tests (Go 1.23 or newer): `cd backend && go test ./...`
+Backend unit tests (Go 1.27.5 or newer, as in `backend/go.mod`): `cd backend && go test ./...`
 
 On a fresh EC2 test host, `e2e/scripts/ec2-prep.sh` installs Docker and **deletes all kind clusters and prunes all unused Docker data on that host**. Use it only on a throwaway machine.
 
