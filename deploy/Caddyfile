@@ -1,3 +1,8 @@
+{
+	# A visit by IP address carries no server name (SNI); without this Caddy cannot pick the certificate and the handshake fails.
+	default_sni {$DOMAIN}
+}
+
 {$DOMAIN} {
 	encode gzip
 	tls {$TLS_ARG}

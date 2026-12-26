@@ -42,6 +42,9 @@ ENV
 fi
 set -a; . /etc/praxis/env; set +a
 cat > /etc/caddy/Caddyfile <<CADDY
+{
+	default_sni $DOMAIN
+}
 $DOMAIN {
 	encode gzip
 	$TLS_LINE
