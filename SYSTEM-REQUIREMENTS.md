@@ -111,7 +111,7 @@ for a person to approve, unless an approved automation rule exists (4.5).
 - Offer expiry: default 5 business days.
 - Talent pool re-contact: default 6 months.
 - Data retention: delete rejected candidates after a fixed period. The period
-  is to be set with a lawyer (placeholder 6 months).
+  is to be set with a lawyer (default 6 months; the owner sets it, SET-18).
 
 ### 4.4 Alerts
 
@@ -289,6 +289,18 @@ the engine suggests switching that rule off.
   has a switch, a cost note and a test button. Google Ads (paid search, display
   or video ads for a job) is a different product and is not part of this list.
   The mock simulates the switches only; no ad is published.
+- SET-18 **Retention period and safe settings.** The owner sets on the Settings
+  page how long data of rejected applicants is kept: "Delete data of rejected
+  applicants after (months)", 1 to 24, default 6 (`retention_months`). It
+  covers dismissed applications and spam, and candidates rejected or who
+  declined later; not people in the talent pool. Before a shorter period is
+  saved, the page shows how many records the next clean-up would delete and
+  asks for confirmation in the page. Managers see the value read-only. The
+  retention keys (`retention_months`, `decision_retention_months` 1 to 60)
+  are owner-only on the server too. Every settings key is checked for type
+  and range; one bad value saves nothing; every change is audited with the
+  key, the old and the new value. A stored value out of range (from before the
+  checks) counts as the default, so the clean-up never deletes early.
 - SET-10 Business-day calendar and quiet hours (state, time zone).
 - SET-11 Defaults for all timers (4.3).
 - SET-12 **Publication sources:** a list like the registers (SET-1), each with

@@ -423,8 +423,35 @@ RM.ACT.bRkiKey = function () {
 RM.ACT.bRkiHook = function () { rkiRefresh(BE.api('POST', '/api/recruitingki/webhook', {}), function (r) { return L('Webhook eingerichtet: ', 'Webhook set up: ') + r.verification_status; }); };
 RM.ACT.bRkiDel = function () { rkiRefresh(BE.api('DELETE', '/api/secrets/RECRUITINGKI_TOKEN'), L('Schlüssel entfernt. recruiting.ki wird nicht mehr gelesen.', 'Key removed. recruiting.ki is no longer read.')); };
 RM.ACT.bRkiMins = function () { var m = parseInt(val('rki-mins'), 10); if (isNaN(m) || m < 0) return; rkiRefresh(BE.api('POST', '/api/settings', { rki_sync_minutes: m }), L('Gespeichert', 'Saved')); };
+/* ---------- retention period (spec SET-18): the owner sets it; shortening it first shows what the next clean-up would delete */
+BE.ret = null; // {months, applications, candidates} while a shorter period waits for confirmation
+BE.retCard = function () {
+  var D = BE.data, cur = D.state.retention_months || 6, own = isOwner(D), p = BE.ret;
+  return '<div class="card" id="set-retention"><h2>' + L('Aufbewahrung', 'Data retention') + '</h2>' +
+    '<label class="small" for="ret-months">' + L('Daten abgelehnter Bewerber löschen nach (Monaten)', 'Delete data of rejected applicants after (months)') + '</label>' +
+    '<div class="row" style="align-items:center;gap:8px"><input id="ret-months" type="number" min="1" max="24" step="1" style="width:6em" value="' + cur + '"' + (own ? '' : ' readonly aria-readonly="true"') + '>' +
+    (own ? U.btn(L('Speichern', 'Save'), 'bRetSave', {}, 'sm') : '<span class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</span>') + '</div>' +
+    '<p class="small muted">' + L('Gilt für abgelehnte Bewerbungen und Spam sowie für Kandidaten, die später abgelehnt wurden oder abgesagt haben – nicht für Personen im Talentpool. 1 bis 24 Monate, Standard 6.',
+      'Covers dismissed applications and spam, and candidates rejected or who declined later – not people in the talent pool. 1 to 24 months, default 6.') + '</p>' +
+    (p ? '<div class="note bad" id="ret-confirm" role="alertdialog" aria-labelledby="ret-confirm-t"><b id="ret-confirm-t">' + L('Kürzere Frist: ', 'Shorter period: ') + cur + ' → ' + p.months + L(' Monate', ' months') + '</b><br>' +
+      L('Bei der nächsten Bereinigung werden gelöscht: ', 'The next clean-up will delete: ') + '<b>' + p.applications + '</b> ' + L('abgelehnte Bewerbungen', 'dismissed applications') + ', <b>' + p.candidates + '</b> ' + L('abgelehnte Kandidaten', 'rejected candidates') + '. ' +
+      L('Das kann nicht rückgängig gemacht werden.', 'This cannot be undone.') + '<div style="margin-top:6px">' + U.btn(L('Ja, Frist verkürzen', 'Yes, shorten the period'), 'bRetConfirm', {}, 'sm danger') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bRetCancel', {}, 'sm ghost') + '</div></div>' : '') +
+    '</div>';
+};
+var retSave = function (m) {
+  return BE.api('POST', '/api/settings', { retention_months: m }).then(function () { BE.ret = null; RM.toast('ok', L('Aufbewahrung: ', 'Retention: ') + m + L(' Monate', ' months')); return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.ACT.bRetSave = function () {
+  var v = val('ret-months'), m = Number(v), cur = BE.data.state.retention_months || 6;
+  if (!/^\d+$/.test(String(v).trim()) || m < 1 || m > 24) return RM.toast('warn', L('Bitte eine ganze Zahl von 1 bis 24', 'Please enter a whole number from 1 to 24'));
+  if (m === cur) return RM.toast('ok', L('Unverändert', 'Unchanged'));
+  if (m > cur) return retSave(m);
+  BE.api('GET', '/api/retention/preview?months=' + m).then(function (p) { BE.ret = p; RM.render(); var b = document.querySelector('#ret-confirm [data-a="bRetCancel"]'); if (b) b.focus(); }).catch(function (e) { RM.toast('bad', e.message); });
+};
+RM.ACT.bRetConfirm = function () { if (BE.ret) retSave(BE.ret.months); };
+RM.ACT.bRetCancel = function () { BE.ret = null; RM.render(); };
 var st0 = RM.V.settings;
-RM.V.settings = function () { var out = st0.apply(this, arguments); return BE.token && BE.data ? BE.rkiCard() + out : out; };
+RM.V.settings = function () { var out = st0.apply(this, arguments); return BE.token && BE.data ? BE.rkiCard() + BE.retCard() + out : out; };
 
 
 /* ---------- "eye" on every secret field (sign-in token, API keys): hidden by default, a click shows the typed value, another hides it.
@@ -477,6 +504,9 @@ var BT = {
   bAppFixReset: ['Setzt dieses Feld auf das Original zurück.', 'Resets this field to the original.'],
   bAppView: ['Korrigiert: zeigt die korrigierten Angaben. Beides: zeigt auch das Original daneben.', 'Corrected: shows the corrected details. Both: also shows the original next to them.'],
   bGoneToggle: ['Zeigt die abgelehnten Bewerbungen (auch Spam). Sie können zurückgeholt werden.', 'Shows the dismissed applications (spam too). They can be put back.'],
+  bRetSave: ['Speichert die Aufbewahrungsfrist. Eine kürzere Frist zeigt vorher, was gelöscht würde.', 'Saves the retention period. A shorter period first shows what would be deleted.'],
+  bRetConfirm: ['Verkürzt die Frist. Die gezeigten Daten werden bei der nächsten Bereinigung gelöscht.', 'Shortens the period. The data shown is deleted at the next clean-up.'],
+  bRetCancel: ['Behält die bisherige Frist.', 'Keeps the current period.'],
   bAppRestore: ['Holt die Bewerbung zurück unter die offenen. Die Liste „nicht kontaktieren“ wird erneut geprüft.', 'Puts the application back among the undecided. The do-not-contact list is checked again.'],
   bAppDismiss: ['Lehnt den Vorschlag ab. Es wird nichts gesendet und jetzt nichts gelöscht; die Daten werden nach der Frist gelöscht.', 'Dismisses the proposal. Nothing is sent and nothing is erased now; the data is deleted after the retention period.'],
   bAppAdd: ['Lässt eine eingefügte Bewerbung lesen. Daraus wird ein Vorschlag, nichts wird angelegt.', 'Has a pasted application read. It becomes a proposal; nothing is created.'],

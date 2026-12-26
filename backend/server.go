@@ -469,7 +469,7 @@ func (a *App) routes() []route {
 	})
 	add("GET", "/api/state", ANY, func(r *Req) any {
 		return Row{"user": r.User, "kill": a.settingInt("kill", 0) == 1, "test_mode": a.test, "now": a.clock.ISO(), "follow_days": a.followDays(),
-			"quiet_from": a.settingInt("quiet_from", 20), "quiet_to": a.settingInt("quiet_to", 8), "daily_limit_email": a.settingInt("daily_limit_email", 50), "use_llm": a.settingInt("use_llm", 0) == 1, "autopilot": a.settingInt("autopilot", 0) == 1, "autopilot_today": a.autopilotUsed(), "autopilot_limit": a.settingInt("autopilot_limit", 20), "autopilot_min_score": a.settingInt("autopilot_min_score", 85), "llm_available": a.llmAvailable()}
+			"quiet_from": a.settingInt("quiet_from", 20), "quiet_to": a.settingInt("quiet_to", 8), "daily_limit_email": a.settingInt("daily_limit_email", 50), "use_llm": a.settingInt("use_llm", 0) == 1, "autopilot": a.settingInt("autopilot", 0) == 1, "autopilot_today": a.autopilotUsed(), "autopilot_limit": a.settingInt("autopilot_limit", 20), "autopilot_min_score": a.settingInt("autopilot_min_score", 85), "llm_available": a.llmAvailable(), "retention_months": a.retentionMonths()}
 	})
 	add("POST", "/api/settings/loosen", OWNER, func(r *Req) any {
 		v := 0
@@ -481,17 +481,26 @@ func (a *App) routes() []route {
 		return ok()
 	})
 	add("POST", "/api/settings", ANY, func(r *Req) any {
-		allowed := map[string]bool{"follow_days": true, "daily_limit_email": true, "daily_limit_whatsapp": true, "quiet_from": true, "quiet_to": true, "undo_minutes": true, "suggest_after": true, "min_confidence": true, "use_llm": true, "llm_model": true, "min_score": true, "role_open_days": true, "retention_months": true, "waterfall_order": true, "waterfall_min_quality": true, "waterfall_stop": true, "info_duty_days": true, "inbound_sla_days": true, "rki_sync_minutes": true, "mailbox_applications": true, "default_search": true, "saved_search_order": true, "notice_reminder_days": true, "talent_recontact_months": true, "decision_retention_months": true, "source_min_sample": true, "source_min_accuracy": true}
-		for k := range r.Body {
-			if !allowed[k] && !strings.HasPrefix(k, "budget_cents_") && !strings.HasPrefix(k, "daily_calls_") && k != "search_approval_cents" {
+		if len(r.Body) == 0 {
+			bad(400, "nothing to change")
+		}
+		// every key and value is checked first; one bad value saves nothing
+		for k, v := range r.Body {
+			rule, known := settingRule(k)
+			if !known {
 				bad(400, "unknown setting "+k)
 			}
-			if sv, _ := r.Body[k].(string); (k == "default_search" && sv != "most_used" && sv != "recent" && sv != "none") || (k == "saved_search_order" && sv != "uses" && sv != "recent") || (k == "waterfall_stop" && sv != "first_hit" && sv != "all") || (k == "waterfall_order" && !validWaterfall(sv)) {
-				bad(400, k+": invalid value")
+			if rule.owner && str(r.User, "role") != "owner" {
+				bad(403, k+": owner only") // these decide how long personal data is kept, so deleting it earlier is the owner's call
+			}
+			if msg := rule.check(v); msg != "" {
+				bad(400, k+": "+msg)
 			}
 		}
 		for k, v := range r.Body {
+			old, _ := a.setting(k)
 			a.setSetting(k, v)
+			a.audit(actor(r), "setting_changed", Row{"key": k, "old": old, "new": v})
 		}
 		return ok()
 	})

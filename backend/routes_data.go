@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // Data rules: a person's data can be exported (Art. 15) and erased (Art. 17); rejected candidates are deleted after the retention period;
 // decision memory can be deleted and has its own retention limit (NFR-12, NFR-13, spec 4.3 and 5.11).
@@ -27,13 +30,13 @@ func (a *App) eraseCandidate(c Row, by string) {
 // retention runs with every tick: rejected or declined candidates older than the period, and old decisions.
 func (a *App) retention() int {
 	n := 0
-	cut := iso(a.clock.Now().AddDate(0, -a.settingInt("retention_months", 6), 0))
+	cut := iso(a.clock.Now().AddDate(0, -a.retentionMonths(), 0))
 	for _, c := range a.all("SELECT * FROM candidate WHERE state IN ('rejected','declined') AND state_at IS NOT NULL AND state_at<=? AND id NOT IN (SELECT candidate_id FROM talent_pool)", cut) {
 		a.eraseCandidate(c, "system:retention")
 		n++
 	}
 	n += a.inboundRetention()
-	dcut := iso(a.clock.Now().AddDate(0, -a.settingInt("decision_retention_months", 24), 0))
+	dcut := iso(a.clock.Now().AddDate(0, -a.decisionRetentionMonths(), 0))
 	if k := a.changes("DELETE FROM decision WHERE created_at<=?", dcut); k > 0 {
 		a.audit("system:retention", "decisions_expired", Row{"deleted": k})
 	}
@@ -52,7 +55,7 @@ func (a *App) routesData() []route {
 		a.run("UPDATE message SET state='cancelled' WHERE candidate_id=? AND state='scheduled'", num(c, "id"))
 		a.recordDecision("reject", c, "accepted", uid(r))
 		a.audit(actor(r), "candidate_rejected", Row{"id": num(c, "id")})
-		return Row{"deleted_after": iso(a.clock.Now().AddDate(0, a.settingInt("retention_months", 6), 0))}
+		return Row{"deleted_after": iso(a.clock.Now().AddDate(0, a.retentionMonths(), 0))}
 	})
 
 	// Everything stored about one person, as JSON (Art. 15). Recorded in the audit log.
@@ -66,6 +69,17 @@ func (a *App) routesData() []route {
 			"eligibility": a.all("SELECT item, done, done_at FROM eligibility WHERE candidate_id=?", id), "exported_at": a.clock.ISO(),
 			"applications":            a.all("SELECT * FROM inbound WHERE candidate_id=? ORDER BY id", id), // the original as it arrived
 			"application_corrections": a.all("SELECT f.* FROM inbound_fix f JOIN inbound i ON i.id=f.inbound_id WHERE i.candidate_id=? ORDER BY f.inbound_id, f.field", id)}
+	})
+
+	// What a retention period would delete at the next clean-up (counts only), shown before the owner shortens it (SET-18).
+	add("GET", "/api/retention/preview", ANY, func(r *Req) any {
+		m, err := strconv.Atoi(r.Q.Get("months"))
+		if err != nil || m < 1 || m > 24 {
+			bad(400, "months: 1 to 24")
+		}
+		out := a.retentionPreview(m)
+		out["current"] = a.retentionMonths()
+		return out
 	})
 
 	// Decision memory can be deleted by the owner (NFR-13); suggestions that came from it go with it.

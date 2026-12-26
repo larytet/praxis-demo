@@ -585,6 +585,35 @@ test('APP-43 Accept, Not suitable and Spam are icon buttons with their words as 
   await expect(form.locator(`#bf-town-${b}`)).toHaveValue('Krefeld'); await expect(form.locator(`#bf-email-${b}`)).toHaveValue('tom.neu@mail.example');
 });
 
+test('APP-44 Settings: the owner sets the retention period; a shorter one first shows what would be deleted and asks in the page; managers see it read-only @p1', async ({ page, request, browser }) => {
+  const app = (await call(request, 'POST', '/api/applications/inbound', { channel: 'email', from_email: 'alt@mail.example', text: 'Ich bewerbe mich als MFA in Neuss.\nGruß\nAlt Person' })).json.id;
+  await call(request, 'POST', `/api/applications/${app}/dismiss`, { reason: 'not_suitable' });
+  const now = (await call(request, 'GET', '/api/state')).json.now as string;
+  await request.post(API + '/test/clock', { data: { now: new Date(Date.parse(now) + 75 * 86400_000).toISOString().replace(/\.\d+Z$/, 'Z') } });
+  let dialogs = 0; page.on('dialog', (d) => { dialogs++; d.dismiss(); });
+  await open(page); await go(page, 'settings');
+  const card = page.locator('#set-retention'), inp = card.locator('#ret-months');
+  await expect(card).toContainText('Delete data of rejected applicants after (months)'); await expect(card).toContainText('not people in the talent pool');
+  await expect(inp).toHaveValue('6');
+  await inp.fill('12'); await card.locator('[data-a="bRetSave"]').click();                                                           // longer: saved at once
+  await expect(toast(page)).toContainText('Retention: 12 months'); await expect(card.locator('#ret-confirm')).toHaveCount(0);
+  await inp.fill('2'); await card.locator('[data-a="bRetSave"]').click();                                                            // shorter: asks first
+  const conf = card.locator('#ret-confirm'); await expect(conf).toContainText('12 → 2 months'); await expect(conf).toContainText('1 dismissed applications'); await expect(conf).toContainText('0 rejected candidates');
+  await conf.locator('[data-a="bRetCancel"]').click(); await expect(conf).toHaveCount(0);
+  expect((await call(request, 'GET', '/api/state')).json.retention_months).toBe(12);
+  await inp.fill('2'); await card.locator('[data-a="bRetSave"]').click(); await card.locator('#ret-confirm [data-a="bRetConfirm"]').click();
+  await expect(toast(page)).toContainText('Retention: 2 months'); expect((await call(request, 'GET', '/api/state')).json.retention_months).toBe(2);
+  await inp.fill('-1'); await card.locator('[data-a="bRetSave"]').click(); await expect(toast(page)).toContainText('whole number from 1 to 24');
+  expect(dialogs).toBe(0);                                                                                                            // no browser dialog
+  await page.locator('[data-a="lang"][data-l="de"]').click(); await expect(card).toContainText('Daten abgelehnter Bewerber löschen nach (Monaten)');
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  const ctx = await browser.newContext(); const mp = await ctx.newPage();                                                      // the manager, in a browser of their own
+  await open(mp, MANAGER); await go(mp, 'settings');
+  const mcard = mp.locator('#set-retention'), minp = mcard.locator('#ret-months');
+  await expect(minp).toHaveAttribute('aria-readonly', 'true'); expect(await minp.evaluate((e: any) => e.readOnly)).toBe(true); await expect(mcard.locator('[data-a="bRetSave"]')).toHaveCount(0); await expect(mcard).toContainText('Only the owner');
+  await expect(minp).toHaveValue('2'); await ctx.close();
+});
+
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
   await page.goto(URL);
   const tok = page.locator('#btoken'), eye = page.locator('[data-eye="btoken"]');

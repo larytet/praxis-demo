@@ -417,7 +417,7 @@ func (a *App) inboundTimers() {
 // inboundRetention: a dismissed application (not suitable, spam, duplicate, other) keeps its data no longer than the retention period
 // (setting retention_months, default 6); then text, contact, facts and corrections are erased and the row stays only as "purged".
 func (a *App) inboundRetention() int {
-	cut := iso(a.clock.Now().AddDate(0, -a.settingInt("retention_months", 6), 0))
+	cut := iso(a.clock.Now().AddDate(0, -a.retentionMonths(), 0))
 	a.run("DELETE FROM inbound_fix WHERE inbound_id IN (SELECT id FROM inbound WHERE state='dismissed' AND decided_at<=?)", cut)
 	n := int(a.changes("UPDATE inbound SET state='purged', text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='' WHERE state='dismissed' AND decided_at<=?", cut))
 	if n > 0 {

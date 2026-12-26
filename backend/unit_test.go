@@ -184,3 +184,25 @@ func TestMobileNorm(t *testing.T) {
 		t.Error("a short number must not count as a contact")
 	}
 }
+
+func TestRetentionBadStoredValue(t *testing.T) { // SET-18: a bad stored value never makes the clean-up delete early
+	a := testApp(t)
+	now := time.Date(2027, 1, 10, 9, 0, 0, 0, time.UTC)
+	a.clock.Set(&now)
+	a.run("INSERT INTO inbound(channel,from_name,text,kind,state,dismiss_reason,decided_at,created_at) VALUES ('email','Jung','x','application','dismissed','spam',?,?)", iso(now.AddDate(0, -1, 0)), iso(now))
+	for _, bad := range []any{-1, 0, 1000, "abc", nil} {
+		a.setSetting("retention_months", bad)
+		a.setSetting("decision_retention_months", bad)
+		if a.retentionMonths() != 6 || a.decisionRetentionMonths() != 24 {
+			t.Fatalf("bad value %v must fall back: %d %d", bad, a.retentionMonths(), a.decisionRetentionMonths())
+		}
+		a.retention()
+		if a.count("SELECT COUNT(*) n FROM inbound WHERE state='dismissed'") != 1 {
+			t.Fatalf("bad value %v purged a 1-month-old dismissed application", bad)
+		}
+	}
+	a.setSetting("retention_months", 12)
+	if a.retentionMonths() != 12 {
+		t.Fatal("a valid value is used")
+	}
+}
