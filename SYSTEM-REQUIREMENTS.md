@@ -720,6 +720,17 @@ more frequent than outbound search. It is not confirmed with the owner.
   update the original but never changes or drops a correction. Export,
   deletion and retention cover the corrections too; dismissing (spam
   included) keeps them like the original.
+  Esc closes the open form exactly like Cancel: nothing is saved, the typing
+  is dropped and the stored data stays as it is. It works from any field or
+  button of the form, right after opening it, and with the focus elsewhere on
+  the page. When something lies on top, the first Esc closes only that and the
+  next one closes the form. That means a tooltip opened by the keyboard, the
+  alerts box, a menu or box of the page, or an open list. A tooltip that only
+  shows because the pointer rests there closes together with the form. An Esc
+  that ends text composition (IME) does nothing. While a save runs, Esc and
+  Cancel do nothing, so the save does not look cancelled. After Esc or
+  Cancel, the focus is on the pencil of the same applicant. The Cancel tooltip
+  names Esc. Esc elsewhere in the app works as before.
 - INB-11 **WhatsApp button next to an applicant's mobile number.** On the
   Replies page, a small WhatsApp icon button sits next to the number. It is an
   inline SVG stored in the app; its tooltip and accessible name are "In

@@ -759,3 +759,53 @@ test('APP-47 WhatsApp button (INB-11): only next to a mobile number; opens wa.me
   await page.locator('[data-a="lang"][data-l="en"]').click();
   await expect(btn(de)).toHaveAttribute('aria-label', 'Open in WhatsApp');
 });
+
+test('APP-48 Esc closes the pencil form like Cancel (INB-10): from a field, right after opening, with the focus outside; a tooltip or the bell on top closes first; not during IME or a save; focus back on the pencil @p1', async ({ page, request }) => {
+  const id = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Esc', from_email: 'esc@mail.example', from_mobile: '0171 1234567' })).json.id;
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  const pencil = page.locator(`#applications [data-a="bAppEdit"][data-id="${id}"]`), form = page.locator(`#applications tr[data-fix="${id}"]`);
+  const onPencil = () => page.evaluate((i) => { const a = document.activeElement as HTMLElement; return a?.dataset.a === 'bAppEdit' && a.dataset.id === String(i); }, id);
+  const stored = async () => (await call(request, 'GET', '/api/applications/' + id)).json;
+  // 1. typing, then Esc in the field: closed, nothing saved, typing dropped, focus on the pencil
+  await pencil.click(); await expect(form).toBeVisible();
+  await page.locator(`#bf-name-${id}`).fill('Neuer Name'); await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0); expect(await onPencil()).toBe(true);
+  expect((await stored()).from_name).toBe('Testbewerberin Esc'); expect((await stored()).fixed || {}).toEqual({});
+  await pencil.click(); await expect(page.locator(`#bf-name-${id}`)).toHaveValue('Testbewerberin Esc');      // the typing is gone
+  // 2. right after opening (focus in the first field)
+  await page.keyboard.press('Escape'); await expect(form).toHaveCount(0);
+  // 3. the focus outside the form, on the page
+  await pencil.click(); await page.locator('#applications h2').click(); await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  // 4. a tooltip on top: the first Esc closes only the tooltip
+  await pencil.click(); await page.locator(`#bf-name-${id}`).focus();
+  await page.locator(`${'#applications'} [data-a="bAppFixSave"][data-id="${id}"]`).focus();
+  await expect(page.locator('#tipbox')).toHaveClass(/on/);
+  await page.keyboard.press('Escape'); await expect(page.locator('#tipbox')).not.toHaveClass(/on/); await expect(form).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(form).toHaveCount(0); expect(await onPencil()).toBe(true);
+  // 5. the bell's box on top: first Esc closes the box, the next one the form
+  await pencil.click(); await page.locator('[data-a="bell"]').click(); await page.mouse.move(1, 400);
+  await expect(page.locator('.bellp')).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(page.locator('.bellp')).toHaveCount(0); await expect(form).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(form).toHaveCount(0);
+  // 6. an Esc that ends text composition does not close the form
+  await pencil.click();
+  await page.locator(`#bf-name-${id}`).evaluate((el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true })));
+  await expect(form).toBeVisible();
+  // 7. Cancel also puts the focus back on the pencil; its tooltip names Esc
+  await expect(page.locator(`[data-a="bAppFixCancel"][data-id="${id}"]`)).toHaveAttribute('data-tip', /Esc/);
+  await page.locator(`[data-a="bAppFixCancel"][data-id="${id}"]`).click(); await expect(form).toHaveCount(0); expect(await onPencil()).toBe(true);
+  // 8. during a save, Esc does not make it look cancelled: the form stays until the save is done, and the value is saved
+  let release!: () => void; const held = new Promise<void>((r) => { release = r; });
+  await page.route(`**/api/applications/${id}/fix`, async (r) => { await held; await r.continue(); });
+  await pencil.click(); await page.locator(`#bf-name-${id}`).fill('Gespeicherter Name');
+  await page.locator(`[data-a="bAppFixSave"][data-id="${id}"]`).click();
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  await expect(form).toBeVisible(); await expect(page.locator(`#bf-name-${id}`)).toHaveValue('Gespeicherter Name');
+  release(); await expect(form).toHaveCount(0);
+  await expect.poll(async () => (await stored()).from_name).toBe('Gespeicherter Name');
+  // 9. Esc elsewhere with no form open changes nothing here
+  await page.keyboard.press('Escape'); await expect(page.locator('#applications')).toBeVisible();
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await pencil.click(); await expect(page.locator(`[data-a="bAppFixCancel"][data-id="${id}"]`)).toHaveAttribute('data-tip', /Esc does the same/);
+});

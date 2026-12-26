@@ -292,7 +292,7 @@ var fixForm = function (x) {
       ? '<select id="' + id + '" aria-label="' + h(lab) + '">' + [['', L('unbekannt', 'unknown')], ['doctor', L('Ärztin/Arzt', 'Doctor')], ['mfa', 'MFA']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
       : '<input id="' + id + '" aria-label="' + h(lab) + '" value="' + h(v) + '"' + (f === 'email' ? ' type="email"' : f === 'mobile' ? ' type="tel"' : '') + '>';
     return '<label class="small">' + h(lab) + input + (x.fixed && x.fixed[f] ? ' ' + U.btn('↺', 'bAppFixReset', { id: x.id, f: f }, 'sm ghost') + ' <span class="small muted">' + L('Original: ', 'original: ') + h(f === 'prof' ? profName((x.original || {})[f]) : ((x.original || {})[f] || '–')) + '</span>' : '') + '</label>';
-  }).join('') + '<div>' + U.btn(L('Speichern', 'Save'), 'bAppFixSave', { id: x.id }, 'sm') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppFixCancel', {}, 'sm ghost') + '</div></div></td></tr>';
+  }).join('') + '<div>' + U.btn(L('Speichern', 'Save'), 'bAppFixSave', { id: x.id }, 'sm') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppFixCancel', { id: x.id }, 'sm ghost') + '</div></div></td></tr>';
 };
 var viewSwitch = function () {
   var b = function (v, t) { return '<button type="button" data-a="bAppView" data-v="' + v + '" class="' + (BE.appView === v ? 'on' : '') + '" aria-pressed="' + (BE.appView === v) + '">' + t + '</button>'; };
@@ -367,9 +367,15 @@ RM.ACT.bAppAdd = function () {
 };
 RM.ACT.bAppView = function (el) { BE.appView = el.dataset.v === 'both' ? 'both' : 'fixed'; localStorage.setItem('praxis.appView', BE.appView); RM.render(); };
 RM.ACT.bAppEdit = function (el) { var id = +el.dataset.id; BE.appEdit = BE.appEdit === id ? null : id; BE.fixDraft = null; RM.render(); var f = document.getElementById('bf-name-' + id); if (f) f.focus(); };
-RM.ACT.bAppFixCancel = function () { BE.appEdit = null; BE.fixDraft = null; RM.render(); };
+// Cancel and Esc close the form the same way: nothing saved, typing dropped, the focus back on this applicant's pencil (INB-10)
+var fixClose = function (id) {
+  BE.appEdit = null; BE.fixDraft = null; RM.render();
+  var p = document.querySelector('#applications [data-a="bAppEdit"][data-id="' + id + '"]'); if (p) p.focus();
+};
+RM.ACT.bAppFixCancel = function (el) { if (BE.fixSaving) return; fixClose(+el.dataset.id || BE.appEdit); };
 var appFix = function (id, body) {
-  return BE.api('PUT', '/api/applications/' + id + '/fix', body).then(function (r) {
+  BE.fixSaving = id;                                                                                               // Esc and Cancel wait while a save runs
+  return BE.api('PUT', '/api/applications/' + id + '/fix', body).finally(function () { BE.fixSaving = null; }).then(function (r) {
     RM.toast(r.state === 'linked' ? 'warn' : 'ok', r.state === 'linked' ? L('Bekannte Person: die Nachricht wurde ihrem Verlauf zugefügt', 'Known person: the message was added to their history') : L('Gespeichert. Das Original bleibt erhalten.', 'Saved. The original is kept.'));
     BE.appEdit = r.state === 'new' ? id : null; BE.apps = null; return BE.sync(true).then(function () { return true; });
   }).catch(function (e) { RM.toast('bad', e.message); return false; });                                     // a refused edit keeps the form and what was typed
@@ -596,7 +602,7 @@ var BT = {
   bAppAccept: ['Legt die Person als Kandidat an und bereitet einen Dank als Entwurf vor. Es wird nichts gesendet.', 'Creates the candidate and drafts a thank-you. Nothing is sent.'],
   bAppEdit: ['Angaben korrigieren: Name, E-Mail, Telefon, Beruf und mehr. Das Original bleibt gespeichert.', 'Correct the details: name, email, phone, profession and more. The original is kept.'],
   bAppFixSave: ['Speichert die Korrekturen. Das Original bleibt gespeichert.', 'Saves the corrections. The original is kept.'],
-  bAppFixCancel: ['Schließt das Formular, ohne zu speichern.', 'Closes the form without saving.'],
+  bAppFixCancel: ['Schließt das Formular, ohne zu speichern (auch mit Esc).', 'Closes the form without saving (Esc does the same).'],
   bAppFixReset: ['Setzt dieses Feld auf das Original zurück.', 'Resets this field to the original.'],
   bAppView: ['Korrigiert: zeigt die korrigierten Angaben. Beides: zeigt auch das Original daneben.', 'Corrected: shows the corrected details. Both: also shows the original next to them.'],
   bGoneToggle: ['Zeigt die abgelehnten Bewerbungen (auch Spam). Sie können zurückgeholt werden.', 'Shows the dismissed applications (spam too). They can be put back.'],
@@ -670,7 +676,7 @@ BE.applyBackendTips = function () {
   });
 };
 var ar0 = RM.afterRender; RM.afterRender = function () { if (ar0) ar0(); BE.applyBackendTips(); };
-var tipBox = null, tipFor = null;
+var tipBox = null, tipFor = null, tipVia = '';   // tipVia: 'focus' (keyboard, a layer for Esc) or 'hover' (the pointer happens to rest there)
 var tipShow = function (el) {
   var t = el.getAttribute('data-tip'); if (!t) return;
   if (!tipBox) { tipBox = document.createElement('div'); tipBox.id = 'tipbox'; tipBox.setAttribute('role', 'tooltip'); document.body.appendChild(tipBox); }
@@ -682,12 +688,26 @@ var tipShow = function (el) {
 };
 var tipHide = function () { if (tipBox) tipBox.className = 'tipbox'; tipFor = null; };
 var tipTarget = function (e) { return e.target && e.target.closest ? e.target.closest('[data-tip]') : null; };
-document.addEventListener('mouseover', function (e) { var el = tipTarget(e); if (el && el !== tipFor) tipShow(el); else if (!el && tipFor) tipHide(); });
-document.addEventListener('focusin', function (e) { var el = tipTarget(e); if (el) tipShow(el); });
+document.addEventListener('mouseover', function (e) { var el = tipTarget(e); if (el && el !== tipFor) { tipShow(el); tipVia = 'hover'; } else if (!el && tipFor) tipHide(); });
+document.addEventListener('focusin', function (e) { var el = tipTarget(e); if (el) { tipShow(el); tipVia = 'focus'; } });
 document.addEventListener('focusout', tipHide);
 document.addEventListener('click', tipHide, true);
 window.addEventListener('scroll', tipHide, true);
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') tipHide(); });
+/* Esc closes the open correction form like Cancel (INB-10), wherever the focus is. It runs before the other Esc handlers and steps
+   back when something lies on top: a tooltip, a menu or box of the page, an open list. That Esc closes only the top thing; the next
+   one closes the form. An Esc that ends text composition (IME) and an Esc during a save do nothing to the form. */
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || e.defaultPrevented || BE.appEdit == null) return;
+  var S = RM.S || {}, ui = S.ui || {};
+  if ((tipFor && tipVia === 'focus') || ui.sel || ui.bell || ui.guide != null || ui.srcMenu || ui.savedMenu || ui.fpop || ui.critMenu) return;
+  if (document.querySelector('#app [role="alertdialog"], #app [role="dialog"], .drawer')) return;
+  if (!document.querySelector('#applications tr[data-fix="' + BE.appEdit + '"]')) return;                       // the form is not on this page
+  e.preventDefault();
+  if (BE.fixSaving) return;
+  tipHide();                                                                                                     // a hover tooltip goes with the form
+  fixClose(BE.appEdit);
+}, true);
 
 
 /* ---------- menu badges: to-do counts from the server, the same lists the page headings count (not the browser's sample data) */
