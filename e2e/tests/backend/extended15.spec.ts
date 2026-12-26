@@ -61,7 +61,7 @@ test('E2E-RKI-3 the webhook answers the challenge, checks the vendor signature a
   expect(forged.status()).toBe(401);
   expect(await inbox(request)).toHaveLength(0);
   expect(await push(request, applicant(1))).toBe(200);
-  expect(await push(request, applicant(2), undefined, 'candidate.stage_changed')).toBe(200);                                     // ignored
+  expect(await push(request, applicant(2), undefined, 'candidate.stage_changed')).toBe(200);                                     // a status change of an unknown applicant creates nothing (INB-13)
   const list = await inbox(request); expect(list).toHaveLength(1); expect(list[0]).toMatchObject({ source: 'recruiting.ki', ext_id: 'ap-1', state: 'new' });
   expect(await push(request, { name: 'Ohne Id' })).toBe(400);
 });
@@ -80,7 +80,7 @@ test('E2E-RKI-7 the owner registers the webhook through the API: the one-time se
   expect(st).toMatchObject({ webhook_secret_set: true, webhook_id: reg.json.webhook_id, webhook_status: 'verified' });
   expect(JSON.stringify(st)).not.toContain('whsec_');                                                                            // the secret is never shown
   const created = (await simLog(request, 'recruitingki')).find((x: any) => x.method === 'POST');
-  expect(created.body).toMatchObject({ events: ['candidate.created'] }); expect(created.body.url).toMatch(/\/webhooks\/recruitingki$/);
+  expect(created.body).toMatchObject({ events: ['candidate.created', 'candidate.stage_changed'] }); expect(created.body.url).toMatch(/\/webhooks\/recruitingki$/);
   expect(await push(request, applicant(5))).toBe(200);                                                                          // signed with the stored secret
   expect((await inbox(request)).map((x: any) => x.ext_id)).toEqual(['ap-5']);
   expect((await call(request, 'GET', '/api/audit')).json.some((x: any) => x.action === 'rki_webhook_registered')).toBe(true);

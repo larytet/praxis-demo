@@ -783,6 +783,38 @@ more frequent than outbound search. It is not confirmed with the owner.
   - A click changes nothing here or in recruiting.ki.
   - An accepted candidate's own source is the channel ("inbound:web"), so
     candidate lists show no recruiting.ki label and no logo.
+- INB-13 **The applicant's status in recruiting.ki, kept apart from ours.**
+  Two columns hold the last `pipeline_status` read from recruiting.ki and the
+  time it was read. Our own state (new, dismissed, accepted, purged) stays in
+  its own column.
+  - Neither changes the other. A read never touches our state, the decision
+    fields, the corrections or the retention clock. Our decision is never sent
+    to recruiting.ki; nothing is written there.
+  - Every read covers all pages (up to 2,000 applicants, within the vendor's
+    100 requests a minute) and updates every known applicant: undecided,
+    dismissed and accepted. A purged row gets nothing back. The webhook
+    `candidate.stage_changed` updates the status too; it creates nothing.
+  - If recruiting.ki is down, or an applicant is missing from the answer or
+    has no status in it, the last known status stays with its time.
+  - Values: the vendor documents `pipeline_status` as free text (examples
+    "neu", "interview") and pipeline stages named Neu, Interview, Eingestellt,
+    Abgelehnt. Shown in DE/EN: Neu/New, Interview, Eingestellt/Hired,
+    Abgelehnt/Rejected (any letter case; English forms too). Any other value
+    is shown as it is, escaped, never as an error.
+  - Replies list and dismissed list: a small label right by the logo, tooltip
+    "Status in recruiting.ki, gelesen am <Zeit>" / "read at <time>". Our own
+    state is shown as before.
+  - A filter above the list: "Alle" / "Ohne in recruiting.ki abgelehnte"
+    (default all), with the number hidden. The choice is kept in the browser
+    like the other view settings.
+  - For an applicant rejected there, "Passt nicht" and "Spam" look muted but
+    still work; their tooltip starts "Bereits in recruiting.ki abgelehnt".
+    "Übernehmen" first asks in the page: "Bereits in recruiting.ki abgelehnt.
+    Trotzdem übernehmen?" with Yes and Cancel.
+  - Storage: the columns are added at start when missing, without a new
+    schema version, so the previous build still opens the file (DESIGN 3).
+    Existing rows start empty; the next read fills them. The person's export
+    (Art. 15) includes both; the purge clears both.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

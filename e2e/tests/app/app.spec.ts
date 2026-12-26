@@ -848,3 +848,66 @@ test('APP-49 recruiting.ki as the source (INB-12): its stored logo is a real lin
   await page.locator('[data-a="lang"][data-l="en"]').click();
   await expect(page.locator(`#apps-gone a.rkilink`)).toHaveAttribute('data-tip', 'recruiting.ki – opens this applicant in recruiting.ki');
 });
+
+test('APP-50 the status in recruiting.ki (INB-13): a label by the logo with the time read, DE/EN, unknown values escaped; filter with a hidden count kept across reloads; muted buttons still work; Accept asks in the page first @p1', async ({ page, request, context }) => {
+  await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));   // never the real site
+  const ap = (n: number, name: string, st: string) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-1a2b3c4d5e6f`, name, email: `rks${n}@mail.example`, phone: '+49 170 555000' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1, 'Testbewerberin Neu', 'neu'), ap(2, 'Testbewerber Abgelehnt', 'Abgelehnt'), ap(3, 'Testbewerber Zwei', 'abgelehnt'), ap(4, 'Testbewerber Unbekannt', '<i>Warteliste</i>')] } });
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(4);
+  const apps = (await call(request, 'GET', '/api/applications')).json; const id = (n: string) => apps.find((x: any) => x.from_name === n).id;
+  const row = (n: string) => page.locator(`#applications tr[data-app="${id(n)}"]`);
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  // the label by the logo; our own state is not shown as recruiting.ki's
+  await expect(row('Testbewerberin Neu').locator('.rkist')).toHaveText('Neu');
+  await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveText('Abgelehnt');
+  await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveClass(/bad/);
+  await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveAttribute('data-tip', /^Status in recruiting\.ki, gelesen am \S/);
+  await expect(row('Testbewerber Unbekannt').locator('.rkist')).toHaveText('<i>Warteliste</i>');            // as it is, escaped
+  await expect(row('Testbewerber Unbekannt').locator('.rkist i')).toHaveCount(0);
+  await expect(row('Testbewerber Abgelehnt').locator('a.rkilink + .rkist')).toHaveCount(1);                  // right by the logo
+  // muted but working: Not suitable and Spam
+  const ns = row('Testbewerber Abgelehnt').locator('[data-a="bAppDismiss"][data-r="not_suitable"]');
+  await expect(ns).toHaveClass(/muted/); await expect(ns).toHaveAttribute('data-tip', /^Bereits in recruiting\.ki abgelehnt – Passt nicht/);
+  await expect(row('Testbewerber Abgelehnt').locator('[data-a="bAppDismiss"][data-r="spam"]')).toHaveClass(/muted/);
+  await expect(row('Testbewerberin Neu').locator('[data-a="bAppDismiss"][data-r="not_suitable"]')).not.toHaveClass(/muted/);
+  // the filter: default all; the choice is kept; the count hidden is shown
+  await expect(page.locator('#rki-filter [data-v="0"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#applications tr[data-app]')).toHaveCount(4);
+  await page.locator('#rki-filter [data-v="1"]').click();
+  await expect(page.locator('#applications tr[data-app]')).toHaveCount(2);
+  await expect(page.locator('#rki-hidden')).toHaveText('2 ausgeblendet');
+  await page.reload(); await go(page, 'replies');
+  await expect(page.locator('#rki-filter [data-v="1"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#applications tr[data-app]')).toHaveCount(2);
+  await page.locator('#rki-filter [data-v="0"]').click();
+  await expect(page.locator('#applications tr[data-app]')).toHaveCount(4);
+  // Not suitable still works on a muted button; recruiting.ki keeps its status, we keep ours
+  await ns.click();
+  await expect.poll(async () => ((await call(request, 'GET', '/api/applications?state=all')).json.find((x: any) => x.id === id('Testbewerber Abgelehnt')) || {}).state).toBe('dismissed');
+  await page.locator('#apps-gone summary').click();
+  await expect(page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] .rkist`)).toHaveText('Abgelehnt');
+  // Accept on one rejected there: asked in the page; Cancel changes nothing; Yes accepts
+  const r3 = row('Testbewerber Zwei');
+  await r3.locator('select').selectOption('mfa');
+  await r3.locator('[data-a="bAppAccept"]').click();
+  const ask = page.locator(`tr[data-confirm="${id('Testbewerber Zwei')}"]`);
+  await expect(ask).toContainText('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?');
+  await expect(ask.locator('[data-a="bAppAcceptSure"]')).toBeFocused();
+  await ask.locator('[data-a="bAppAcceptNo"]').click();
+  await expect(ask).toHaveCount(0);
+  expect((await call(request, 'GET', '/api/applications')).json.find((x: any) => x.id === id('Testbewerber Zwei')).state).toBe('new');
+  await r3.locator('[data-a="bAppAccept"]').click();
+  await page.locator(`tr[data-confirm="${id('Testbewerber Zwei')}"] [data-a="bAppAcceptSure"]`).click();
+  await expect.poll(async () => ((await call(request, 'GET', '/api/applications?state=all')).json.find((x: any) => x.id === id('Testbewerber Zwei')) || {}).state).toBe('accepted');
+  // Accept on one not rejected there: no question
+  await row('Testbewerberin Neu').locator('select').selectOption('mfa');
+  await row('Testbewerberin Neu').locator('[data-a="bAppAccept"]').click();
+  await expect(page.locator('tr[data-confirm]')).toHaveCount(0);
+  await expect.poll(async () => ((await call(request, 'GET', '/api/applications?state=all')).json.find((x: any) => x.id === id('Testbewerberin Neu')) || {}).state).toBe('accepted');
+  // English
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await expect(page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] .rkist`)).toHaveText('Rejected');
+  await expect(page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] .rkist`)).toHaveAttribute('data-tip', /^Status in recruiting\.ki, read at \S/);
+  await expect(row('Testbewerber Unbekannt').locator('.rkist')).toHaveText('<i>Warteliste</i>');
+});

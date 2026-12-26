@@ -218,3 +218,7 @@ a.gname:hover,a.gname:focus-visible{text-decoration-style:solid}
 /* recruiting.ki logo link (INB-12): the purple logo on a light chip, so it reads the same in light and dark mode */
 a.rkilink { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; padding: 2px; }
 a.rkilink img { display: block; background: #fff; border-radius: 5px; padding: 2px; box-shadow: 0 0 0 1px rgba(97, 66, 218, .35); }
+
+/* INB-13: decision buttons of an applicant already rejected in recruiting.ki look muted but still work */
+.btn.ibtn.muted{opacity:.45}
+.btn.ibtn.muted:hover,.btn.ibtn.muted:focus-visible{opacity:.85}

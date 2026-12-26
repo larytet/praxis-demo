@@ -255,3 +255,36 @@ func TestWaNumber(t *testing.T) { // INB-11: one check for the WhatsApp button
 		}
 	}
 }
+
+// OPS-2a / INB-13: additive columns come without a schema version, so the previous build still opens the file; opening twice is harmless
+func TestAdditiveColumns(t *testing.T) {
+	f := t.TempDir() + "/x.db"
+	db, err := openDB(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v int
+	db.QueryRow("SELECT MAX(v) FROM schema_version").Scan(&v)
+	if v != len(migrations) {
+		t.Fatalf("schema version %d, want %d", v, len(migrations))
+	}
+	db.Exec("ALTER TABLE inbound DROP COLUMN rki_status") // a file from the previous build
+	db.Exec("ALTER TABLE inbound DROP COLUMN rki_status_at")
+	db.Close()
+	for i := 0; i < 2; i++ {
+		db, err = openDB(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('inbound') WHERE name IN ('rki_status','rki_status_at')").Scan(&n)
+		if n != 2 {
+			t.Fatalf("open %d: %d columns", i, n)
+		}
+		db.QueryRow("SELECT MAX(v) FROM schema_version").Scan(&v)
+		if v != len(migrations) {
+			t.Fatalf("open %d: schema version moved to %d", i, v)
+		}
+		db.Close()
+	}
+}

@@ -113,7 +113,9 @@ Secrets (NFR-8): encrypted with XChaCha20-Poly1305. The master key comes from a 
 not from the database or the image. The API never returns a full key.
 
 Migrations: numbered SQL files applied at start inside one transaction. The app refuses to start when
-the schema is newer than the code.
+the schema is newer than the code. Additive columns (nullable, never read by older code, list `additive`
+in db.go) are added at start when missing, without a new schema version: the previous build still opens
+the file, so going back stays possible. The recruiting.ki status (INB-13) is the first such pair.
 
 ## 4. Mapping the mock to the backend
 

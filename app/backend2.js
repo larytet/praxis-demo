@@ -307,10 +307,33 @@ var ICON = {
   back: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 7L4 12l5 5M4.5 12H14a6 6 0 010 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-3)"/></svg>'
 };
 ICON.wa = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 3.2a8.8 8.8 0 00-7.6 13.2L3.2 20.8l4.5-1.2A8.8 8.8 0 1012 3.2z" fill="none" stroke="#25a35a" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8.2c.3-.4.8-.4 1 0l.8 1.7c.1.3 0 .6-.2.8l-.5.5c.5 1.1 1.4 2 2.5 2.5l.5-.5c.2-.2.5-.3.8-.2l1.7.8c.4.2.4.7 0 1-.6.7-1.5 1.1-2.4.8A7.6 7.6 0 018.2 10.6c-.3-.9.1-1.8.8-2.4z" fill="#25a35a"/></svg>';
-var iconBtn = function (icon, label, act, data, tipExtra) {
+// pre: a note that comes first in the tooltip and mutes the button; it still works (INB-13)
+var iconBtn = function (icon, label, act, data, tipExtra, pre) {
   var d = ''; for (var k in data) d += ' data-' + k + '="' + h(data[k]) + '"';
-  return '<button type="button" class="btn sm ghost ibtn" data-a="' + act + '"' + d + ' aria-label="' + h(label) + '" title="' + h(label + (tipExtra ? ' – ' + tipExtra : '')) + '">' + ICON[icon] + '</button>';
+  return '<button type="button" class="btn sm ghost ibtn' + (pre ? ' muted' : '') + '" data-a="' + act + '"' + d + ' aria-label="' + h(label) + '" title="' + h((pre ? pre + ' – ' : '') + label + (tipExtra ? ' – ' + tipExtra : '')) + '">' + ICON[icon] + '</button>';
 };
+/* The applicant's status in recruiting.ki (spec INB-13), read from there and kept apart from our own state. Known values in German and
+   English, an unknown one as it is (escaped). The filter hides those rejected there; the choice is kept like the other view settings. */
+var RKI_ST = { neu: ['Neu', 'New', 'info'], 'new': ['Neu', 'New', 'info'], interview: ['Interview', 'Interview', 'info'], eingestellt: ['Eingestellt', 'Hired', 'ok'], hired: ['Eingestellt', 'Hired', 'ok'],
+  abgelehnt: ['Abgelehnt', 'Rejected', 'bad'], rejected: ['Abgelehnt', 'Rejected', 'bad'] };
+var rkiKey = function (x) { return String(x && x.rki_status || '').trim().toLowerCase(); };
+BE.rkiRejected = function (x) { var k = rkiKey(x); return x && x.source === 'recruiting.ki' && (k === 'abgelehnt' || k === 'rejected'); };
+var rkiStTag = function (x) {
+  if (!x.rki_status) return '';
+  var m = RKI_ST[rkiKey(x)], t = m ? L(m[0], m[1]) : x.rki_status;
+  var tip = L('Status in recruiting.ki, gelesen am ', 'Status in recruiting.ki, read at ') + (x.rki_status_at ? RM.fmtDT(x.rki_status_at) : '–');
+  return ' <span class="tag rkist ' + (m ? m[2] : '') + '" tabindex="0" data-rkist="' + h(rkiKey(x)) + '" title="' + h(tip) + '" aria-label="' + h('recruiting.ki: ' + t + '. ' + tip) + '">' + h(t) + '</span>';
+};
+BE.rkiHide = localStorage.getItem('praxis.rkiHide') === '1';
+var rkiFilter = function (all, hidden) {
+  if (!all.some(function (x) { return x.source === 'recruiting.ki'; })) return '';
+  var b = function (v, t) { return '<button type="button" data-a="bRkiHide" data-v="' + v + '" class="' + (BE.rkiHide === (v === '1') ? 'on' : '') + '" aria-pressed="' + (BE.rkiHide === (v === '1')) + '">' + t + '</button>'; };
+  return '<div class="row small" id="rki-filter" style="justify-content:flex-end;align-items:center;gap:6px">' + L('Bewerbungen:', 'Applications:') + ' <div class="seg" role="group" aria-label="' + h(L('Filter nach Status in recruiting.ki', 'Filter by status in recruiting.ki')) + '">' +
+    b('0', L('Alle', 'All')) + b('1', L('Ohne in recruiting.ki abgelehnte', 'Without those rejected in recruiting.ki')) + '</div>' +
+    (BE.rkiHide ? ' <span class="muted" id="rki-hidden">' + hidden + L(' ausgeblendet', ' hidden') + '</span>' : '') + '</div>';
+};
+RM.ACT.bRkiHide = function (el) { BE.rkiHide = el.dataset.v === '1'; localStorage.setItem('praxis.rkiHide', BE.rkiHide ? '1' : '0'); RM.render(); };
+BE.appConfirm = null; BE.acceptProf = {};
 var DISMISS = { not_suitable: ['Passt nicht', 'Not suitable'], spam: ['Spam', 'Spam'], duplicate: ['Dublette', 'Duplicate'], other: ['Sonstiges', 'Other'] };
 BE.appsGone = null; BE.appsGoneOpen = false;
 var goneLoad = function () {
@@ -335,27 +358,29 @@ var goneCard = function () {
   return '<details id="apps-gone" style="margin-top:8px"' + (BE.appsGoneOpen ? ' open' : '') + '><summary data-a="bGoneToggle">' + L('Abgelehnt', 'Dismissed') + ' (' + g.length + ')</summary>' +
     (g.length ? '<table><tbody>' + g.map(function (x) {
       var why = DISMISS[x.dismiss_reason] || [x.dismiss_reason || '', x.dismiss_reason || ''];
-      return '<tr data-gone="' + x.id + '"><td>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + (x.source === 'recruiting.ki' ? ' ' + BE.rkiLink(x) : '') + '</td><td>' + U.tag(L(why[0], why[1]), x.dismiss_reason === 'spam' ? 'warn' : 'bad') + '</td><td class="small muted">' + h(x.decided_at ? RM.fmtDT(x.decided_at) : '') + '</td><td>' +
+      return '<tr data-gone="' + x.id + '"><td>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + (x.source === 'recruiting.ki' ? ' ' + BE.rkiLink(x) + rkiStTag(x) : '') + '</td><td>' + U.tag(L(why[0], why[1]), x.dismiss_reason === 'spam' ? 'warn' : 'bad') + '</td><td class="small muted">' + h(x.decided_at ? RM.fmtDT(x.decided_at) : '') + '</td><td>' +
         '<button type="button" class="btn sm ghost" data-a="bAppRestore" data-id="' + x.id + '">' + ICON.back + ' ' + L('Zurückholen', 'Put back') + '</button></td></tr>';
     }).join('') + '</tbody></table>' : '<p class="small muted">' + L('Nichts abgelehnt.', 'Nothing dismissed.') + '</p>') +
     '<p class="small muted">' + L('Abgelehnte Bewerbungen (auch Spam) behalten ihre Daten bis zum Ende der Aufbewahrungsfrist; dann werden sie gelöscht.', 'Dismissed applications (spam too) keep their data until the end of the retention period; then they are erased.') + '</p></details>';
 };
 BE.appsCard = function () {
-  appsLoad(); var list = BE.apps || [];
+  appsLoad(); var all = BE.apps || [], list = BE.rkiHide ? all.filter(function (x) { return !BE.rkiRejected(x); }) : all, hidden = all.length - list.length;
   var rows = list.map(function (x) {
-    var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; });
+    var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; }), rej = BE.rkiRejected(x) ? L('Bereits in recruiting.ki abgelehnt', 'Already rejected in recruiting.ki') : '';
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
       ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' +
-      '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + ' · ' + h(x.channel) + (x.source ? ' · ' + (x.source === 'recruiting.ki' ? BE.rkiLink(x) : U.tag(x.source, 'info')) : '') + '</div></td>' +
+      '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + ' · ' + h(x.channel) + (x.source ? ' · ' + (x.source === 'recruiting.ki' ? BE.rkiLink(x) + rkiStTag(x) : U.tag(x.source, 'info')) : '') + '</div></td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
       (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
       '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
-        iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back')) +
-        iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back')) + '</td></tr>' + (BE.appEdit === x.id ? fixForm(x) : '');
+        iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
+        iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) + '</td></tr>' +
+        (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="3"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
+          L('Unsere Entscheidung bleibt unsere; recruiting.ki wird nicht geändert.', 'Our decision is our own; recruiting.ki is not changed.') + '<div style="margin-top:6px">' + U.btn(L('Ja, übernehmen', 'Yes, accept'), 'bAppAcceptSure', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppAcceptNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>' : '') + (BE.appEdit === x.id ? fixForm(x) : '');
   }).join('');
-  return viewSwitch() + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
+  return viewSwitch() + rkiFilter(all, hidden) + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
     '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
     (BE.rki && BE.rki.connected ? (function (k) {
       var when = k.last_sync ? RM.fmtDT(k.last_sync) : L('noch nie', 'never');
@@ -406,10 +431,19 @@ RM.ACT.bRkiSync = function () {
   appsRefresh(BE.api('POST', '/api/recruitingki/sync', {}), function (r) { return r.ok ? L('recruiting.ki gelesen: ', 'recruiting.ki read: ') + r.imported + L(' neu', ' new') : L('recruiting.ki konnte nicht gelesen werden: ', 'recruiting.ki could not be read: ') + r.error; });
 };
 RM.ACT.bAppAccept = function (el) {
-  var sel = document.getElementById('ba-prof-' + el.dataset.id), body = {};
+  var id = +el.dataset.id, sel = document.getElementById('ba-prof-' + id), body = {};
   if (sel) { if (!sel.value) return RM.toast('warn', L('Bitte zuerst den Beruf wählen', 'Please choose the profession first')); body.prof = sel.value; }
+  var x = (BE.apps || []).filter(function (a) { return a.id === id; })[0];
+  if (x && BE.rkiRejected(x) && !el.dataset.sure) {                                                               // ask in the page first (INB-13)
+    BE.appConfirm = id; BE.acceptProf[id] = body.prof; RM.render();
+    var y = document.querySelector('[data-a="bAppAcceptSure"][data-id="' + id + '"]'); if (y) y.focus(); return;
+  }
+  if (el.dataset.sure && BE.acceptProf[id]) body.prof = BE.acceptProf[id];
+  BE.appConfirm = null;
   appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/accept', body), L('Übernommen. Der Dank liegt als Entwurf bereit (Entscheidungen).', 'Accepted. The thank-you waits as a draft (Decisions).'));
 };
+RM.ACT.bAppAcceptSure = function (el) { RM.ACT.bAppAccept({ dataset: { id: el.dataset.id, sure: '1' } }); };
+RM.ACT.bAppAcceptNo = function (el) { var id = el.dataset.id; BE.appConfirm = null; RM.render(); var b = document.querySelector('#applications [data-a="bAppAccept"][data-id="' + id + '"]'); if (b) b.focus(); };
 RM.ACT.bAppDismiss = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/dismiss', { reason: el.dataset.r }), el.dataset.r === 'spam' ? L('Als Spam abgelegt. Unter „Abgelehnt“ zurückholbar.', 'Marked as spam. Can be put back under "Dismissed".') : L('Abgelehnt, es wird nichts gesendet. Unter „Abgelehnt“ zurückholbar.', 'Dismissed, nothing is sent. Can be put back under "Dismissed".')); };
 /* WhatsApp from an application (spec INB-11): the server says which number may get a button (mobile, corrected contact, not on the
    do-not-contact list). The text is short: greeting, thanks, who writes (only if the practice name is set), WhatsApp or email.
@@ -662,6 +696,9 @@ var BT = {
   bSavedDel: ['Löscht die gespeicherte Suche.', 'Deletes the saved search.'],
   bExtSearch: ['Sucht außerhalb des Bestands (Google, Publikationen, Register). Kann kosten.', 'Searches outside the pool (Google, publications, registers). May cost money.'],
   bExtAdd: ['Übernimmt das Ergebnis in den Bestand. Die Informationspflicht beginnt.', 'Adds the result to the pool. The information duty starts.'],
+  bRkiHide: ['Zeigt alle Bewerbungen, oder blendet die in recruiting.ki abgelehnten aus. Unsere eigene Entscheidung ändert das nicht.', 'Shows all applications, or hides those rejected in recruiting.ki. Our own decision is not changed by this.'],
+  bAppAcceptSure: ['Übernimmt die Person trotzdem. In recruiting.ki ändert sich nichts.', 'Accepts the person anyway. Nothing changes in recruiting.ki.'],
+  bAppAcceptNo: ['Nicht übernehmen; nichts ändert sich.', 'Do not accept; nothing changes.'],
   bAppWa: ['Öffnet WhatsApp mit einem kurzen Textvorschlag. Gesendet wird erst, wenn Sie dort auf Senden drücken.', 'Opens WhatsApp with a short suggested text. Nothing is sent until you press send there.'],
   bMatchAdd: ['Übernimmt diese Person in den Pool (Name und Link, ohne Auszug). Die Informationspflicht beginnt.', 'Adds this person to the pool (name and link, no excerpt). The information duty starts.'],
   bWsProv: ['Wählt den Suchanbieter für alle Websuchen. „Aus“ schaltet die Websuche ab. Nur der Inhaber.', 'Chooses the search provider for every web search. "Off" switches web search off. Owner only.'],
@@ -683,7 +720,7 @@ BE.applyBackendTips = function () {
     if (p) el.title = tipText(p);
   });
   root.querySelectorAll('[title]').forEach(function (el) { // native title -> our box (above); keep it for screen readers
-    if (!el.matches('button, .btn, [data-a], [data-eye], select, a.gname')) return;
+    if (!el.matches('button, .btn, [data-a], [data-eye], select, a.gname, .rkist')) return;
     el.setAttribute('data-tip', el.title); el.setAttribute('aria-description', el.title); el.removeAttribute('title');
   });
 };

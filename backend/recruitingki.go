@@ -206,10 +206,27 @@ func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 	return imported, seen, nil
 }
 
-// rkiTake stores one vendor candidate as a proposal unless it is known already. It reports whether a new proposal was made.
+// rkiStatus stores the applicant's pipeline_status as read from recruiting.ki, with the time (spec INB-13). Only these two columns change:
+// never our own state, the decision, the corrections or the retention clock. A purged row gets nothing back. Without a status in the
+// answer the last known one stays.
+func (a *App) rkiStatus(extID string, m map[string]any) {
+	st, ok := m["pipeline_status"].(string)
+	if !ok || extID == "" {
+		return
+	}
+	st = strings.TrimSpace(st)
+	if len(st) > 60 {
+		st = st[:60]
+	}
+	a.run("UPDATE inbound SET rki_status=?, rki_status_at=? WHERE source=? AND ext_id=? AND state<>'purged'", st, a.clock.ISO(), rkiSource, extID)
+}
+
+// rkiTake stores one vendor candidate as a proposal unless it is known already. It reports whether a new proposal was made. Known ones,
+// decided or not, get their recruiting.ki status brought up to date.
 func (a *App) rkiTake(r *Req, m map[string]any, jobs rkiJobs) bool {
 	id := bs(m, "id")
 	body := rkiApplicantBody(m, jobs)
+	defer a.rkiStatus(id, m)
 	if old := a.one("SELECT id, state, extracted FROM inbound WHERE source=? AND ext_id=?", rkiSource, id); old != nil {
 		if str(old, "state") == "new" && jobs != nil { // not decided yet (and the job list was read): bring the text and the suggested profession up to date
 			var f map[string]any
@@ -408,7 +425,7 @@ func (a *App) routesRecruitingKi() []route {
 		}
 		base := a.adapters.base["recruitingki"]
 		res, err := a.adapters.do(r.Ctx, "recruitingki", "webhook-create", "POST", base+"/webhooks", Row{
-			"url": strings.TrimRight(pub, "/") + "/webhooks/recruitingki", "events": []string{"candidate.created"}, "description": "Praxis recruiting engine: applicants as proposals"})
+			"url": strings.TrimRight(pub, "/") + "/webhooks/recruitingki", "events": []string{"candidate.created", "candidate.stage_changed"}, "description": "Praxis recruiting engine: applicants as proposals"})
 		if err != nil {
 			bad(502, "recruiting.ki: "+err.Error())
 		}
@@ -453,7 +470,7 @@ func (a *App) routesRecruitingKi() []route {
 		if !rkiSigOK(secret, r) {
 			bad(401, "bad webhook signature")
 		}
-		if event != "candidate.created" {
+		if event != "candidate.created" && event != "candidate.stage_changed" {
 			return Row{"ignored": true}
 		}
 		data, _ := r.Body["data"].(map[string]any)
@@ -461,7 +478,12 @@ func (a *App) routesRecruitingKi() []route {
 		if id == "" {
 			bad(400, "data.id is missing")
 		}
+		if event == "candidate.stage_changed" { // only the status there changes; nothing here is created or decided (INB-13)
+			a.rkiStatus(id, data)
+			return Row{"updated": a.exists("SELECT 1 x FROM inbound WHERE source=? AND ext_id=? AND state<>'purged'", rkiSource, id)}
+		}
 		out := a.ingestInbound(r, rkiApplicantBody(data, nil), rkiSource, id) // the next read adds the job title
+		a.rkiStatus(id, data)
 		return Row{"id": out["id"], "state": out["state"], "duplicate": out["duplicate"] == true}
 	})
 	return rs

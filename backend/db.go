@@ -190,6 +190,29 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	return addColumns(db)
+}
+
+// Additive columns (OPS-2a): nullable columns that older code never reads. They are added when missing, WITHOUT a new schema version,
+// so the previous build still opens the file and going back stays possible. Anything else (a new table, a changed column, data
+// rewritten) is a numbered migration above, which older code refuses on purpose (OPS-2).
+var additive = []struct{ table, column, decl string }{
+	{"inbound", "rki_status", "TEXT"},    // INB-13: the last pipeline_status read from recruiting.ki; our own state stays in inbound.state
+	{"inbound", "rki_status_at", "TEXT"}, // INB-13: when that status was read
+}
+
+func addColumns(db *sql.DB) error {
+	for _, c := range additive {
+		var n int
+		if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?", c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " " + c.decl); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
