@@ -1,0 +1,2678 @@
+{
+  "info": {
+    "_postman_id": "d424e380-7b12-5823-9156-3385e94eca7d",
+    "name": "recruiting.ki API v1",
+    "description": "Built from the vendor's API reference (app.recruiting.ki/api-docs), read on 26 Dec 2026. Set `apiKey` (rki_live_…) in an environment, never in this file. Read-only use needs only the scope `candidates:read`.\n\nrecruiting.ki API\nBinden Sie Ihr Bewerbermanagement an, importieren und exportieren Sie Bewerber, verwalten Sie Stellen und Recruiting-Prozesse und erhalten Sie Webhook-Benachrichtigungen in Echtzeit — über eine einfache REST-API mit JSON-Antworten.\nBase URL\nhttps://connect.recruiting.ki/v1\nAnmeldung\nBearer-API-Schlüssel\nAnfragegrenze\n100 Anfragen / Min.\nSchnellstart\n1.Legen Sie im recruiting.ki-Dashboard unter Einstellungen → Integrationen → API-Schlüssel einen API-Schlüssel an und wählen Sie nur die Berechtigungen, die Sie brauchen.\n2.Senden Sie ihn bei jeder Anfrage als Authorization: Bearer rki_live_… mit.\n3.Machen Sie Ihren ersten Aufruf, z. B. Unternehmen abrufen oder Bewerber auflisten.\nAPI-Referenz\nUnternehmen\n1 Endpunkt\nBewerber\n12 Endpunkte\nStellen\n7 Endpunkte\nRecruiting-Prozesse\n5 Endpunkte\nWebhooks\n5 Endpunkte\nAPI-Schlüssel\n2 Endpunkte\nIhre erste Anfrage\ncurl https://connect.recruiting.ki/v1/company \\\n  -H \"Authorization: Bearer rki_live_your_key\"\n200\nAntwort\n{\n  \"data\": {\n    \"id\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\n    \"name\": \"Digital Solutions GmbH\",\n    \"additional_data\": {\n      \"website\": \"https://digital-solutions.de\",\n      \"branche\": \"IT\",\n      \"standort\": \"Berlin\",\n      \"mitarbeiter\": \"50-100\"\n    },\n    \"created_at\": \"2025-01-15T09:30:00Z\"\n  }\n}\n\n---\n\nAnmeldung\nJede Anfrage braucht einen API-Schlüssel im Header Authorization. Anfragen ohne gültigen Schlüssel werden mit 401 abgelehnt.\nAPI-Schlüssel\n\nSchlüssel legen Sie im recruiting.ki-Dashboard unter Einstellungen → Integrationen → API-Schlüssel an. Ein Schlüssel gehört zu genau einem Unternehmensprofil und sieht nur dessen Daten. Halten Sie Schlüssel geheim und tauschen Sie einen Schlüssel sofort aus, wenn er öffentlich geworden ist.\n\nBerechtigungen (Scopes)\n\nJeder Schlüssel trägt Berechtigungen. Eine Anfrage außerhalb dieser Berechtigungen ergibt 403 authorization_error.\n\ncandidates:read\nBewerber, KI-Telefonate und Aufnahmen lesen\ncandidates:write\nBewerber anlegen und ändern, Dokumente hochladen\ncandidates:delete\nBewerber löschen\njobs:read\nStellen und den Stellen-Feed lesen\njobs:write\nStellen anlegen und ändern\nprocesses:read\nRecruiting-Prozesse lesen\nprocesses:write\nRecruiting-Prozesse anlegen und ändern\npipeline:read\nPipeline-Phasen und Vorlagen lesen\npipeline:write\nBewerber zwischen Phasen verschieben\ncompany:read\nUnternehmensdaten lesen\nwebhooks:manage\nWebhooks anlegen, auflisten, bestätigen, testen und löschen\nHeader\nAuthorization: Bearer rki_live_your_api_key_here\n\n---\n\nSeiten & Anfragegrenzen\nListen-Endpunkte liefern ihre Ergebnisse seitenweise. Jeder API-Schlüssel darf bis zu 100 Anfragen pro Minute senden.\nSeitenweise abrufen\n\nNutzen Sie page (ab 1) und per_page (Standard 25, höchstens 100). Jede Listenantwort enthält ein Objekt pagination mit total, total_pages, has_next und has_prev.\n\nFragen Sie die nächste Seite ab, solange has_next den Wert true hat. Eine Seite hinter dem Ende liefert ein leeres data — nie einen Fehler.\n\nAnfragegrenzen\n\nJede Antwort enthält X-RateLimit-Limit, X-RateLimit-Remaining und X-RateLimit-Reset (Unix-Zeit in Sekunden).\n\nIst die Grenze erreicht, antwortet die API mit 429 rate_limit_exceeded und dem Header Retry-After — warten Sie so viele Sekunden, bevor Sie es erneut versuchen.\n\nAlle Seiten abrufen\nlet page = 1;\nconst all = [];\nwhile (true) {\n  const res = await fetch(\n    `https://connect.recruiting.ki/v1/candidates?per_page=100&page=${page}`,\n    { headers: { Authorization: \"Bearer rki_live_your_key\" } }\n  );\n  const { data, pagination } = await res.json();\n  all.push(...data);\n  if (!pagination.has_next) break;\n  page++;\n}\npagination\n{\n  \"page\": 1,\n  \"per_page\": 25,\n  \"total\": 142,\n  \"total_pages\": 6,\n  \"has_next\": true,\n  \"has_prev\": false\n}\n\n---\n\nFehler\nFehler kommen immer im selben JSON-Aufbau: ein Fehlercode, eine Meldung und bei Bedarf Angaben je Feld.\n\nServerfehler (5xx) enthalten zusätzlich eine request_id — bitte geben Sie sie an, wenn Sie den Support kontaktieren. Ein 503 bedeutet nie, dass Ihr Schlüssel ungültig ist oder Daten gelöscht wurden.\n\n400\nvalidation_error\nBody fehlt oder ist kein gültiges JSON\n401\nauthentication_error\nAPI-Schlüssel fehlt oder ist ungültig\n403\nauthorization_error\nBenötigte Berechtigung fehlt\n404\nnot_found\nNicht gefunden\n409\nconflict\nDoppelt vorhanden (z. B. E-Mail-Adresse existiert schon)\n413\npayload_too_large\nDatei größer als 50 MB\n422\nvalidation_error\nUngültige Parameter oder ungültiger Body (auch eine ungültige UUID oder ein ungültiges Datum in einem Filter)\n429\nrate_limit_exceeded\nZu viele Anfragen — Retry-After Sekunden warten\n500\ninternal_error\nServerfehler (mit request_id)\n503\nservice_unavailable\nVorübergehendes Problem bei uns — nach Retry-After Sekunden erneut versuchen\n422\nFehlerantwort\n{\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Validation failed\",\n    \"details\": [\n      { \"field\": \"email\", \"message\": \"This field is required\" }\n    ]\n  }\n}\n\n---\n\nWebhook-Ereignisse\nEreignisse abonnieren Sie mit Webhook anlegen. Jedes Ereignis kommt als HTTP-POST mit einer HMAC-SHA256-Signatur.\nEreignisse\ncandidate.created\nNeuer Bewerber angelegt\ncandidate.updated\nBewerberdaten geändert\ncandidate.deleted\nBewerber gelöscht\ncandidate.stage_changed\nPipeline-Phase oder Status geändert\njob.created\nNeue Stelle angelegt\njob.updated\nStellendaten geändert\njob.status_changed\nStellenstatus geändert\nprocess.created\nNeuer Recruiting-Prozess\nprocess.status_changed\nProzessstatus geändert\ninterview.completed\nInterview abgeschlossen, mit Ergebnis\nBestätigung\n\nEreignisse gehen nur an bestätigte Webhooks. Wir senden einen POST mit dem Header X-Webhook-Event: webhook.verification und einer zufälligen data.challenge.\n\nIhr Endpunkt antwortet mit der Challenge — als reiner Text oder als {\"challenge\": \"…\"} — danach rufen Sie POST /v1/webhooks/{id}/verify auf.\n\nSignatur prüfen\n\nPrüfen Sie jede Zustellung mit dem Geheimnis, das beim Anlegen des Webhooks zurückgegeben wurde. Fehlgeschlagene Zustellungen werden dreimal wiederholt (nach 1 Min., 15 Min. und 1 Stunde).\n\nNode.js\nconst crypto = require(\"crypto\");\n\nconst expected = crypto\n  .createHmac(\"sha256\", secret)\n  .update(`${timestamp}.${body}`)\n  .digest(\"hex\");\n\nconst valid =\n  `sha256=${expected}` === req.headers[\"x-webhook-signature\"];",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://connect.recruiting.ki/v1"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "userJwt",
+      "value": ""
+    },
+    {
+      "key": "candidateId",
+      "value": ""
+    },
+    {
+      "key": "callId",
+      "value": ""
+    },
+    {
+      "key": "id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Unternehmen",
+      "item": [
+        {
+          "name": "Unternehmen abrufen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/company",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company"
+              ]
+            },
+            "description": "Gibt die Unternehmensdaten zum verwendeten API-Schlüssel zurück.\n\n**Berechtigung:** `company:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/company",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "company"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\n    \"name\": \"Digital Solutions GmbH\",\n    \"additional_data\": {\n      \"website\": \"https://digital-solutions.de\",\n      \"branche\": \"IT\",\n      \"standort\": \"Berlin\",\n      \"mitarbeiter\": \"50-100\"\n    },\n    \"created_at\": \"2025-01-15T09:30:00Z\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Bewerber",
+      "item": [
+        {
+          "name": "Bewerber auflisten",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates"
+              ],
+              "query": [
+                {
+                  "key": "list_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string (UUID). Nach Bewerberliste filtern"
+                },
+                {
+                  "key": "job_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string (UUID). Nach Stelle filtern"
+                },
+                {
+                  "key": "pipeline_status",
+                  "value": "all",
+                  "disabled": true,
+                  "description": "string. Nach Status filtern"
+                },
+                {
+                  "key": "stage_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string (UUID). Nach Pipeline-Phase filtern"
+                },
+                {
+                  "key": "source",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. Nach Quelle filtern (LinkedIn, Indeed usw.)"
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. Suche in Name und E-Mail-Adresse"
+                },
+                {
+                  "key": "created_after",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string (ISO 8601). Nur Bewerber, die nach diesem Zeitpunkt angelegt wurden"
+                },
+                {
+                  "key": "created_before",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string (ISO 8601). Nur Bewerber, die vor diesem Zeitpunkt angelegt wurden"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": false,
+                  "description": "integer. Seitennummer"
+                },
+                {
+                  "key": "per_page",
+                  "value": "100",
+                  "disabled": false,
+                  "description": "integer. Ergebnisse pro Seite (max. 100)"
+                },
+                {
+                  "key": "sort",
+                  "value": "created_at",
+                  "disabled": true,
+                  "description": "string. Sortierfeld: created_at, name, email"
+                },
+                {
+                  "key": "order",
+                  "value": "desc",
+                  "disabled": true,
+                  "description": "string. Sortierrichtung: asc, desc"
+                }
+              ]
+            },
+            "description": "Gibt eine seitenweise Liste aller Bewerber Ihres Unternehmens zurück. Filterbar nach Liste, Stelle, Status, Quelle und Zeitraum.\n\n**Berechtigung:** `candidates:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates"
+                  ],
+                  "query": [
+                    {
+                      "key": "list_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string (UUID). Nach Bewerberliste filtern"
+                    },
+                    {
+                      "key": "job_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string (UUID). Nach Stelle filtern"
+                    },
+                    {
+                      "key": "pipeline_status",
+                      "value": "all",
+                      "disabled": true,
+                      "description": "string. Nach Status filtern"
+                    },
+                    {
+                      "key": "stage_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string (UUID). Nach Pipeline-Phase filtern"
+                    },
+                    {
+                      "key": "source",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. Nach Quelle filtern (LinkedIn, Indeed usw.)"
+                    },
+                    {
+                      "key": "search",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. Suche in Name und E-Mail-Adresse"
+                    },
+                    {
+                      "key": "created_after",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string (ISO 8601). Nur Bewerber, die nach diesem Zeitpunkt angelegt wurden"
+                    },
+                    {
+                      "key": "created_before",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string (ISO 8601). Nur Bewerber, die vor diesem Zeitpunkt angelegt wurden"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "disabled": false,
+                      "description": "integer. Seitennummer"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "100",
+                      "disabled": false,
+                      "description": "integer. Ergebnisse pro Seite (max. 100)"
+                    },
+                    {
+                      "key": "sort",
+                      "value": "created_at",
+                      "disabled": true,
+                      "description": "string. Sortierfeld: created_at, name, email"
+                    },
+                    {
+                      "key": "order",
+                      "value": "desc",
+                      "disabled": true,
+                      "description": "string. Sortierrichtung: asc, desc"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\n      \"name\": \"Anna Schneider\",\n      \"email\": \"anna@example.com\",\n      \"phone\": \"+49 170 1234567\",\n      \"location\": \"Berlin\",\n      \"source\": \"LinkedIn\",\n      \"pipeline_status\": \"interview\",\n      \"additional_data\": {\n        \"position\": \"Senior Developer\",\n        \"skills\": [\"React\", \"TypeScript\"]\n      },\n      \"created_at\": \"2026-03-16T10:00:00Z\"\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1,\n    \"per_page\": 25,\n    \"total\": 142,\n    \"total_pages\": 6,\n    \"has_next\": true,\n    \"has_prev\": false\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Bewerber abrufen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{candidateId}}",
+                  "description": "Bewerber-ID"
+                }
+              ]
+            },
+            "description": "Gibt einen einzelnen Bewerber anhand seiner ID zurück.\n\n**Berechtigung:** `candidates:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{candidateId}}",
+                      "description": "Bewerber-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\n    \"list_id\": \"...\",\n    \"name\": \"Anna Schneider\",\n    \"email\": \"anna@example.com\",\n    \"phone\": \"+49 170 1234567\",\n    \"location\": \"Berlin\",\n    \"source\": \"LinkedIn\",\n    \"pipeline_status\": \"interview\",\n    \"stage_id\": null,\n    \"additional_data\": {\n      \"position\": \"Senior Developer\",\n      \"skills\": [\"React\", \"TypeScript\"],\n      \"erfahrung_jahre\": 5,\n      \"gehaltswunsch\": 75000\n    },\n    \"tags\": [],\n    \"created_at\": \"2026-03-16T10:00:00Z\",\n    \"updated_at\": \"2026-03-16T12:30:00Z\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "KI-Telefonate auflisten",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id/calls",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id",
+                "calls"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{candidateId}}",
+                  "description": "Bewerber-ID"
+                }
+              ]
+            },
+            "description": "Gibt alle KI-Telefoninterviews eines Bewerbers zurück, das neueste zuerst. Jeder Eintrag enthält Status, Dauer, den Namen des KI-Agenten und eine kurze Zusammenfassung des Gesprächs auf Deutsch.\n\n**Berechtigung:** `candidates:read`\n- Nur Gespräche mit dem Status \"completed\" haben eine Zusammenfassung; Transkript und Bewertung liefert der Endpunkt für ein einzelnes Gespräch.\n- recording_url und transcript_url sind relative Pfade — stellen Sie die Basis-URL der API voran.\n- has_recording ist false, wenn keine Aufnahme vorliegt (z. B. Mailbox oder fehlgeschlagene Anrufe)."
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/:id/calls",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    ":id",
+                    "calls"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{candidateId}}",
+                      "description": "Bewerber-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"9c2e58a1-0d5f-4b1a-8f77-1c2a34d0e9b2\",\n      \"status\": \"completed\",\n      \"call_successful\": \"success\",\n      \"started_at\": \"2026-07-21T17:26:01Z\",\n      \"ended_at\": \"2026-07-21T17:42:59Z\",\n      \"duration_secs\": 527,\n      \"duration_minutes\": 8.8,\n      \"attempt_number\": 1,\n      \"agent_id\": \"5eb3831a-1f29-4743-9377-5a4c8ce87e1f\",\n      \"agent_name\": \"Lukas\",\n      \"summary\": \"Im Gespräch stellte sich heraus, dass ...\",\n      \"voicemail_detected\": false,\n      \"voicemail_reason\": null,\n      \"has_recording\": true,\n      \"recording_url\": \"/v1/candidates/{id}/calls/{callId}/recording\",\n      \"transcript_url\": \"/v1/candidates/{id}/calls/{callId}\",\n      \"created_at\": \"2026-07-21T17:20:58Z\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Gespräch mit Transkript abrufen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id/calls/:callId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id",
+                "calls",
+                ":callId"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{candidateId}}",
+                  "description": "Bewerber-ID"
+                },
+                {
+                  "key": "callId",
+                  "value": "{{callId}}",
+                  "description": "Gesprächs-ID (aus der Gesprächsliste)"
+                }
+              ]
+            },
+            "description": "Gibt ein einzelnes Gespräch zurück, mit vollständigem Transkript (Rollen: agent / candidate) und der KI-Bewertung des Interviews.\n\n**Berechtigung:** `candidates:read`\n- evaluation ist null, wenn das Gespräch zu wenig Inhalt für eine Bewertung hatte (z. B. Mailbox oder sofortiges Auflegen).\n- Die Teilwerte liegen zwischen 0 und 100; evidence ist \"belegt\", \"teilweise\" oder \"unbekannt\"."
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/:id/calls/:callId",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    ":id",
+                    "calls",
+                    ":callId"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{candidateId}}",
+                      "description": "Bewerber-ID"
+                    },
+                    {
+                      "key": "callId",
+                      "value": "{{callId}}",
+                      "description": "Gesprächs-ID (aus der Gesprächsliste)"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"9c2e58a1-0d5f-4b1a-8f77-1c2a34d0e9b2\",\n    \"status\": \"completed\",\n    \"duration_minutes\": 8.8,\n    \"agent_name\": \"Lukas\",\n    \"summary\": \"Im Gespräch stellte sich heraus, dass ...\",\n    \"has_recording\": true,\n    \"recording_url\": \"/v1/candidates/{id}/calls/{callId}/recording\",\n    \"transcript\": [\n      { \"role\": \"agent\", \"message\": \"Hallo, hier ist Lukas ...\", \"time_in_call_secs\": 0 },\n      { \"role\": \"candidate\", \"message\": \"Guten Tag ...\", \"time_in_call_secs\": 6 }\n    ],\n    \"evaluation\": {\n      \"summary\": \"Im Gespräch stellte sich heraus, dass ...\",\n      \"buckets\": {\n        \"requirements_match\": { \"score\": 35, \"evidence\": \"belegt\", \"begruendung\": \"...\" },\n        \"tasks_match\": { \"score\": 40, \"evidence\": \"teilweise\", \"begruendung\": \"...\" },\n        \"nice_to_have_match\": { \"score\": 50, \"evidence\": \"unbekannt\", \"begruendung\": \"\" },\n        \"interview_score\": { \"score\": 62, \"evidence\": \"belegt\", \"begruendung\": \"...\" }\n      },\n      \"kompetenzen\": [{ \"name\": \"Steuerrecht\", \"score\": 30, \"notiz\": \"...\" }],\n      \"staerken\": [\"Motivation zur Weiterentwicklung\"],\n      \"entwicklungsfelder\": [\"Praxiserfahrung in Kanzlei fehlt\"]\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Gesprächsaufnahme herunterladen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id/calls/:callId/recording",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id",
+                "calls",
+                ":callId",
+                "recording"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{candidateId}}",
+                  "description": "Bewerber-ID"
+                },
+                {
+                  "key": "callId",
+                  "value": "{{callId}}",
+                  "description": "Gesprächs-ID (aus der Gesprächsliste)"
+                }
+              ]
+            },
+            "description": "Liefert die Aufnahme des Gesprächs als MP3 (binäre Antwort, Content-Type: audio/mpeg). Die Datei wird bei jedem Abruf neu geladen — behandeln Sie die Adresse als geschützten Download-Link, nicht als öffentlichen.\n\n**Berechtigung:** `candidates:read`\n- Gibt 404 zurück, wenn es zu dem Gespräch keine Aufnahme gibt (has_recording: false in der Gesprächsliste).\n- Die Antwort sind binäre MP3-Daten, kein JSON."
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/:id/calls/:callId/recording",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    ":id",
+                    "calls",
+                    ":callId",
+                    "recording"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{candidateId}}",
+                      "description": "Bewerber-ID"
+                    },
+                    {
+                      "key": "callId",
+                      "value": "{{callId}}",
+                      "description": "Gesprächs-ID (aus der Gesprächsliste)"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "audio/mpeg"
+                }
+              ],
+              "body": "HTTP/1.1 200 OK\nContent-Type: audio/mpeg\nContent-Disposition: inline; filename=\"call_9c2e58a1.mp3\"\n\n<binary mp3 data>"
+            }
+          ]
+        },
+        {
+          "name": "Bewerber anlegen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates"
+              ]
+            },
+            "description": "Legt einen neuen Bewerber an. Die Zielstelle geben Sie mit job_id oder list_id an (beide führen zur selben Bewerberliste).\n\n**Berechtigung:** `candidates:write`\n- Pflicht ist nur name. Ohne job_id oder list_id landet der Bewerber im allgemeinen Bewerber-Pool des Unternehmens.\n- Eine bereits vorhandene E-Mail-Adresse in derselben Stelle bzw. Liste ergibt 409 Conflict.\n\n**Body**\n\n- `name` (string, Pflicht) — Vollständiger Name\n- `job_id` (string (UUID), optional) — Zielstelle (die id aus GET /jobs/feed). Führt zur Bewerberliste der Stelle.\n- `list_id` (string (UUID), optional) — Ziel-Bewerberliste (Alternative zu job_id)\n- `email` (string, optional) — E-Mail-Adresse (je Liste nur einmal, wenn angegeben)\n- `phone` (string, optional) — Telefonnummer\n- `position` (string, optional) — Berufsbezeichnung (wird in additional_data gespeichert)\n- `location` (string, optional) — Ort\n- `source` (string, optional) — Quelle (LinkedIn, Indeed, API Import …)\n- `pipeline_status` (string, optional, Standard: neu) — Anfangsstatus\n- `stage_id` (string (UUID), optional) — ID der Pipeline-Phase\n- `additional_data` (object, optional) — Eigene Felder (skills, gehaltswunsch …)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"job_id\": \"0ad39b59-...\",\n    \"name\": \"Anna Schneider\",\n    \"email\": \"anna@example.com\",\n    \"source\": \"avoris-karriereseite\"\n  }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"job_id\": \"0ad39b59-...\",\n    \"name\": \"Anna Schneider\",\n    \"email\": \"anna@example.com\",\n    \"source\": \"avoris-karriereseite\"\n  }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"new-uuid\",\n    \"name\": \"Anna Schneider\",\n    \"email\": \"anna@example.com\",\n    \"pipeline_status\": \"neu\",\n    ...\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Dokument hochladen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id",
+                "documents"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{candidateId}}",
+                  "description": "Bewerber-ID"
+                }
+              ]
+            },
+            "description": "Hängt ein Dokument, etwa einen Lebenslauf, an einen Bewerber an. Senden Sie eine Base64-kodierte Datei oder reinen Text.\n\n**Berechtigung:** `candidates:write`\n- Senden Sie entweder file_name + file_base64 oder text_content.\n- Erlaubte Dateitypen (nach Endung): pdf, doc, docx, odt, jpg, jpeg, png, webp, heic, heif, tif, tiff, bmp, txt. Andere Typen werden mit 422 validation_error abgelehnt.\n\n**Body**\n\n- `file_name` (string, optional) — Dateiname mit Endung (zusammen mit file_base64)\n- `file_base64` (string, optional) — Dateiinhalt, Base64-kodiert\n- `text_content` (string, optional) — Reiner Text (Alternative zu einer Datei)\n- `category` (string, optional, Standard: lebenslauf) — Dokumentart, z. B. lebenslauf",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"file_name\": \"cv.pdf\", \"file_base64\": \"<base64>\", \"category\": \"lebenslauf\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/:id/documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    ":id",
+                    "documents"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{candidateId}}",
+                      "description": "Bewerber-ID"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"file_name\": \"cv.pdf\", \"file_base64\": \"<base64>\", \"category\": \"lebenslauf\" }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"doc-uuid\",\n    \"candidate_id\": \"...\",\n    \"filename\": \"cv.pdf\",\n    \"document_type\": \"lebenslauf\",\n    \"content_type\": \"application/pdf\",\n    \"created_at\": \"2026-07-01T10:00:00Z\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Bewerber aktualisieren",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{candidateId}}",
+                  "description": "Bewerber-ID"
+                }
+              ]
+            },
+            "description": "Ändert Felder eines Bewerbers. Es genügt, nur die zu ändernden Felder zu senden. additional_data wird mit den vorhandenen Daten zusammengeführt, nicht ersetzt.\n\n**Berechtigung:** `candidates:write`\n- additional_data wird zusammengeführt, nicht ersetzt — vorhandene Felder bleiben erhalten.\n\n**Body**\n\n- `name` (string, optional) — Vollständiger Name\n- `email` (string, optional) — E-Mail-Adresse\n- `phone` (string, optional) — Telefonnummer\n- `position` (string, optional) — Position (wird in additional_data übernommen)\n- `location` (string, optional) — Ort\n- `source` (string, optional) — Quelle\n- `pipeline_status` (string, optional) — Pipeline-Status\n- `additional_data` (object, optional) — Eigene Felder (werden mit den vorhandenen zusammengeführt)",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"position\": \"Lead Developer\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{candidateId}}",
+                      "description": "Bewerber-ID"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"position\": \"Lead Developer\" }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"name\": \"Anna Schneider\", ... } }"
+            }
+          ]
+        },
+        {
+          "name": "Bewerber löschen",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{candidateId}}",
+                  "description": "Bewerber-ID"
+                }
+              ]
+            },
+            "description": "Löscht einen Bewerber endgültig.\n\n**Berechtigung:** `candidates:delete`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{candidateId}}",
+                      "description": "Bewerber-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"deleted\": true } }"
+            }
+          ]
+        },
+        {
+          "name": "Pipeline-Phase ändern",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/:id/stage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                ":id",
+                "stage"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{candidateId}}",
+                  "description": "Bewerber-ID"
+                }
+              ]
+            },
+            "description": "Verschiebt einen Bewerber in eine andere Pipeline-Phase. Löst das Webhook-Ereignis candidate.stage_changed aus.\n\n**Berechtigung:** `pipeline:write`\n- Mindestens eines von stage_id oder pipeline_status muss angegeben sein.\n\n**Body**\n\n- `stage_id` (string (UUID), optional) — ID der Ziel-Phase\n- `pipeline_status` (string, optional) — Ziel-Status als Text",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"pipeline_status\": \"interview\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/:id/stage",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    ":id",
+                    "stage"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{candidateId}}",
+                      "description": "Bewerber-ID"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"pipeline_status\": \"interview\" }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"pipeline_status\": \"interview\", ... } }"
+            }
+          ]
+        },
+        {
+          "name": "Bewerber gesammelt importieren",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "bulk"
+              ]
+            },
+            "description": "Importiert bis zu 100 Bewerber auf einmal. Bereits vorhandene E-Mail-Adressen können automatisch übersprungen werden.\n\n**Berechtigung:** `candidates:write`\n- Höchstens 100 Bewerber pro Anfrage\n- Jeder Bewerber braucht name und email\n\n**Body**\n\n- `list_id` (string (UUID), Pflicht) — Ziel-Bewerberliste\n- `skip_duplicates` (boolean, optional, Standard: true) — Vorhandene E-Mail-Adressen überspringen\n- `candidates` (array, Pflicht) — Liste der Bewerber-Objekte (max. 100)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"list_id\": \"a1b2c3d4-...\",\n    \"candidates\": [\n      { \"name\": \"Anna\", \"email\": \"anna@example.com\" }\n    ]\n  }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/bulk",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    "bulk"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"list_id\": \"a1b2c3d4-...\",\n    \"candidates\": [\n      { \"name\": \"Anna\", \"email\": \"anna@example.com\" }\n    ]\n  }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"imported\": 2,\n    \"skipped\": 0,\n    \"errors\": 0,\n    \"skipped_emails\": [],\n    \"validation_errors\": [],\n    \"candidates\": [...]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Bewerber exportieren",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/candidates/export",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "candidates",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "json",
+                  "disabled": true,
+                  "description": "string. Ausgabeformat"
+                },
+                {
+                  "key": "list_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string (UUID). Nach Bewerberliste filtern"
+                },
+                {
+                  "key": "job_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string (UUID). Nach Stelle filtern"
+                },
+                {
+                  "key": "pipeline_status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. Nach Status filtern"
+                }
+              ]
+            },
+            "description": "Exportiert alle Bewerber als JSON oder CSV, höchstens 5.000 pro Export. Eine unbekannte job_id ergibt einen leeren Export.\n\n**Berechtigung:** `candidates:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/candidates/export",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "candidates",
+                    "export"
+                  ],
+                  "query": [
+                    {
+                      "key": "format",
+                      "value": "json",
+                      "disabled": true,
+                      "description": "string. Ausgabeformat"
+                    },
+                    {
+                      "key": "list_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string (UUID). Nach Bewerberliste filtern"
+                    },
+                    {
+                      "key": "job_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string (UUID). Nach Stelle filtern"
+                    },
+                    {
+                      "key": "pipeline_status",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. Nach Status filtern"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "text/plain"
+                }
+              ],
+              "body": "CSV format:\nid,name,email,phone,position,location,source,pipeline_status,created_at\n\"uuid\",\"Anna\",\"anna@example.com\",...\n\nJSON format:\n{ \"data\": [...] }"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Stellen",
+      "item": [
+        {
+          "name": "Stellen-Feed",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/feed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "feed"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "published",
+                  "disabled": true,
+                  "description": "string. Kommagetrennte Liste: draft, active, published, internal, paused, closed"
+                },
+                {
+                  "key": "employment_type",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. vollzeit, teilzeit, praktikum …"
+                },
+                {
+                  "key": "location_type",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. vor_ort, hybrid, remote"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": false,
+                  "description": "integer. Seitennummer"
+                },
+                {
+                  "key": "per_page",
+                  "value": "100",
+                  "disabled": false,
+                  "description": "integer. Ergebnisse pro Seite (max. 100)"
+                }
+              ]
+            },
+            "description": "Stellen-Feed für externe Karriereseiten. Liefert veröffentlichte Stellen mit einem festen, freigegebenen Feldumfang (keine internen Felder). Damit zeigen Sie Stellen auf Ihrer eigenen Website an und erhalten das Ziel, an das Sie Bewerbungen zurückschicken.\n\n**Berechtigung:** `jobs:read`\n- Standardmäßig nur veröffentlichte Stellen. Eine Stelle erscheint, solange sie veröffentlicht ist, und fällt heraus, sobald die Veröffentlichung endet.\n- Bewerbungen schicken Sie mit POST /candidates zurück, mit apply.list_id oder der Stellen-ID (job_id).\n- Personaldienstleister: custom_fields.vermittlungsart unterscheidet Festvermittlung und Zeitarbeit — \"festvermittlung\" oder \"temporaer\" (fehlt, wenn nicht gesetzt). Sortieren Sie danach, um Festanstellungen zuerst zu zeigen."
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/jobs/feed",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "jobs",
+                    "feed"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "published",
+                      "disabled": true,
+                      "description": "string. Kommagetrennte Liste: draft, active, published, internal, paused, closed"
+                    },
+                    {
+                      "key": "employment_type",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. vollzeit, teilzeit, praktikum …"
+                    },
+                    {
+                      "key": "location_type",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. vor_ort, hybrid, remote"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "disabled": false,
+                      "description": "integer. Seitennummer"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "100",
+                      "disabled": false,
+                      "description": "integer. Ergebnisse pro Seite (max. 100)"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"0ad39b59-...\",\n      \"reference\": \"JOB-20260701-0978\",\n      \"title\": \"Personalberater:in (m/w/d)\",\n      \"department\": \"Personalvermittlung\",\n      \"employment_type\": \"vollzeit\",\n      \"work_model\": \"vor_ort\",\n      \"location\": \"Vaduz, LI\",\n      \"country\": \"Liechtenstein\",\n      \"country_code\": \"LI\",\n      \"cost_center\": \"KST-1001\",\n      \"short_description\": \"...\",\n      \"description\": \"...\",\n      \"tasks\": \"...\",\n      \"requirements\": \"...\",\n      \"nice_to_have\": \"...\",\n      \"benefits\": \"...\",\n      \"languages\": [],\n      \"salary\": { \"min\": 70000, \"max\": 95000, \"currency\": \"CHF\", \"period\": \"jaehrlich\" },\n      \"experience_level\": \"mid\",\n      \"contract_type\": \"unbefristet\",\n      \"open_positions\": 1,\n      \"start_date\": null,\n      \"application_deadline\": null,\n      \"contact\": { \"person\": \"...\", \"email\": \"...\" },\n      \"status\": \"published\",\n      \"apply\": { \"list_id\": \"6c03f174-...\" },\n      \"custom_fields\": { \"land\": \"Liechtenstein\", \"kostenstelle\": \"KST-1001\", \"vermittlungsart\": \"festvermittlung\" },\n      \"created_at\": \"2026-07-01T10:16:34Z\",\n      \"updated_at\": \"2026-07-01T10:16:34Z\"\n    }\n  ],\n  \"pagination\": { \"page\": 1, \"per_page\": 25, \"total\": 5, \"total_pages\": 1, \"has_next\": false, \"has_prev\": false }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Stellen auflisten",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. draft, active, published, internal, paused, closed"
+                },
+                {
+                  "key": "location_type",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. remote, hybrid, vor_ort"
+                },
+                {
+                  "key": "employment_type",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. vollzeit, teilzeit, freiberuflich …"
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. Suche in Titel und Beschreibung"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": false,
+                  "description": "integer. Seitennummer"
+                },
+                {
+                  "key": "per_page",
+                  "value": "100",
+                  "disabled": false,
+                  "description": "integer. Ergebnisse pro Seite"
+                }
+              ]
+            },
+            "description": "Gibt eine seitenweise Liste aller Stellen Ihres Unternehmens zurück.\n\n**Berechtigung:** `jobs:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/jobs",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "jobs"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. draft, active, published, internal, paused, closed"
+                    },
+                    {
+                      "key": "location_type",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. remote, hybrid, vor_ort"
+                    },
+                    {
+                      "key": "employment_type",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. vollzeit, teilzeit, freiberuflich …"
+                    },
+                    {
+                      "key": "search",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. Suche in Titel und Beschreibung"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "disabled": false,
+                      "description": "integer. Seitennummer"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "100",
+                      "disabled": false,
+                      "description": "integer. Ergebnisse pro Seite"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"uuid\",\n      \"title\": \"Senior Frontend Developer (m/w/d)\",\n      \"status\": \"active\",\n      \"location\": \"Berlin\",\n      \"location_type\": \"hybrid\",\n      \"employment_type\": \"vollzeit\",\n      \"salary_min\": 65000,\n      \"salary_max\": 85000,\n      \"created_at\": \"2026-03-01T09:00:00Z\"\n    }\n  ],\n  \"pagination\": { ... }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Stelle abrufen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Stellen-ID"
+                }
+              ]
+            },
+            "description": "Gibt eine einzelne Stelle mit allen Details anhand ihrer ID zurück.\n\n**Berechtigung:** `jobs:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/jobs/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "jobs",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Stellen-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"uuid\",\n    \"title\": \"Senior Frontend Developer (m/w/d)\",\n    \"description\": \"We are looking for...\",\n    \"requirements\": \"React\\nTypeScript\\n3+ years\",\n    \"tasks\": \"Frontend architecture\\nCode reviews\",\n    \"benefits\": \"30 days vacation\\nRemote option\",\n    \"location\": \"Berlin\",\n    \"location_type\": \"hybrid\",\n    \"salary_min\": 65000,\n    \"salary_max\": 85000,\n    \"status\": \"active\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Stelle anlegen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs"
+              ]
+            },
+            "description": "Legt eine neue Stellenanzeige an. Für die Stelle wird automatisch eine Bewerberliste angelegt.\n\n**Berechtigung:** `jobs:write`\n\n**Body**\n\n- `title` (string, Pflicht) — Stellentitel\n- `description` (string, optional) — Vollständige Beschreibung\n- `requirements` (string, optional) — Anforderungen (eine pro Zeile)\n- `tasks` (string, optional) — Aufgaben (eine pro Zeile)\n- `benefits` (string, optional) — Benefits (einer pro Zeile)\n- `location` (string, optional) — Ort\n- `location_type` (string, optional, Standard: vor_ort) — remote, hybrid, vor_ort\n- `employment_type` (string, optional, Standard: vollzeit) — vollzeit, teilzeit, freiberuflich …\n- `salary_min` (number, optional) — Mindestgehalt\n- `salary_max` (number, optional) — Höchstgehalt\n- `status` (string, optional, Standard: draft) — Anfangsstatus",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": \"Senior Frontend Developer (m/w/d)\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/jobs",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "jobs"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"title\": \"Senior Frontend Developer (m/w/d)\" }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"uuid\", \"title\": \"...\", \"status\": \"draft\", ... } }"
+            }
+          ]
+        },
+        {
+          "name": "Stelle aktualisieren",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Stellen-ID"
+                }
+              ]
+            },
+            "description": "Ändert Felder einer Stelle. Es genügt, nur die zu ändernden Felder zu senden.\n\n**Berechtigung:** `jobs:write`\n\n**Body**\n\n- `title` (string, optional) — Stellentitel\n- `description` (string, optional) — Beschreibung\n- `requirements` (string, optional) — Anforderungen\n- `salary_min` (number, optional) — Mindestgehalt\n- `salary_max` (number, optional) — Höchstgehalt\n- `status` (string, optional) — Status",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"salary_min\": 70000, \"salary_max\": 90000 }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/jobs/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "jobs",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Stellen-ID"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"salary_min\": 70000, \"salary_max\": 90000 }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"salary_min\": 70000, ... } }"
+            }
+          ]
+        },
+        {
+          "name": "Stellenstatus ändern",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/:id/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                ":id",
+                "status"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Stellen-ID"
+                }
+              ]
+            },
+            "description": "Ändert den Status einer Stellenanzeige.\n\n**Berechtigung:** `jobs:write`\n\n**Body**\n\n- `status` (string, Pflicht) — draft, active, published, internal, paused, closed",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"active\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/jobs/:id/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "jobs",
+                    ":id",
+                    "status"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Stellen-ID"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"status\": \"active\" }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"status\": \"active\", ... } }"
+            }
+          ]
+        },
+        {
+          "name": "Bewerber einer Stelle auflisten",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/:id/candidates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                ":id",
+                "candidates"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Stellen-ID"
+                }
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": false,
+                  "description": "integer. Seitennummer"
+                },
+                {
+                  "key": "per_page",
+                  "value": "100",
+                  "disabled": false,
+                  "description": "integer. Ergebnisse pro Seite"
+                }
+              ]
+            },
+            "description": "Gibt die Bewerber einer bestimmten Stelle seitenweise zurück.\n\n**Berechtigung:** `candidates:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/jobs/:id/candidates",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "jobs",
+                    ":id",
+                    "candidates"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Stellen-ID"
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "disabled": false,
+                      "description": "integer. Seitennummer"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "100",
+                      "disabled": false,
+                      "description": "integer. Ergebnisse pro Seite"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": [...], \"pagination\": { ... } }"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Recruiting-Prozesse",
+      "item": [
+        {
+          "name": "Recruiting-Prozesse auflisten",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/processes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "processes"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string. aktiv, pausiert, abgeschlossen, entwurf"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": false,
+                  "description": "integer. Seitennummer"
+                },
+                {
+                  "key": "per_page",
+                  "value": "100",
+                  "disabled": false,
+                  "description": "integer. Ergebnisse pro Seite"
+                }
+              ]
+            },
+            "description": "Gibt eine seitenweise Liste der Recruiting-Prozesse zurück.\n\n**Berechtigung:** `processes:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/processes",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "processes"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "",
+                      "disabled": true,
+                      "description": "string. aktiv, pausiert, abgeschlossen, entwurf"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "disabled": false,
+                      "description": "integer. Seitennummer"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "100",
+                      "disabled": false,
+                      "description": "integer. Ergebnisse pro Seite"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": [...], \"pagination\": { ... } }"
+            }
+          ]
+        },
+        {
+          "name": "Recruiting-Prozess abrufen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/processes/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "processes",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Prozess-ID"
+                }
+              ]
+            },
+            "description": "Gibt die Details eines Prozesses zurück, mit eingebetteten Stellendaten, Pipeline-Phasen und der Anzahl der Bewerber.\n\n**Berechtigung:** `processes:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/processes/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "processes",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Prozess-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"uuid\",\n    \"titel\": \"Senior Frontend Developer\",\n    \"status\": \"aktiv\",\n    \"_embedded\": {\n      \"job\": { \"id\": \"...\", \"title\": \"...\", \"status\": \"active\" },\n      \"pipeline_stages\": [\n        { \"id\": \"uuid\", \"name\": \"Neu\", \"color\": \"blue\", \"position\": 1 },\n        { \"id\": \"uuid\", \"name\": \"Interview\", \"color\": \"purple\", \"position\": 3 }\n      ],\n      \"candidate_count\": 24\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Recruiting-Prozess anlegen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/processes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "processes"
+              ]
+            },
+            "description": "Legt einen neuen Recruiting-Prozess an.\n\n**Berechtigung:** `processes:write`\n\n**Body**\n\n- `titel` (string, Pflicht) — Titel des Prozesses\n- `status` (string, optional, Standard: entwurf) — Anfangsstatus\n- `job_id` (string (UUID), optional) — Zugehörige Stelle\n- `list_id` (string (UUID), optional) — Zugehörige Bewerberliste",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"titel\": \"Senior Frontend Developer\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/processes",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "processes"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"titel\": \"Senior Frontend Developer\" }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"uuid\", \"titel\": \"...\", \"status\": \"entwurf\" } }"
+            }
+          ]
+        },
+        {
+          "name": "Prozessstatus ändern",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/processes/:id/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "processes",
+                ":id",
+                "status"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Prozess-ID"
+                }
+              ]
+            },
+            "description": "Ändert den Status eines Recruiting-Prozesses.\n\n**Berechtigung:** `processes:write`\n\n**Body**\n\n- `status` (string, Pflicht) — aktiv, pausiert, abgeschlossen, entwurf",
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"aktiv\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/processes/:id/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "processes",
+                    ":id",
+                    "status"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Prozess-ID"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"status\": \"aktiv\" }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"status\": \"aktiv\" } }"
+            }
+          ]
+        },
+        {
+          "name": "Pipeline-Phasen abrufen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/processes/:id/pipeline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "processes",
+                ":id",
+                "pipeline"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Prozess-ID"
+                }
+              ]
+            },
+            "description": "Gibt die Pipeline-Phasen eines Recruiting-Prozesses zurück.\n\n**Berechtigung:** `pipeline:read`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/processes/:id/pipeline",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "processes",
+                    ":id",
+                    "pipeline"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Prozess-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    { \"id\": \"uuid\", \"name\": \"Neu\", \"type\": \"default\", \"color\": \"blue\", \"position\": 1 },\n    { \"id\": \"uuid\", \"name\": \"Interview\", \"type\": \"default\", \"color\": \"purple\", \"position\": 3 },\n    { \"id\": \"uuid\", \"name\": \"Eingestellt\", \"type\": \"hired\", \"color\": \"green\", \"position\": 6 },\n    { \"id\": \"uuid\", \"name\": \"Abgelehnt\", \"type\": \"rejected\", \"color\": \"red\", \"position\": 7 }\n  ]\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "Webhooks auflisten",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            },
+            "description": "Gibt alle Webhook-Abonnements Ihres Unternehmens zurück.\n\n**Berechtigung:** `webhooks:manage`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/webhooks",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "webhooks"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"uuid\",\n      \"url\": \"https://your-ats.com/webhooks\",\n      \"events\": [\"candidate.created\", \"candidate.stage_changed\"],\n      \"is_active\": true,\n      \"description\": \"ATS integration\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Webhook anlegen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            },
+            "description": "Legt ein neues Webhook-Abonnement an. Das Signatur-Geheimnis wird nur einmal beim Anlegen zurückgegeben — bewahren Sie es sicher auf.\n\n**Berechtigung:** `webhooks:manage`\n- Das Geheimnis wird NUR beim Anlegen angezeigt — bewahren Sie es sicher auf.\n- Die URL muss eine öffentliche HTTPS-Adresse sein (Port 443); private oder interne Adressen werden abgelehnt.\n- Bestätigung des Endpunkts: Ihr Endpunkt beantwortet den POST mit dem Header X-Webhook-Event: webhook.verification, indem er den Wert von data.challenge zurückgibt — als reinen Text oder als JSON {\"challenge\": \"...\"} (eine bloße Kopie unseres Anfrage-Inhalts zählt nicht).\n- Ereignisse gehen nur an bestätigte Webhooks. Solange verification_status nicht verified ist, wird nichts gesendet — rufen Sie POST /webhooks/{id}/verify auf, sobald Ihr Endpunkt die Challenge zurückgibt.\n\n**Body**\n\n- `url` (string, Pflicht) — Webhook-URL (nur HTTPS)\n- `events` (string[], Pflicht) — Ereignisse, die abonniert werden\n- `description` (string, optional) — Beschreibung\n- `is_active` (boolean, optional, Standard: true) — Aktiv oder nicht",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"url\": \"https://your-ats.com/webhooks\",\n    \"events\": [\"candidate.created\"]\n  }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/webhooks",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "webhooks"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"url\": \"https://your-ats.com/webhooks\",\n    \"events\": [\"candidate.created\"]\n  }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"uuid\",\n    \"url\": \"https://your-ats.com/webhooks/recruiting-ki\",\n    \"events\": [\"candidate.created\", \"candidate.stage_changed\"],\n    \"secret\": \"whsec_a1b2c3d4e5f6...\",\n    \"is_active\": true,\n    \"verification_status\": \"verified\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Webhook-Endpunkt bestätigen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/:id/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                ":id",
+                "verify"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Webhook-ID"
+                }
+              ]
+            },
+            "description": "Schickt eine neue Bestätigungs-Challenge an Ihre Webhook-URL. Ihr Endpunkt muss direkt (ohne Weiterleitung) mit HTTP 2xx und der Challenge aus data.challenge antworten.\n\n**Berechtigung:** `webhooks:manage`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/webhooks/:id/verify",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "webhooks",
+                    ":id",
+                    "verify"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Webhook-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"verification_status\": \"verified\", \"verification_error\": null } }"
+            }
+          ]
+        },
+        {
+          "name": "Webhook löschen",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Webhook-ID"
+                }
+              ]
+            },
+            "description": "Löscht ein Webhook-Abonnement. Eine unbekannte id ergibt 404.\n\n**Berechtigung:** `webhooks:manage`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/webhooks/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "webhooks",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Webhook-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"deleted\": true } }"
+            }
+          ]
+        },
+        {
+          "name": "Webhook testen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/:id/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                ":id",
+                "test"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "Webhook-ID"
+                }
+              ]
+            },
+            "description": "Sendet ein Test-Ereignis an Ihre Webhook-URL, um die Anbindung zu prüfen. Wird künftig auf bestätigte Webhooks beschränkt (dann 409 webhook_not_verified).\n\n**Berechtigung:** `webhooks:manage`"
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/webhooks/:id/test",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "webhooks",
+                    ":id",
+                    "test"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "Webhook-ID"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"delivered\": true, \"status_code\": 200 } }"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "API-Schlüssel",
+      "item": [
+        {
+          "name": "API-Schlüssel anlegen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api-keys"
+              ]
+            },
+            "description": "Legt einen neuen API-Schlüssel an. Erfordert die Anmeldung als Nutzer (JWT), keinen API-Schlüssel. Der Schlüssel wird nur einmal im Klartext angezeigt.\n\n**Berechtigung:** `JWT required`\n- Erfordert ein Nutzer-JWT — mit einem API-Schlüssel lassen sich keine neuen Schlüssel anlegen.\n- Der Schlüssel wird NUR einmal im Klartext angezeigt.\n\n**Body**\n\n- `name` (string, Pflicht) — Bezeichnung des Schlüssels\n- `scopes` (string[], optional) — Berechtigungen (Standard: alle)\n- `expires_at` (string (ISO 8601), optional) — Ablaufdatum (Standard: läuft nicht ab)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"name\": \"Personio Integration\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Beispiel",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api-keys",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api-keys"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{userJwt}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"name\": \"Personio Integration\" }",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"uuid\",\n    \"name\": \"Personio Integration\",\n    \"key\": \"rki_live_a3b2c4d5e6f7...\",\n    \"_warning\": \"Store this key securely. It will not be shown again.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "API-Schlüssel widerrufen",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api-keys/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api-keys",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{id}}",
+                  "description": "API-Schlüssel-ID"
+                }
+              ]
+            },
+            "description": "Deaktiviert einen API-Schlüssel (er wird nicht gelöscht). Erfordert ein Nutzer-JWT.\n\n**Berechtigung:** `JWT required`",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userJwt}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 Beispiel",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api-keys/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api-keys",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{id}}",
+                      "description": "API-Schlüssel-ID"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{userJwt}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{ \"data\": { \"id\": \"...\", \"is_active\": false, \"revoked\": true } }"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
