@@ -593,9 +593,19 @@ more frequent than outbound search. It is not confirmed with the owner.
 - INB-4 **Known people and the do-not-contact list.** A message from a known
   person joins that person's history (no second record). A message from a person on
   the do-not-contact list is not stored.
-- INB-5 **Dismiss and retention.** Spam keeps no personal data. A dismissed application
-  keeps its text only for the retention period (default 6 months), then it is purged.
-  Deleting a candidate deletes the application text.
+- INB-5 **Dismiss and retention.** "Not suitable" and "Spam" (and the other
+  reasons) only mark the application: state, reason, who and when. Nothing is
+  erased then: name, contact, text, facts and corrections stay, so a mistake
+  can be put back. A collapsed "Dismissed" list in Replies shows them with
+  reason and date and a "Put back" button; putting back is audited, checks the
+  do-not-contact list again, and is refused once the row was purged. A
+  dismissed application (spam too) keeps its data only for the retention
+  period (setting `retention_months`, default 6), then it is purged. A later
+  read from another system neither brings it back nor stores it twice.
+  Deleting a candidate deletes the application text. In Replies, Accept,
+  Not suitable and Spam are icon buttons (envelope with a green check, red
+  cross, orange stop sign with "!"); their words are the tooltip and the
+  accessible name.
 - INB-6 **Waiting time.** An application not decided within one business day (setting)
   raises one alert.
 - INB-7 **In the mock.** The Replies page shows five fictional messages (doctor by email,
@@ -635,7 +645,8 @@ more frequent than outbound search. It is not confirmed with the owner.
   matches in any notation, +49 or 0); a corrected contact of a known person
   links the message to that person. A later read from another system may
   update the original but never changes or drops a correction. Export,
-  deletion, retention and the spam rule cover the corrections too.
+  deletion and retention cover the corrections too; dismissing (spam
+  included) keeps them like the original.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

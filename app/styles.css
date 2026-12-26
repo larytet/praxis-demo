@@ -209,3 +209,8 @@ a.gname:hover,a.gname:focus-visible{text-decoration-style:solid}
 .fixform{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}
 .fixform label{display:flex;flex-direction:column;gap:2px}
 .btn.pencil{padding:0 6px;line-height:1.4}
+
+/* icon buttons for decisions: large enough to tap */
+.btn.ibtn{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;padding:4px;margin:2px}
+.btn.ibtn svg{display:block}
+@media (pointer:coarse){.btn.ibtn{min-width:44px;min-height:44px}}

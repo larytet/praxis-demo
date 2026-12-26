@@ -61,17 +61,17 @@ test('E2E-FIX-3 Accept uses the corrected values (candidate, thank-you, role); t
   expect((await call(request, 'GET', `/api/applications/${id}`)).status).toBe(404);
 });
 
-test('E2E-FIX-4 spam and the retention period wipe the corrections too @p1', async ({ request }) => {
+test('E2E-FIX-4 spam keeps the corrections like the original; the retention period erases both @p1', async ({ request }) => {
   const s = (await inbound(request, { from_email: 'spam@mail.example', text: TEXT })).json.id;
   await fix(request, s, { name: 'Korrigiert Spam', email: 'k@mail.example' });
   await call(request, 'POST', `/api/applications/${s}/dismiss`, { reason: 'spam' });
-  const sp = await get(request, s); expect(sp).toMatchObject({ from_name: '', from_email: '' }); expect(sp.fixed).toBeUndefined();
+  const sp = await get(request, s); expect(sp).toMatchObject({ state: 'dismissed', from_name: 'Korrigiert Spam', from_email: 'k@mail.example', original: { email: 'spam@mail.example' } });
   const n = (await inbound(request, { from_email: 'nein@mail.example', text: TEXT })).json.id;
   await fix(request, n, { name: 'Korrigiert Nein' });
   await call(request, 'POST', `/api/applications/${n}/dismiss`, { reason: 'not_suitable' });
   expect((await get(request, n)).from_name).toBe('Korrigiert Nein');
   await call(request, 'POST', '/test/clock', { now: '2027-07-20T09:00:00Z' }); await tick(request);
-  const p = await get(request, n); expect(p).toMatchObject({ state: 'purged', from_name: '' }); expect(p.fixed).toBeUndefined();
+  for (const id of [s, n]) { const p = await get(request, id); expect(p).toMatchObject({ state: 'purged', from_name: '', from_email: '' }); expect(p.fixed).toBeUndefined(); }
 });
 
 test('E2E-FIX-5 a later read from recruiting.ki may update the original but never changes or drops a correction @p1', async ({ request }) => {

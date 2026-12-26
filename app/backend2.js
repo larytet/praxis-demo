@@ -283,7 +283,7 @@ var fixMark = function (x, f) {
 };
 var fixForm = function (x) {
   return '<tr class="fixrow" data-fix="' + x.id + '"><td colspan="3"><div class="fixform">' + FIXF.map(function (d) {
-    var f = d[0], v = fixVal(x, d[1]), id = 'bf-' + f + '-' + x.id, lab = L(d[2][0], d[2][1]);
+    var f = d[0], v = BE.fixDraft && BE.fixDraft[f] != null ? BE.fixDraft[f] : fixVal(x, d[1]), id = 'bf-' + f + '-' + x.id, lab = L(d[2][0], d[2][1]);
     var input = f === 'prof'
       ? '<select id="' + id + '" aria-label="' + h(lab) + '">' + [['', L('unbekannt', 'unknown')], ['doctor', L('Ärztin/Arzt', 'Doctor')], ['mfa', 'MFA']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
       : '<input id="' + id + '" aria-label="' + h(lab) + '" value="' + h(v) + '"' + (f === 'email' ? ' type="email"' : f === 'mobile' ? ' type="tel"' : '') + '>';
@@ -293,6 +293,35 @@ var fixForm = function (x) {
 var viewSwitch = function () {
   var b = function (v, t) { return '<button type="button" data-a="bAppView" data-v="' + v + '" class="' + (BE.appView === v ? 'on' : '') + '" aria-pressed="' + (BE.appView === v) + '">' + t + '</button>'; };
   return '<div class="row small" id="app-viewsw" style="justify-content:flex-end;align-items:center;gap:6px">' + L('Ansicht der Angaben:', 'Show details:') + ' <div class="seg" role="group" aria-label="' + h(L('Ansicht der Angaben', 'Show details')) + '">' + b('fixed', L('Korrigiert', 'Corrected')) + b('both', L('Beides', 'Both')) + '</div></div>';
+};
+/* ---------- decision buttons as icons (inline SVG: the same on every system; colours from the theme, so light and dark both work).
+   The words stay as the tooltip and the accessible name. */
+var ICON = {
+  accept: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><rect x="2" y="5" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.6 6l7.4 5.6L17.4 6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="18" cy="17" r="5" fill="var(--ok)"/><path d="M15.6 17.1l1.6 1.6 3.2-3.3" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  notsuit: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="var(--bad)" stroke-width="3" stroke-linecap="round"/></svg>',
+  spam: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M8.1 2.5h7.8l5.6 5.6v7.8l-5.6 5.6H8.1l-5.6-5.6V8.1z" fill="var(--warn)"/><path d="M12 7v6.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="1.4" fill="#fff"/></svg>',
+  back: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 7L4 12l5 5M4.5 12H14a6 6 0 010 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-3)"/></svg>'
+};
+var iconBtn = function (icon, label, act, data, tipExtra) {
+  var d = ''; for (var k in data) d += ' data-' + k + '="' + h(data[k]) + '"';
+  return '<button type="button" class="btn sm ghost ibtn" data-a="' + act + '"' + d + ' aria-label="' + h(label) + '" title="' + h(label + (tipExtra ? ' – ' + tipExtra : '')) + '">' + ICON[icon] + '</button>';
+};
+var DISMISS = { not_suitable: ['Passt nicht', 'Not suitable'], spam: ['Spam', 'Spam'], duplicate: ['Dublette', 'Duplicate'], other: ['Sonstiges', 'Other'] };
+BE.appsGone = null; BE.appsGoneOpen = false;
+var goneLoad = function () {
+  if (!BE.token || BE.appsGone || BE.appsGoneLoading) return; BE.appsGoneLoading = true;
+  BE.api('GET', '/api/applications?state=dismissed').then(function (r) { BE.appsGone = r; BE.appsGoneLoading = false; RM.render(); }).catch(function () { BE.appsGoneLoading = false; BE.appsGone = []; });
+};
+// the dismissed list (collapsed): reason and date, and "Put back"
+var goneCard = function () {
+  goneLoad(); var g = BE.appsGone || [];
+  return '<details id="apps-gone" style="margin-top:8px"' + (BE.appsGoneOpen ? ' open' : '') + '><summary data-a="bGoneToggle">' + L('Abgelehnt', 'Dismissed') + ' (' + g.length + ')</summary>' +
+    (g.length ? '<table><tbody>' + g.map(function (x) {
+      var why = DISMISS[x.dismiss_reason] || [x.dismiss_reason || '', x.dismiss_reason || ''];
+      return '<tr data-gone="' + x.id + '"><td>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</td><td>' + U.tag(L(why[0], why[1]), x.dismiss_reason === 'spam' ? 'warn' : 'bad') + '</td><td class="small muted">' + h(x.decided_at ? RM.fmtDT(x.decided_at) : '') + '</td><td>' +
+        '<button type="button" class="btn sm ghost" data-a="bAppRestore" data-id="' + x.id + '">' + ICON.back + ' ' + L('Zurückholen', 'Put back') + '</button></td></tr>';
+    }).join('') + '</tbody></table>' : '<p class="small muted">' + L('Nichts abgelehnt.', 'Nothing dismissed.') + '</p>') +
+    '<p class="small muted">' + L('Abgelehnte Bewerbungen (auch Spam) behalten ihre Daten bis zum Ende der Aufbewahrungsfrist; dann werden sie gelöscht.', 'Dismissed applications (spam too) keep their data until the end of the retention period; then they are erased.') + '</p></details>';
 };
 BE.appsCard = function () {
   appsLoad(); var list = BE.apps || [];
@@ -305,7 +334,9 @@ BE.appsCard = function () {
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
       (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
-      '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + U.btn(L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, 'sm') + ' ' : '') + U.btn(L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, 'sm ghost') + ' ' + U.btn(L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, 'sm ghost') + '</td></tr>' + (BE.appEdit === x.id ? fixForm(x) : '');
+      '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
+        iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back')) +
+        iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back')) + '</td></tr>' + (BE.appEdit === x.id ? fixForm(x) : '');
   }).join('');
   return viewSwitch() + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
     '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
@@ -318,19 +349,20 @@ BE.appsCard = function () {
         : '<p class="small" id="rki-line">recruiting.ki: ' + U.tag(L('verbunden', 'connected'), 'ok') + ' · ' + L('zuletzt erfolgreich gelesen: ', 'last successful read: ') + h(when) + ' ' + U.btn(L('Jetzt lesen', 'Read now'), 'bRkiSync', {}, 'sm ghost') + '</p>';
     })(BE.rki) : '') +
     (rows ? '<table><tbody>' + rows + '</tbody></table>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
+    goneCard() +
     '<details style="margin-top:8px"><summary>' + L('Nachricht einfügen', 'Paste a message') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
     '<textarea id="ba-text" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
 };
 var rp0 = RM.V.replies;
 RM.V.replies = function () { var out = rp0.apply(this, arguments); return BE.token && BE.data ? BE.appsCard() + out : out; };
-var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast(r && r.ok === false ? 'bad' : 'ok', typeof msg === 'function' ? msg(r) : msg); BE.apps = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
+var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast(r && r.ok === false ? 'bad' : 'ok', typeof msg === 'function' ? msg(r) : msg); BE.apps = null; BE.appsGone = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
 RM.ACT.bAppAdd = function () {
   var t = val('ba-text'); if (!t) return RM.toast('warn', L('Bitte Text einfügen', 'Please paste the text'));
   appsRefresh(BE.api('POST', '/api/applications/inbound', { text: t, from_email: val('ba-email'), channel: val('ba-ch') || 'email' }), function (r) { return r.state === 'suppressed' ? L('Auf der Liste "nicht kontaktieren": nichts gespeichert', 'On the do-not-contact list: nothing stored') : r.state === 'linked' ? L('Bekannte Person: der Text wurde ihrem Verlauf zugefügt', 'Known person: added to their history') : L('Gelesen: ', 'Read: ') + L(KIND[r.kind][0], KIND[r.kind][1]); });
 };
 RM.ACT.bAppView = function (el) { BE.appView = el.dataset.v === 'both' ? 'both' : 'fixed'; localStorage.setItem('praxis.appView', BE.appView); RM.render(); };
-RM.ACT.bAppEdit = function (el) { var id = +el.dataset.id; BE.appEdit = BE.appEdit === id ? null : id; RM.render(); var f = document.getElementById('bf-name-' + id); if (f) f.focus(); };
-RM.ACT.bAppFixCancel = function () { BE.appEdit = null; RM.render(); };
+RM.ACT.bAppEdit = function (el) { var id = +el.dataset.id; BE.appEdit = BE.appEdit === id ? null : id; BE.fixDraft = null; RM.render(); var f = document.getElementById('bf-name-' + id); if (f) f.focus(); };
+RM.ACT.bAppFixCancel = function () { BE.appEdit = null; BE.fixDraft = null; RM.render(); };
 var appFix = function (id, body) {
   return BE.api('PUT', '/api/applications/' + id + '/fix', body).then(function (r) {
     RM.toast(r.state === 'linked' ? 'warn' : 'ok', r.state === 'linked' ? L('Bekannte Person: die Nachricht wurde ihrem Verlauf zugefügt', 'Known person: the message was added to their history') : L('Gespeichert. Das Original bleibt erhalten.', 'Saved. The original is kept.'));
@@ -342,9 +374,11 @@ RM.ACT.bAppFixSave = function (el) {
   var body = {};
   FIXF.forEach(function (d) { var e = document.getElementById('bf-' + d[0] + '-' + id); if (e && e.value.trim() !== fixVal(x, d[1])) body[d[0]] = e.value.trim(); });
   if (!Object.keys(body).length) { BE.appEdit = null; RM.render(); return; }
-  appFix(id, body).then(function (ok) { if (ok && BE.appEdit === id) { BE.appEdit = null; RM.render(); } });
+  appFix(id, body).then(function (ok) { if (ok && BE.appEdit === id) { BE.appEdit = null; BE.fixDraft = null; RM.render(); } });
 };
-RM.ACT.bAppFixReset = function (el) { appFix(+el.dataset.id, { reset: [el.dataset.f] }); };
+// a reset re-renders the form: keep what was typed in the other fields (the reset field shows its original)
+var fixKeep = function (id, except) { var d = {}; FIXF.forEach(function (x) { var e = document.getElementById('bf-' + x[0] + '-' + id); if (e && x[0] !== except) d[x[0]] = e.value; }); return d; };
+RM.ACT.bAppFixReset = function (el) { var id = +el.dataset.id; BE.fixDraft = fixKeep(id, el.dataset.f); appFix(id, { reset: [el.dataset.f] }); };
 RM.ACT.bRkiSync = function () {
   appsRefresh(BE.api('POST', '/api/recruitingki/sync', {}), function (r) { return r.ok ? L('recruiting.ki gelesen: ', 'recruiting.ki read: ') + r.imported + L(' neu', ' new') : L('recruiting.ki konnte nicht gelesen werden: ', 'recruiting.ki could not be read: ') + r.error; });
 };
@@ -353,7 +387,9 @@ RM.ACT.bAppAccept = function (el) {
   if (sel) { if (!sel.value) return RM.toast('warn', L('Bitte zuerst den Beruf wählen', 'Please choose the profession first')); body.prof = sel.value; }
   appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/accept', body), L('Übernommen. Der Dank liegt als Entwurf bereit (Entscheidungen).', 'Accepted. The thank-you waits as a draft (Decisions).'));
 };
-RM.ACT.bAppDismiss = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/dismiss', { reason: el.dataset.r }), L('Abgelehnt, es wird nichts gesendet', 'Dismissed, nothing is sent')); };
+RM.ACT.bAppDismiss = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/dismiss', { reason: el.dataset.r }), el.dataset.r === 'spam' ? L('Als Spam abgelegt. Unter „Abgelehnt“ zurückholbar.', 'Marked as spam. Can be put back under "Dismissed".') : L('Abgelehnt, es wird nichts gesendet. Unter „Abgelehnt“ zurückholbar.', 'Dismissed, nothing is sent. Can be put back under "Dismissed".')); };
+RM.ACT.bAppRestore = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/restore', {}), L('Zurückgeholt: wieder unter den offenen Bewerbungen.', 'Put back: undecided again.')); };
+RM.ACT.bGoneToggle = function (el, ev) { if (ev) ev.preventDefault(); BE.appsGoneOpen = !BE.appsGoneOpen; RM.render(); };
 
 
 /* ---------- recruiting.ki connection (Settings page, spec SET-16): key, test, webhook, interval. Owner changes, everyone sees the status. */
@@ -440,7 +476,9 @@ var BT = {
   bAppFixCancel: ['Schließt das Formular, ohne zu speichern.', 'Closes the form without saving.'],
   bAppFixReset: ['Setzt dieses Feld auf das Original zurück.', 'Resets this field to the original.'],
   bAppView: ['Korrigiert: zeigt die korrigierten Angaben. Beides: zeigt auch das Original daneben.', 'Corrected: shows the corrected details. Both: also shows the original next to them.'],
-  bAppDismiss: ['Lehnt den Vorschlag ab. Es wird nichts gesendet; die Daten werden nach der Frist gelöscht.', 'Dismisses the proposal. Nothing is sent; the data is deleted after the retention period.'],
+  bGoneToggle: ['Zeigt die abgelehnten Bewerbungen (auch Spam). Sie können zurückgeholt werden.', 'Shows the dismissed applications (spam too). They can be put back.'],
+  bAppRestore: ['Holt die Bewerbung zurück unter die offenen. Die Liste „nicht kontaktieren“ wird erneut geprüft.', 'Puts the application back among the undecided. The do-not-contact list is checked again.'],
+  bAppDismiss: ['Lehnt den Vorschlag ab. Es wird nichts gesendet und jetzt nichts gelöscht; die Daten werden nach der Frist gelöscht.', 'Dismisses the proposal. Nothing is sent and nothing is erased now; the data is deleted after the retention period.'],
   bAppAdd: ['Lässt eine eingefügte Bewerbung lesen. Daraus wird ein Vorschlag, nichts wird angelegt.', 'Has a pasted application read. It becomes a proposal; nothing is created.'],
   bRkiSync: ['Liest jetzt neue Bewerber aus recruiting.ki. Sie kommen als Vorschläge.', 'Reads new applicants from recruiting.ki now. They arrive as proposals.'],
   bRkiKey: ['Speichert den API-Schlüssel verschlüsselt und testet ihn sofort mit einem Abruf.', 'Stores the API key encrypted and tests it at once with a read.'],

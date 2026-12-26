@@ -398,7 +398,7 @@ test('APP-32 unsolicited applications: paste a message, the proposal is shown, a
   await call(request, 'POST', '/api/positions', { title: 'Kardiologin/Kardiologe (m/w/d)', state: 'open', requirements: 'Kardiologie' });
   await open(page); await go(page, 'replies');
   const card = page.locator('#applications'); await expect(card).toContainText(/No new applications|Keine neuen/);
-  await card.locator('summary').click();
+  await card.locator('summary', { hasText: 'Paste a message' }).click();
   await card.locator('#ba-email').fill('lena.beispielfrau@mail.example');
   await card.locator('#ba-text').fill('Ich bewerbe mich als Fachärztin für Kardiologie. Approbation und Lebenslauf liegen bei. Ich wohne in Düsseldorf.\nMit freundlichen Grüßen\nDr. Lena Beispielfrau');
   await card.locator('[data-a="bAppAdd"]').click(); await expect(toast(page)).toContainText(/Read: Application|Gelesen: Bewerbung/);
@@ -551,6 +551,38 @@ test('APP-42 the pencil corrects an applicant; the corrected value shows with an
   await expect(form.locator(`#bf-email-${r.json.id}`)).toHaveValue('kein-at');                                                   // the form stays, with what was typed
   await form.locator('[data-a="bAppFixCancel"]').click(); await expect(form).toHaveCount(0);
   await page.locator('#app-viewsw [data-v="fixed"]').click();
+});
+
+test('APP-43 Accept, Not suitable and Spam are icon buttons with their words as tooltip and name; spam keeps the data and can be put back from the Dismissed list; a reset keeps typing in other fields @p1', async ({ page, request }) => {
+  const a = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.\nGruß\nSara Spam', from_email: 'spam@mail.example' })).json.id;
+  const b = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.\nGruß\nTom Tipp', from_email: 'tom@mail.example' })).json.id;
+  await open(page); await go(page, 'replies');
+  const row = page.locator(`#applications tr[data-app="${a}"]`);
+  for (const [act, name] of [['bAppAccept', 'Accept + draft thanks'], ['bAppDismiss[data-r="not_suitable"]', 'Not suitable'], ['bAppDismiss[data-r="spam"]', 'Spam']] as const) {
+    const sel = act.includes('[') ? `[data-a="${act.replace('[', '"][')}` : `[data-a="${act}"]`;
+    const btn = row.locator(sel);
+    await expect(btn).toHaveAttribute('aria-label', name); await expect(btn).toHaveAttribute('data-tip', new RegExp('^' + name.replace('+', '\\+')));
+    await expect(btn.locator('svg')).toHaveCount(1); await expect(btn).not.toContainText(name);                                      // an icon, not words
+    const bx = await btn.boundingBox(); expect(bx!.width).toBeGreaterThanOrEqual(40); expect(bx!.height).toBeGreaterThanOrEqual(40);  // big enough to tap
+  }
+  await expect(page.getByRole('button', { name: 'Spam' }).first()).toBeVisible();                                                     // found by its name
+  await row.locator('[data-a="bAppDismiss"][data-r="spam"]').focus(); await page.keyboard.press('Enter');                             // keyboard, one step
+  await expect(toast(page)).toContainText('Marked as spam'); await expect(row).toHaveCount(0);
+  expect((await call(request, 'GET', `/api/applications/${a}`)).json).toMatchObject({ state: 'dismissed', from_email: 'spam@mail.example' });
+  const gone = page.locator('#apps-gone'); await expect(gone.locator('summary')).toContainText('Dismissed (1)');
+  await gone.locator('summary').click(); const g = gone.locator(`tr[data-gone="${a}"]`);
+  await expect(g).toContainText('Sara Spam'); await expect(g).toContainText('Spam');
+  await g.locator('[data-a="bAppRestore"]').click();
+  await expect(toast(page)).toContainText('Put back'); await expect(row).toHaveCount(1); await expect(gone.locator('summary')).toContainText('Dismissed (0)');
+  const rb = page.locator(`#applications tr[data-app="${b}"]`);                                                                       // pencil: a reset keeps typing elsewhere
+  await rb.locator('[data-a="bAppEdit"]').click(); const form = page.locator(`tr[data-fix="${b}"]`);
+  await form.locator(`#bf-name-${b}`).fill('Tom Richtig'); await form.locator('[data-a="bAppFixSave"]').click(); await expect(form).toHaveCount(0);
+  await rb.locator('[data-a="bAppEdit"]').click();
+  await form.locator(`#bf-town-${b}`).fill('Krefeld'); await form.locator(`#bf-email-${b}`).fill('tom.neu@mail.example');           // typed, not saved
+  await form.locator('[data-a="bAppFixReset"][data-f="name"]').click();
+  await expect(rb.locator('a.gname')).toHaveText('Tom Tipp');
+  await expect(form.locator(`#bf-name-${b}`)).toHaveValue('Tom Tipp');
+  await expect(form.locator(`#bf-town-${b}`)).toHaveValue('Krefeld'); await expect(form.locator(`#bf-email-${b}`)).toHaveValue('tom.neu@mail.example');
 });
 
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {

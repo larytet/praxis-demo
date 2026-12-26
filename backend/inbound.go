@@ -373,13 +373,27 @@ func (a *App) routesInbound() []route {
 		if reason != "not_suitable" && reason != "spam" && reason != "duplicate" && reason != "other" {
 			bad(400, "reason must be not_suitable, spam, duplicate or other")
 		}
-		if reason == "spam" { // spam keeps no personal data, corrections included
-			a.run("DELETE FROM inbound_fix WHERE inbound_id=?", num(in, "id"))
-			a.run("UPDATE inbound SET text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='' WHERE id=?", num(in, "id"))
-		}
+		// every reason, spam included, only marks the row: nothing is erased here, so a mistake can be put back. The retention period
+		// purges dismissed rows later (inboundRetention).
 		a.run("UPDATE inbound SET state='dismissed', dismiss_reason=?, decided_by=?, decided_at=? WHERE id=?", reason, uid(r), a.clock.ISO(), num(in, "id"))
 		a.audit(actor(r), "inbound_dismissed", Row{"id": num(in, "id"), "reason": reason})
 		return Row{"ok": true}
+	})
+
+	// Put back: a dismissed application returns to the undecided list. Not after it was purged; not when the contact is on the
+	// do-not-contact list now.
+	add("POST", "/api/applications/:id/restore", ANY, func(r *Req) any {
+		in := a.inboundOr404(r.P["id"])
+		if str(in, "state") != "dismissed" {
+			bad(409, "only a dismissed application can be put back")
+		}
+		eff := a.inboundApply(in)
+		if a.suppressed(str(eff, "from_email"), str(eff, "from_mobile")) {
+			bad(409, "on the do-not-contact list")
+		}
+		a.run("UPDATE inbound SET state='new', dismiss_reason=NULL, decided_by=NULL, decided_at=NULL WHERE id=? AND state='dismissed'", num(in, "id"))
+		a.audit(actor(r), "inbound_restored", Row{"id": num(in, "id"), "was": str(in, "dismiss_reason")})
+		return a.inboundView(a.inboundOr404(num(in, "id")))
 	})
 	return rs
 }
@@ -400,7 +414,8 @@ func (a *App) inboundTimers() {
 	}
 }
 
-// inboundRetention: a dismissed application keeps its text no longer than the retention period (an unsuccessful applicant's data is not kept).
+// inboundRetention: a dismissed application (not suitable, spam, duplicate, other) keeps its data no longer than the retention period
+// (setting retention_months, default 6); then text, contact, facts and corrections are erased and the row stays only as "purged".
 func (a *App) inboundRetention() int {
 	cut := iso(a.clock.Now().AddDate(0, -a.settingInt("retention_months", 6), 0))
 	a.run("DELETE FROM inbound_fix WHERE inbound_id IN (SELECT id FROM inbound WHERE state='dismissed' AND decided_at<=?)", cut)

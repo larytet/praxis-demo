@@ -66,15 +66,16 @@ test('E2E-INB-5 a message from a known person joins that person; a person on the
   expect(s.json.state).toBe('suppressed'); expect((await call(request, 'GET', '/api/applications?state=all')).json.some((x: any) => x.from_email === 'nein@mail.example')).toBe(false);
 });
 
-test('E2E-INB-6 dismiss: spam keeps no personal data; others keep the text only for the retention period, then it is purged; deleting a candidate removes the application text @p1', async ({ request }) => {
+test('E2E-INB-6 dismiss: spam, like every reason, only marks the row and keeps the data; it is purged after the retention period; deleting a candidate removes the application text @p1', async ({ request }) => {
   const sp = await inbound(request, { from_email: 'sales@agentur.example', text: 'Personalvermittlung, Newsletter abmelden' });
   await call(request, 'POST', `/api/applications/${sp.json.id}/dismiss`, { reason: 'spam' });
-  expect((await call(request, 'GET', `/api/applications/${sp.json.id}`)).json).toMatchObject({ state: 'dismissed', text: '', from_email: '' });
+  expect((await call(request, 'GET', `/api/applications/${sp.json.id}`)).json).toMatchObject({ state: 'dismissed', dismiss_reason: 'spam', from_email: 'sales@agentur.example', text: expect.stringContaining('Personalvermittlung') });   // nothing erased now
   const no = await inbound(request, { from_email: 'nicht@mail.example', text: 'Ich bewerbe mich als MFA in Neuss. Mit freundlichen Grüßen\nNicht Passend' });
   await call(request, 'POST', `/api/applications/${no.json.id}/dismiss`, { reason: 'not_suitable' });
   expect((await call(request, 'GET', `/api/applications/${no.json.id}`)).json.text).toContain('MFA');
   await call(request, 'POST', '/test/clock', { now: '2027-07-20T09:00:00Z' }); await tick(request);                                  // more than 6 months later
   expect((await call(request, 'GET', `/api/applications/${no.json.id}`)).json).toMatchObject({ state: 'purged', text: '', from_email: '', extracted: {} });
+  expect((await call(request, 'GET', `/api/applications/${sp.json.id}`)).json).toMatchObject({ state: 'purged', text: '', from_email: '' });   // spam too, after the period
   const ok = await inbound(request, { from_email: 'ok@mail.example', text: 'Ich bewerbe mich als MFA in Neuss.\nGruß\nOk Person' });
   const acc = await call(request, 'POST', `/api/applications/${ok.json.id}/accept`, {}); await call(request, 'DELETE', `/api/candidates/${acc.json.candidate_id}`);
   expect((await call(request, 'GET', `/api/applications/${ok.json.id}`)).status).toBe(404);
