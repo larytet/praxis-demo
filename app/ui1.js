@@ -33,7 +33,7 @@ function nav() {
   return '<nav class="nav" aria-label="Navigation">' + NAV.map(function (n) {
     if (n[0] === '_g') return '<div class="grp">' + h(RM.T(n[1])) + '</div>';
     return '<button data-a="nav" data-v="' + n[0] + '" class="' + (S.view === n[0] ? 'on' : '') + '"><span>' + h(RM.T(n[1])) + (badge[n[0]] ? ' <span class="tag bad">' + badge[n[0]] + '</span>' : '') + '</span>' + (n[2] ? '<span class="depth" title="' + h(L('Tiefe im Mock', 'Depth in the mock')) + '">' + h(RM.T(DEPTH[n[2]])) + '</span>' : '') + '</button>';
-  }).join('') + '<div class="grp">' + L('Daten', 'Data') + '</div><div class="small muted" style="padding:0 10px">' + L('Alle Personen und Zahlen sind erfunden und liegen nur in diesem Browser.', 'All people and numbers are invented and stay only in this browser.') + '</div></nav>';
+  }).join('') + '<div class="grp">' + L('Daten', 'Data') + '</div><div class="small muted" style="padding:0 10px">' + L('Seiten mit dem Hinweis „Simulierte Seite“ zeigen Beispieldaten aus diesem Browser. Alle anderen Seiten zeigen echte Daten vom Server.', 'Pages marked "Simulated page" show sample data from this browser. All other pages show real data from the server.') + '</div></nav>';
 }
 function top() {
   var S = RM.S, unread = S.alerts.filter(function (a) { return !a.read; }).length;

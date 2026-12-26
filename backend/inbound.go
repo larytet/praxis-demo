@@ -455,6 +455,9 @@ func (a *App) ingestInbound(r *Req, body map[string]any, source, ext string) Row
 	if !viaModel {
 		facts = rulesFacts(text)
 	}
+	if bs(body, "kind_hint") == "application" && facts.Kind != "agency_or_spam" { // the source says so: someone who answered a job ad applied
+		facts.Kind = "application"
+	}
 	prof := facts.Prof
 	if prof == "" {
 		prof = rulesFacts(text).Prof

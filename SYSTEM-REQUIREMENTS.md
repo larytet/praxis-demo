@@ -262,7 +262,12 @@ the engine suggests switching that rule off.
   A read-only key (`candidates:read` only) is enough for polling. In `app/`
   the Settings page has a recruiting.ki card: the owner pastes the key (it is
   tested at once and never shown again), sets up the webhook, changes the read
-  interval and removes the key; other users see the status only.
+  interval and removes the key; other users see the status only. Found with
+  the first real key (26 Dec 2026): Facebook leads carry no position, and the
+  API never returns documents (no CV). Every recruiting.ki applicant therefore
+  counts as an application, and accept asks for the profession (doctor or MFA)
+  when the text gives none. `GET /api/recruitingki/shape` (owner) shows which
+  fields the real records fill: names, types and counts, never values.
 - SET-17 **Job ad channels [P1 simulated].** A list of places where a role's ad
   can be published, separate from the sources where people are searched
   (SET-2): Indeed and StepStone (paid, partner interfaces), Google Jobs (free,

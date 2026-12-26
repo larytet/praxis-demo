@@ -410,6 +410,18 @@ test('APP-32 unsolicited applications: paste a message, the proposal is shown, a
   expect((await call(request, 'GET', '/api/messages?state=sent')).json.some((m: any) => m.kind === 'ack')).toBe(false);                  // nothing sent
 });
 
+test('APP-36 a recruiting.ki lead without a known profession: the row asks for doctor or MFA before accepting @p1', async ({ page, request }) => {
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [{ id: 'ap-7', name: 'Testbewerber Sieben', email: 'sieben@mail.example', source: 'facebook_lead', additional_data: {} }] } });
+  await call(request, 'POST', '/api/recruitingki/sync', {});
+  await open(page); await go(page, 'replies');
+  const row = page.locator('#applications tr[data-app]'); await expect(row).toHaveCount(1);
+  await row.locator('[data-a="bAppAccept"]').click(); await expect(toast(page)).toContainText(/choose the profession|Beruf wählen/);
+  await row.locator('select[id^="ba-prof-"]').selectOption('doctor'); await row.locator('[data-a="bAppAccept"]').click();
+  await expect(toast(page)).toContainText(/Accepted|Übernommen/);
+  expect((await call(request, 'GET', '/api/candidates')).json.find((c: any) => c.name === 'Testbewerber Sieben')).toMatchObject({ prof: 'doctor' });
+});
+
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
   await page.goto(URL);
   const tok = page.locator('#btoken'), eye = page.locator('[data-eye="btoken"]');

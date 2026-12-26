@@ -48,7 +48,7 @@ func rkiApplicantBody(m map[string]any) map[string]any {
 	if src := strings.TrimSpace(bs(m, "source")); src != "" {
 		parts = append(parts, "(Quelle bei recruiting.ki: "+src+")")
 	}
-	return map[string]any{"text": strings.Join(parts, "\n"), "channel": "web", "from_name": bs(m, "name"), "from_email": bs(m, "email"), "from_mobile": bs(m, "phone")}
+	return map[string]any{"kind_hint": "application", "text": strings.Join(parts, "\n"), "channel": "web", "from_name": bs(m, "name"), "from_email": bs(m, "email"), "from_mobile": bs(m, "phone")}
 }
 
 func (a *App) rkiKeyOn() bool { return a.cred("RECRUITINGKI_TOKEN", "") != "" }
@@ -72,6 +72,8 @@ const rkiMaxPages = 20 // 2,000 applicants a read; the vendor allows 100 request
 
 // rkiSync pulls candidates page by page and hands every new one to the inbox. A failing vendor API returns an error and changes nothing else.
 func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
+	// stored before every recruiting.ki applicant counted as an application: put those right (only undecided ones)
+	a.run("UPDATE inbound SET kind='application' WHERE source=? AND kind='other' AND state='new'", rkiSource)
 	for page := 1; page <= rkiMaxPages; page++ {
 		res, e := a.adapters.do(r.Ctx, "recruitingki", fmt.Sprintf("page%d", page), "GET", fmt.Sprintf("%s/candidates?page=%d&per_page=100&sort=created_at&order=desc", a.adapters.base["recruitingki"], page), nil)
 		if e != nil {
@@ -158,6 +160,56 @@ func (a *App) rkiTick() {
 	a.rkiRun(&Req{Ctx: context.Background(), Body: map[string]any{}})
 }
 
+// rkiShape describes records without their values: for every field path, its JSON type and how many of the records fill it.
+// Used to check the vendor's real fields against the reference without moving personal data (owner only).
+func rkiShape(recs []map[string]any) map[string]string {
+	type st struct {
+		typ    string
+		filled int
+	}
+	acc := map[string]*st{}
+	var walk func(prefix string, v any)
+	walk = func(prefix string, v any) {
+		t, filled := "null", false
+		switch x := v.(type) {
+		case map[string]any:
+			t, filled = "object", len(x) > 0
+			for k, c := range x {
+				walk(prefix+"."+k, c)
+			}
+		case []any:
+			t, filled = "array", len(x) > 0
+		case string:
+			t, filled = "string", strings.TrimSpace(x) != ""
+		case float64:
+			t, filled = "number", true
+		case bool:
+			t, filled = "bool", true
+		}
+		s := acc[prefix]
+		if s == nil {
+			s = &st{typ: t}
+			acc[prefix] = s
+		}
+		if t != "null" {
+			s.typ = t
+		}
+		if filled {
+			s.filled++
+		}
+	}
+	for _, r := range recs {
+		for k, v := range r {
+			walk(k, v)
+		}
+	}
+	out := map[string]string{}
+	for k, s := range acc {
+		out[k] = fmt.Sprintf("%s, filled in %d of %d", s.typ, s.filled, len(recs))
+	}
+	return out
+}
+
 func (a *App) routesRecruitingKi() []route {
 	var rs []route
 	add := func(m, p string, o opts, fn func(*Req) any) { rs = append(rs, mkRoute(m, p, o, fn)) }
@@ -175,6 +227,43 @@ func (a *App) routesRecruitingKi() []route {
 				out[k] = v
 			}
 		}
+		return out
+	})
+	// The shape of the vendor's real records (field names, types, how often filled), never their values. Owner only.
+	add("GET", "/api/recruitingki/shape", OWNER, func(r *Req) any {
+		if !a.rkiKeyOn() {
+			bad(409, "no recruiting.ki key stored")
+		}
+		base := a.adapters.base["recruitingki"]
+		res, err := a.adapters.do(r.Ctx, "recruitingki", "shape-list", "GET", base+"/candidates?page=1&per_page=50", nil)
+		if err != nil {
+			bad(502, "recruiting.ki: "+err.Error())
+		}
+		if res.Status >= 300 {
+			bad(502, "recruiting.ki: "+rkiErr(res, "candidates:read").Error())
+		}
+		items := list(res.JSON["data"])
+		out := Row{"list": rkiShape(items), "list_count": len(items)}
+		var details, calls []map[string]any
+		for i, m := range items {
+			if i >= 3 {
+				break
+			}
+			if d, err := a.adapters.do(r.Ctx, "recruitingki", "shape-detail", "GET", base+"/candidates/"+bs(m, "id"), nil); err == nil && d.Status < 300 {
+				if dd, ok := d.JSON["data"].(map[string]any); ok {
+					details = append(details, dd)
+				}
+			}
+			if c, err := a.adapters.do(r.Ctx, "recruitingki", "shape-calls", "GET", base+"/candidates/"+bs(m, "id")+"/calls", nil); err == nil && c.Status < 300 {
+				calls = append(calls, list(c.JSON["data"])...)
+			}
+		}
+		out["detail"], out["detail_count"] = rkiShape(details), len(details)
+		out["calls"], out["calls_count"] = rkiShape(calls), len(calls)
+		if pg, ok := res.JSON["pagination"].(map[string]any); ok {
+			out["total"] = pg["total"]
+		}
+		a.audit(actor(r), "rki_shape", Row{"records": len(items)})
 		return out
 	})
 	// Read the vendor now. Staff may do this; it only creates proposals.

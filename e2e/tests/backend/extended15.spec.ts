@@ -138,3 +138,20 @@ test('E2E-RKI-6 with a key stored the worker reads the vendor on schedule (defau
   await call(request, 'POST', '/api/settings', { rki_sync_minutes: 15 });
   await tick(request); expect(await inbox(request)).toHaveLength(2);
 });
+
+test('E2E-RKI-9 a recruiting.ki lead without a position is still an application; accept asks for the profession; older "other" proposals are put right on the next read @p1', async ({ request }) => {
+  await setKey(request);
+  await feed(request, [applicant(1, { additional_data: {}, location: '', source: 'facebook_lead' })]);
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(1);
+  const one = (await inbox(request))[0];
+  expect(one).toMatchObject({ kind: 'application', source: 'recruiting.ki' }); expect(one.prof || '').toBe('');
+  expect((await call(request, 'POST', `/api/applications/${one.id}/accept`, {})).status).toBe(400);                           // profession unknown
+  const acc = await call(request, 'POST', `/api/applications/${one.id}/accept`, { prof: 'doctor' });
+  expect(acc.status).toBe(200);
+  expect((await call(request, 'GET', `/api/candidates/${acc.json.candidate_id}`)).json).toMatchObject({ prof: 'doctor', state: 'applied' });
+  const shape = await call(request, 'GET', '/api/recruitingki/shape');                                                         // owner: field names and counts, never values
+  expect(shape.status).toBe(200); expect(shape.json.list_count).toBe(1);
+  expect(JSON.stringify(shape.json)).not.toContain('Testbewerber'); expect(JSON.stringify(shape.json)).not.toContain('bewerber1@mail.example');
+  expect(shape.json.list['email']).toMatch(/^string, filled in 1 of 1$/);
+  expect((await call(request, 'GET', '/api/recruitingki/shape', undefined, MANAGER)).status).toBe(403);
+});
