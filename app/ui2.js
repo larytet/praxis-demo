@@ -1,6 +1,9 @@
 /* UI part 2: search and match, candidate brief (drawer), contact and follow-up, replies, later pipeline stages */
 (function () {
 var h = RM.esc, L = function (a, b) { return RM.L(a, b); }, U = RM.U;
+// One wa.me link builder for every WhatsApp link (spec INB-11): number in international digits (or none: WhatsApp then asks for the
+// contact), message prefilled. Opening it sends nothing; the person presses send in WhatsApp.
+RM.waLink = function (number, text) { return 'https://wa.me/' + (number || '') + '?text=' + encodeURIComponent(text || ''); };
 
 function parsed() { var S = RM.S, p = RM.parseQuery(S.ui.q || ''), ig = S.ui.ign || {}; ['prof', 'spec', 'city', 'radius', 'own'].forEach(function (k) { if (ig[k]) p[k] = null; }); if (ig.spec) p.specs = []; p.terms = p.terms.filter(function (t) { return !ig['t:' + t]; }); p.chips = p.chips.filter(function (c) { return !(ig[c.k] || (c.k === 'term' && ig['t:' + c.v])); }); return p; }
 function selSet() { var u = RM.S.ui, all = RM.srcIds(); return u.scope === 'pool' ? [] : u.scope === 'pick' ? u.scopeIds.filter(function (id) { return all.indexOf(id) >= 0; }) : all; }
@@ -220,7 +223,7 @@ RM.drawer = function () {
       var x = c.regs.filter(function (q) { return q.id === r.id; })[0], st = !x ? 'unchecked' : x.st, lbl = {found:[L('Gefunden', 'Found'), 'ok'], notfound:[L('Nicht gefunden', 'Not found'), 'warn'], unchecked:[L('Noch nicht geprüft', 'Not checked yet'), ''], failed:[L('Prüfung fehlgeschlagen', 'Check failed'), 'bad']}[st];
       return '<tr><td>' + h(RM.T(r.n)) + '</td><td>' + U.tag(lbl[0], lbl[1]) + '</td><td class="small">' + (x && x.fields.length ? x.fields.map(function (f) { return h({name:L('Name', 'Name'), specialty:L('Fach', 'Specialty'), address:L('Adresse', 'Address'), phone:L('Telefon', 'Phone')}[f] || f); }).join(', ') : '–') + '</td><td class="small">' + (x && x.conf ? x.conf + '%' + (x.conf < 80 ? ' ' + U.tag(L('evtl. andere Person', 'maybe another person'), 'warn') : '') : '–') + '</td><td class="small muted">' + (x ? RM.fmtD(x.date) : '–') + '</td></tr>';
     }).join('');
-  var mailto = c.email ? 'mailto:' + c.email + '?subject=' + encodeURIComponent(role ? RM.rf(role, 'title') : '') + '&body=' + encodeURIComponent(draft) : '', wa = 'https://wa.me/?text=' + encodeURIComponent(draft);
+  var mailto = c.email ? 'mailto:' + c.email + '?subject=' + encodeURIComponent(role ? RM.rf(role, 'title') : '') + '&body=' + encodeURIComponent(draft) : '', wa = RM.waLink('', draft);
   var d0 = new Date(RM.addBiz(RM.now(), 3).getTime()); d0.setHours(10, 0, 0, 0); var d1 = new Date(d0.getTime() + 18e5), z = function (d) { return d.toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z'; };
   var cal = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent((L('Kennenlerngespräch: ', 'Intro call: ')) + c.name) + '&dates=' + z(d0) + '/' + z(d1) + '&details=' + encodeURIComponent(role ? RM.rf(role, 'title') : '');
   var acts = [['approved', L('Zur Ansprache freigeben', 'Approve for contact'), 'pri'], ['pool', L('In den Talentpool', 'To the talent pool'), ''], ['rejected', L('Absage', 'Reject'), ''], ['dnc', L('Nicht kontaktieren', 'Do not contact'), 'danger']];

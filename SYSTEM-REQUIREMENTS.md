@@ -720,6 +720,41 @@ more frequent than outbound search. It is not confirmed with the owner.
   update the original but never changes or drops a correction. Export,
   deletion and retention cover the corrections too; dismissing (spam
   included) keeps them like the original.
+- INB-11 **WhatsApp button next to an applicant's mobile number.** On the
+  Replies page, a small WhatsApp icon button sits next to the number. It is an
+  inline SVG stored in the app; its tooltip and accessible name are "In
+  WhatsApp öffnen" / "Open in WhatsApp".
+  - A click opens `https://wa.me/<number>?text=<message>` in a new tab, with
+    no opener and no referrer. The page contacts nothing before the click,
+    and the app sends nothing: the person presses send in WhatsApp.
+  - Which number: the corrected one if there is a correction (INB-10), else
+    the original. Only mobile numbers, written as international digits.
+    German numbers may be written as 0171…, +49 171…, 0049 171… or
+    +49 (0)171…, with spaces, brackets, dashes, slashes or dots; they must be
+    mobile (015x, 016x, 017x) with 10 or 11 digits after the 0. Foreign
+    numbers count only with + or 00 and a country code, 8 to 15 digits in all.
+    German landlines, numbers that are too short and unclear numbers get no
+    button (letters, two numbers in one field, no prefix). One function decides
+    (`waNumber`, unit-tested); the server sends the result as `wa_number`.
+  - No button for anyone on the do-not-contact list, checked on the corrected
+    email and number.
+  - The message is in the applicant's language (English when the message was
+    English, else German). It contains a greeting with the name if there is
+    one, thanks for the application, who is writing (the practice name from
+    the settings; with none set, this part is left out, never invented), and
+    the question whether WhatsApp is fine or email is preferred. It asks no
+    health questions and repeats no details of the application.
+    - German: "Hallo <Name>, vielen Dank für Ihre Bewerbung! [Hier schreibt
+      Ihnen <Praxis>.] Ist WhatsApp für Sie in Ordnung, oder schreiben wir
+      Ihnen lieber per E-Mail?"
+    - English: "Hello <name>, thank you for your application! [This is
+      <practice>.] Is WhatsApp fine for you, or would you prefer email?"
+  - The click is audited as "WhatsApp opened" (`whatsapp_opened`), never as
+    sent, with the application id only: no number and no text. It changes
+    neither the application's state nor any follow-up clock.
+  - Every wa.me link in the app comes from one builder (`RM.waLink`). The
+    candidate drawer's existing link (without a number) keeps its behaviour.
+    The WhatsApp Business API channel is separate and unchanged.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

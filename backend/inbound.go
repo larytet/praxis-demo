@@ -263,6 +263,13 @@ func (a *App) inboundView(r Row) Row {
 	var ms any = []any{}
 	json.Unmarshal([]byte(str(out, "missing")), &ms)
 	out["missing"] = ms
+	// INB-11: the number for the WhatsApp button, from the corrected contact; none for a landline, an unclear number or anyone on the
+	// do-not-contact list. lang: the language of the message, for the button's text.
+	out["wa_number"] = ""
+	if n := waNumber(str(out, "from_mobile")); n != "" && !a.suppressed(str(out, "from_email"), str(out, "from_mobile")) {
+		out["wa_number"] = n
+	}
+	out["lang"] = detectLang(str(out, "text"))
 	return out
 }
 
@@ -290,6 +297,13 @@ func (a *App) routesInbound() []route {
 		return out
 	})
 	add("GET", "/api/applications/:id", ANY, func(r *Req) any { return a.inboundView(a.inboundOr404(r.P["id"])) })
+	// INB-11: a person opened WhatsApp for this applicant. Nothing was sent by the app; the state and every clock stay as they are.
+	// The audit holds the application id only: no number, no text.
+	add("POST", "/api/applications/:id/whatsapp-opened", ANY, func(r *Req) any {
+		in := a.inboundOr404(r.P["id"])
+		a.audit(actor(r), "whatsapp_opened", Row{"application": num(in, "id")})
+		return Row{"ok": true}
+	})
 
 	// A person accepts: the candidate is created (lawful basis: the application itself), the role is assigned, and a thank-you is DRAFTED. It is sent only when a person approves it.
 	add("POST", "/api/applications/:id/accept", ANY, func(r *Req) any {

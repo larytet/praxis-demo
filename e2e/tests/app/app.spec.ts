@@ -732,3 +732,30 @@ test('APP-46 web search settings (SRC-34): owner picks the provider, stores a ke
   await expect(mp.locator('#set-search')).toContainText('Only the owner can change this.');
   await ctx.close();
 });
+
+test('APP-47 WhatsApp button (INB-11): only next to a mobile number; opens wa.me with the number and a short text, no opener, no referrer; nothing before the click; audited as opened @p1', async ({ page, request }) => {
+  await page.addInitScript(() => { (window as any).__opened = []; window.open = ((u: string, t: string, f: string) => { (window as any).__opened.push([u, t, f]); return null; }) as any; });
+  await page.route(/wa\.me/, (r) => r.abort());                                                                                    // never the real site
+  const mk = async (mobile: string, text: string, name: string) => (await call(request, 'POST', '/api/applications/inbound', { text, from_name: name, from_email: name.replace(/\W/g, '').toLowerCase() + '@mail.example', from_mobile: mobile })).json.id;
+  const de = await mk('0171 1234567', 'Ich bewerbe mich als MFA in Neuss. Lebenslauf anbei.', 'Testbewerberin Wa');
+  const en = await mk('+43 664 1234567', 'Dear team, I would like to apply for the MFA position. Please find my CV attached.', 'Test Applicant');
+  const land = await mk('0211 1234567', 'Ich bewerbe mich als MFA in Düsseldorf.', 'Testbewerber Festnetz');
+  const waReq: string[] = []; page.on('request', (r) => { if (/wa\.me/.test(r.url())) waReq.push(r.url()); });
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  const btn = (id: number) => page.locator(`#applications tr[data-app="${id}"] [data-a="bAppWa"]`);
+  await expect(btn(de)).toHaveAttribute('aria-label', 'In WhatsApp öffnen');
+  await expect(btn(en)).toHaveCount(1);
+  await expect(btn(land)).toHaveCount(0);
+  await expect(btn(de).locator('svg')).toHaveCount(1);                                                                            // inline icon, nothing loaded
+  expect(waReq).toEqual([]);
+  await btn(de).click();
+  await btn(en).click();
+  const opened = await page.evaluate(() => (window as any).__opened);
+  expect(opened[0]).toEqual(['https://wa.me/491711234567?text=' + encodeURIComponent('Hallo Testbewerberin Wa, vielen Dank für Ihre Bewerbung! Ist WhatsApp für Sie in Ordnung, oder schreiben wir Ihnen lieber per E-Mail?'), '_blank', 'noopener,noreferrer']);
+  expect(decodeURIComponent(opened[1][0].split('text=')[1])).toBe('Hello Test Applicant, thank you for your application! Is WhatsApp fine for you, or would you prefer email?');
+  expect(opened[1][0]).toContain('https://wa.me/436641234567?');
+  await expect.poll(async () => (await call(request, 'GET', '/api/audit')).json.filter((x: any) => x.action === 'whatsapp_opened').length).toBe(2);
+  expect((await call(request, 'GET', '/api/applications/' + de)).json.state).toBe('new');
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await expect(btn(de)).toHaveAttribute('aria-label', 'Open in WhatsApp');
+});

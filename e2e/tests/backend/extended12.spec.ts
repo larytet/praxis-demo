@@ -37,7 +37,8 @@ test('E2E-EXT-3 one failing source does not block the others; doctors only for p
   await simFault(request, 'google', '500');
   const r = await ext(request, { q: 'Beispiel', sources: ['google', 'publications'] }); expect(r.status).toBe(200);
   const st = Object.fromEntries(r.json.sources.map((s: any) => [s.source, s]));
-  expect(st.google.status).toBe('error'); expect(st.google.error.length).toBeGreaterThan(0); expect(st.publications).toMatchObject({ status: 'ok', count: 1 });
+  expect(st.google.status).toBe('provider_down');                                                         // a code the page explains (SRC-34)
+  expect(st.google.error.length).toBeGreaterThan(0); expect(st.publications).toMatchObject({ status: 'ok', count: 1 });
   expect(r.json.results.map((x: any) => x.name)).toEqual(['Dr. Anna Beispiel']);
   await simFault(request, 'google', 'off');
   const mfa = await ext(request, { q: 'Beispiel', sources: ['publications'], prof: 'mfa' }); expect(mfa.json.sources[0]).toMatchObject({ status: 'not_supported' }); expect(mfa.json.sources[0].error).toContain('doctors only');

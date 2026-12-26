@@ -306,6 +306,7 @@ var ICON = {
   spam: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M8.1 2.5h7.8l5.6 5.6v7.8l-5.6 5.6H8.1l-5.6-5.6V8.1z" fill="var(--warn)"/><path d="M12 7v6.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="1.4" fill="#fff"/></svg>',
   back: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 7L4 12l5 5M4.5 12H14a6 6 0 010 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-3)"/></svg>'
 };
+ICON.wa = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 3.2a8.8 8.8 0 00-7.6 13.2L3.2 20.8l4.5-1.2A8.8 8.8 0 1012 3.2z" fill="none" stroke="#25a35a" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8.2c.3-.4.8-.4 1 0l.8 1.7c.1.3 0 .6-.2.8l-.5.5c.5 1.1 1.4 2 2.5 2.5l.5-.5c.2-.2.5-.3.8-.2l1.7.8c.4.2.4.7 0 1-.6.7-1.5 1.1-2.4.8A7.6 7.6 0 018.2 10.6c-.3-.9.1-1.8.8-2.4z" fill="#25a35a"/></svg>';
 var iconBtn = function (icon, label, act, data, tipExtra) {
   var d = ''; for (var k in data) d += ' data-' + k + '="' + h(data[k]) + '"';
   return '<button type="button" class="btn sm ghost ibtn" data-a="' + act + '"' + d + ' aria-label="' + h(label) + '" title="' + h(label + (tipExtra ? ' – ' + tipExtra : '')) + '">' + ICON[icon] + '</button>';
@@ -334,7 +335,7 @@ BE.appsCard = function () {
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
       ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' +
-      '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + ' · ' + h(x.channel) + (x.source ? ' · ' + U.tag(x.source, 'info') : '') + '</div></td>' +
+      '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + ' · ' + h(x.channel) + (x.source ? ' · ' + U.tag(x.source, 'info') : '') + '</div></td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
       (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
@@ -392,6 +393,20 @@ RM.ACT.bAppAccept = function (el) {
   appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/accept', body), L('Übernommen. Der Dank liegt als Entwurf bereit (Entscheidungen).', 'Accepted. The thank-you waits as a draft (Decisions).'));
 };
 RM.ACT.bAppDismiss = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/dismiss', { reason: el.dataset.r }), el.dataset.r === 'spam' ? L('Als Spam abgelegt. Unter „Abgelehnt“ zurückholbar.', 'Marked as spam. Can be put back under "Dismissed".') : L('Abgelehnt, es wird nichts gesendet. Unter „Abgelehnt“ zurückholbar.', 'Dismissed, nothing is sent. Can be put back under "Dismissed".')); };
+/* WhatsApp from an application (spec INB-11): the server says which number may get a button (mobile, corrected contact, not on the
+   do-not-contact list). The text is short: greeting, thanks, who writes (only if the practice name is set), WhatsApp or email.
+   No health questions, no details of the application. The click is audited as "WhatsApp opened"; nothing is sent by the app. */
+BE.waText = function (x, practice) {
+  var en = x.lang === 'en', n = (x.from_name || '').trim();
+  return en ? 'Hello' + (n ? ' ' + n : '') + ', thank you for your application!' + (practice ? ' This is ' + practice + '.' : '') + ' Is WhatsApp fine for you, or would you prefer email?'
+    : 'Hallo' + (n ? ' ' + n : '') + ', vielen Dank für Ihre Bewerbung!' + (practice ? ' Hier schreibt Ihnen ' + practice + '.' : '') + ' Ist WhatsApp für Sie in Ordnung, oder schreiben wir Ihnen lieber per E-Mail?';
+};
+RM.ACT.bAppWa = function (el) {
+  var x = (BE.apps || []).filter(function (a) { return a.id === +el.dataset.id; })[0]; if (!x || !x.wa_number) return;
+  var st = BE.data && BE.data.state || {};
+  window.open(RM.waLink(x.wa_number, BE.waText(x, (st.practice_name || '').trim())), '_blank', 'noopener,noreferrer');
+  BE.api('POST', '/api/applications/' + x.id + '/whatsapp-opened', {}).catch(function () {});
+};
 RM.ACT.bAppRestore = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/restore', {}), L('Zurückgeholt: wieder unter den offenen Bewerbungen.', 'Put back: undecided again.')); };
 RM.ACT.bGoneToggle = function (el, ev) { if (ev) ev.preventDefault(); BE.appsGoneOpen = !BE.appsGoneOpen; RM.render(); };
 
@@ -629,6 +644,7 @@ var BT = {
   bSavedDel: ['Löscht die gespeicherte Suche.', 'Deletes the saved search.'],
   bExtSearch: ['Sucht außerhalb des Bestands (Google, Publikationen, Register). Kann kosten.', 'Searches outside the pool (Google, publications, registers). May cost money.'],
   bExtAdd: ['Übernimmt das Ergebnis in den Bestand. Die Informationspflicht beginnt.', 'Adds the result to the pool. The information duty starts.'],
+  bAppWa: ['Öffnet WhatsApp mit einem kurzen Textvorschlag. Gesendet wird erst, wenn Sie dort auf Senden drücken.', 'Opens WhatsApp with a short suggested text. Nothing is sent until you press send there.'],
   bMatchAdd: ['Übernimmt diese Person in den Pool (Name und Link, ohne Auszug). Die Informationspflicht beginnt.', 'Adds this person to the pool (name and link, no excerpt). The information duty starts.'],
   bWsProv: ['Wählt den Suchanbieter für alle Websuchen. „Aus“ schaltet die Websuche ab. Nur der Inhaber.', 'Chooses the search provider for every web search. "Off" switches web search off. Owner only.'],
   bWsKey: ['Speichert den Schlüssel verschlüsselt auf dem Server. Er wird nie wieder angezeigt.', 'Stores the key encrypted on the server. It is never shown again.'],
