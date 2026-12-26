@@ -195,3 +195,7 @@ button.chip{cursor:pointer;color:inherit;font:inherit;font-size:12px}
 /* eye toggle next to secret fields */
 .btn.eye{min-width:32px;padding:3px 6px;line-height:1}
 label.f .btn.eye{margin-top:4px}
+
+/* one tooltip box, shown above the button (below only when there is no room) */
+.tipbox{position:fixed;z-index:1000;max-width:320px;padding:6px 9px;border-radius:6px;background:#1f2933;color:#fff;font-size:12px;line-height:1.35;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .12s;top:-999px;left:-999px}
+.tipbox.on{opacity:1}

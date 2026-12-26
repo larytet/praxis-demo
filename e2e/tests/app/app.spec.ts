@@ -422,6 +422,29 @@ test('APP-36 a recruiting.ki lead without a known profession: the row asks for d
   expect((await call(request, 'GET', '/api/candidates')).json.find((c: any) => c.name === 'Testbewerber Sieben')).toMatchObject({ prof: 'doctor' });
 });
 
+test('APP-37 every button has a tooltip; it shows ABOVE the button on hover and on keyboard focus, in the chosen language, with no native tooltip as well @p1', async ({ page, request }) => {
+  await page.goto(URL);
+  const login = page.locator('[data-a="blogin"]'); await expect(login).toHaveAttribute('data-tip', /.+/); await expect(login).not.toHaveAttribute('title', /.*/);
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  await open(page);
+  for (const v of ['overview', 'search', 'ads', 'pipeline', 'contact', 'roles', 'replies', 'decisions', 'metrics', 'usage', 'settings']) {
+    await go(page, v);
+    const bare = await page.evaluate(() => [...document.querySelectorAll('#app button, #app .btn, #app [data-a]')].filter((e) => (e as HTMLElement).offsetParent !== null && !e.getAttribute('data-tip')).map((e) => (e as HTMLElement).dataset.a || (e as HTMLElement).textContent?.trim()));
+    expect(bare, 'buttons without a tooltip on ' + v).toEqual([]);
+  }
+  const btn = page.locator('#set-rki [data-a="bRkiKey"]');
+  await btn.hover();
+  const box = page.locator('#tipbox'); await expect(box).toHaveClass(/on/); await expect(box).toContainText(/encrypted/);
+  const [b, k] = [await btn.boundingBox(), await box.boundingBox()];
+  expect(k!.y + k!.height).toBeLessThanOrEqual(b!.y);                                                                          // above the button
+  await page.mouse.move(1, 1); await expect(box).not.toHaveClass(/on/);
+  await page.locator('#set-rki #rki-key').focus(); await page.keyboard.press('Tab');                                           // keyboard: the eye button gets focus
+  await expect(box).toHaveClass(/on/); await expect(box).toContainText(/Show input/);
+  await page.keyboard.press('Escape'); await expect(box).not.toHaveClass(/on/);
+  await page.locator('[data-a="lang"][data-l="de"]').click(); await go(page, 'settings');
+  await page.locator('#set-rki [data-a="bRkiKey"]').hover(); await expect(box).toContainText(/verschlüsselt/);
+});
+
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
   await page.goto(URL);
   const tok = page.locator('#btoken'), eye = page.locator('[data-eye="btoken"]');

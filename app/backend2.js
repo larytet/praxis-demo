@@ -323,7 +323,7 @@ BE.addEyes = function () {
     inp.setAttribute('data-eye-on', '1');
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'btn sm ghost eye'; b.setAttribute('data-eye', inp.id); b.setAttribute('aria-pressed', 'false');
-    b.setAttribute('aria-label', eyeLabel(false)); b.title = eyeLabel(false); b.textContent = EYE_SHOW; b.disabled = inp.disabled;
+    b.setAttribute('aria-label', eyeLabel(false)); b.setAttribute('data-tip', eyeLabel(false)); b.textContent = EYE_SHOW; b.disabled = inp.disabled;
     inp.insertAdjacentElement('afterend', b);
   });
 };
@@ -333,10 +333,106 @@ document.addEventListener('click', function (e) {
   var inp = document.getElementById(b.getAttribute('data-eye')); if (!inp) return;
   var show = inp.type === 'password';
   inp.type = show ? 'text' : 'password';
-  b.setAttribute('aria-pressed', show ? 'true' : 'false'); b.setAttribute('aria-label', eyeLabel(show)); b.title = eyeLabel(show); b.textContent = show ? EYE_HIDE : EYE_SHOW;
+  b.setAttribute('aria-pressed', show ? 'true' : 'false'); b.setAttribute('aria-label', eyeLabel(show)); b.setAttribute('data-tip', eyeLabel(show)); if (tipFor === b) tipShow(b); b.textContent = show ? EYE_HIDE : EYE_SHOW;
   inp.focus();
 }, true);
 var render0 = RM.render;
-RM.render = function () { render0.apply(this, arguments); BE.addEyes(); };
+RM.render = function () { render0.apply(this, arguments); BE.addEyes(); if (BE.applyBackendTips) BE.applyBackendTips(); };
+
+
+/* ---------- tooltips for the backend actions, and one tooltip box shown ABOVE the button (hover or keyboard focus).
+   tips.js sets native titles for the mock's actions; here the backend actions get theirs, then every title moves into data-tip so the
+   browser does not show its own tooltip as well. */
+var BT = {
+  blogin: ['Meldet dich mit dem Zugangsschlüssel an. Der Schlüssel bleibt nur in diesem Browser.', 'Signs you in with the access token. The token stays only in this browser.'],
+  blogout: ['Meldet dich ab und löscht den Schlüssel aus diesem Browser.', 'Signs you out and removes the token from this browser.'],
+  bposNew: ['Legt eine neue Stelle an.', 'Creates a new role.'],
+  bcandNew: ['Legt eine Person von Hand an.', 'Adds a person by hand.'],
+  bMatch: ['Sucht passende Personen für diese Stelle und bewertet sie.', 'Finds and scores fitting people for this role.'],
+  bScore: ['Bewertet die Person neu (Passung zur Stelle).', 'Scores the person again (fit for the role).'],
+  bDraft: ['Schreibt einen Entwurf der ersten Nachricht. Gesendet wird erst nach Freigabe.', 'Drafts the first message. It is sent only after approval.'],
+  bApprove: ['Gibt die Nachricht frei und sendet sie.', 'Approves the message and sends it.'],
+  bBatch: ['Gibt alle markierten Entwürfe auf einmal frei.', 'Approves all selected drafts at once.'],
+  bFollow: ['Gibt die Nachfassung frei und sendet sie.', 'Approves the follow-up and sends it.'],
+  bReply: ['Trägt eine Antwort von Hand ein. Die Engine ordnet sie ein.', 'Enters a reply by hand. The engine classifies it.'],
+  bClassify: ['Speichert die gewählte Einordnung. Die Engine lernt daraus.', 'Saves the chosen class. The engine learns from it.'],
+  bAppAccept: ['Legt die Person als Kandidat an und bereitet einen Dank als Entwurf vor. Es wird nichts gesendet.', 'Creates the candidate and drafts a thank-you. Nothing is sent.'],
+  bAppDismiss: ['Lehnt den Vorschlag ab. Es wird nichts gesendet; die Daten werden nach der Frist gelöscht.', 'Dismisses the proposal. Nothing is sent; the data is deleted after the retention period.'],
+  bAppAdd: ['Lässt eine eingefügte Bewerbung lesen. Daraus wird ein Vorschlag, nichts wird angelegt.', 'Has a pasted application read. It becomes a proposal; nothing is created.'],
+  bRkiSync: ['Liest jetzt neue Bewerber aus recruiting.ki. Sie kommen als Vorschläge.', 'Reads new applicants from recruiting.ki now. They arrive as proposals.'],
+  bRkiKey: ['Speichert den API-Schlüssel verschlüsselt und testet ihn sofort mit einem Abruf.', 'Stores the API key encrypted and tests it at once with a read.'],
+  bRkiHook: ['Richtet den Webhook bei recruiting.ki ein: neue Bewerber kommen sofort. Braucht webhooks:manage.', 'Sets up the webhook at recruiting.ki: new applicants arrive at once. Needs webhooks:manage.'],
+  bRkiDel: ['Entfernt den Schlüssel. recruiting.ki wird nicht mehr gelesen.', 'Removes the key. recruiting.ki is no longer read.'],
+  bRkiMins: ['Speichert, wie oft recruiting.ki gelesen wird (0 = nie automatisch).', 'Saves how often recruiting.ki is read (0 = never automatically).'],
+  bDnc: ['Setzt die Person auf die Liste „nicht kontaktieren“. Es geht nichts mehr an sie.', 'Puts the person on the do-not-contact list. Nothing more goes to them.'],
+  bInfoGiven: ['Vermerkt, dass die Person über ihre Daten informiert wurde (DSGVO).', 'Records that the person was informed about their data (GDPR).'],
+  bFindContact: ['Sucht fehlende Kontaktdaten (E-Mail-Finder, Telefonbuch, Orte). Kostet pro Abruf.', 'Looks for missing contact data (email finder, directory, places). Costs per call.'],
+  bRegister: ['Prüft die Person im Ärzteregister.', 'Checks the person in the physician register.'],
+  bAppt: ['Legt einen Termin an.', 'Creates an appointment.'],
+  bApptNo: ['Vermerkt: nicht erschienen.', 'Records: did not show up.'],
+  bOfferNew: ['Erstellt ein Angebot als Entwurf.', 'Creates an offer as a draft.'],
+  bOfferSend: ['Sendet das Angebot an die Person.', 'Sends the offer to the person.'],
+  bOfferWd: ['Zieht das Angebot zurück.', 'Withdraws the offer.'],
+  bContractNew: ['Legt einen Vertrag als Entwurf an.', 'Creates a contract as a draft.'],
+  bContractSign: ['Signiert den Vertrag mit Zeitstempel.', 'Signs the contract with a timestamp.'],
+  bContractExport: ['Lädt den Vertrag mit Wasserzeichen herunter. Wird protokolliert.', 'Downloads the contract with a watermark. This is logged.'],
+  bSugOk: ['Legt aus dem Vorschlag eine Regel an (nur Inhaber).', 'Creates a rule from the suggestion (owner only).'],
+  bSugNo: ['Verwirft den Vorschlag.', 'Dismisses the suggestion.'],
+  bApSave: ['Speichert die Einstellungen des Autopiloten.', 'Saves the autopilot settings.'],
+  bMemClear: ['Löscht das ganze Entscheidungsgedächtnis (nur Inhaber).', 'Deletes the whole decision memory (owner only).'],
+  bExport: ['Lädt alle Entscheidungen als JSON herunter.', 'Downloads all decisions as JSON.'],
+  bCsv: ['Lädt die Liste als CSV-Datei herunter.', 'Downloads the list as a CSV file.'],
+  bPriceSave: ['Speichert den Preis pro Abruf für diese Schnittstelle.', 'Saves the price per call for this integration.'],
+  bInvoice: ['Vergleicht eine Rechnung des Anbieters mit unserem Protokoll.', 'Compares a vendor invoice with our own log.'],
+  bSrcPause: ['Pausiert die Quelle oder setzt sie fort.', 'Pauses or resumes the source.'],
+  bTplSave: ['Speichert die Vorlage. Der Abmeldelink wird immer angefügt.', 'Saves the template. The opt-out link is always added.'],
+  bTplReset: ['Stellt die Standard-Vorlage wieder her.', 'Restores the default template.'],
+  bUserNew: ['Legt eine Person mit eigenem Zugang an. Der Schlüssel wird einmal angezeigt.', 'Adds a person with their own access. The token is shown once.'],
+  bUserRot: ['Gibt einen neuen Schlüssel aus oder sperrt den Zugang.', 'Issues a new token or disables the access.'],
+  bTokDone: ['Schließt die Anzeige des neuen Schlüssels. Er wird nicht wieder gezeigt.', 'Closes the new token. It is not shown again.'],
+  bPoolSearch: ['Sucht im eigenen Bestand (Freitext, Filter, Umkreis).', 'Searches your own pool (free text, filters, radius).'],
+  bSavedAdd: ['Speichert die aktuelle Suche.', 'Saves the current search.'],
+  bSavedUse: ['Führt die gespeicherte Suche aus.', 'Runs the saved search.'],
+  bSavedNotify: ['Benachrichtigung bei neuen Treffern an oder aus.', 'Alerts on new matches on or off.'],
+  bSavedDel: ['Löscht die gespeicherte Suche.', 'Deletes the saved search.'],
+  bExtSearch: ['Sucht außerhalb des Bestands (Google, Publikationen, Register). Kann kosten.', 'Searches outside the pool (Google, publications, registers). May cost money.'],
+  bExtAdd: ['Übernimmt das Ergebnis in den Bestand. Die Informationspflicht beginnt.', 'Adds the result to the pool. The information duty starts.'],
+  bDupAI: ['Fragt das Modell nach einer zweiten Meinung. Es führt nichts zusammen.', 'Asks the model for a second opinion. It merges nothing.'],
+  bTick: ['Test: lässt den Hintergrund-Worker einmal laufen.', 'Test: runs the background worker once.'],
+  bAdvance: ['Test: stellt die Uhr einen Werktag vor.', 'Test: moves the clock one business day ahead.']
+};
+var BTD = { bDupDecide: { merge: ['Führt die beiden Profile zusammen. Kann rückgängig gemacht werden.', 'Merges the two profiles. Can be undone.'], different: ['Vermerkt: zwei verschiedene Personen.', 'Records: two different people.'] } };
+var tipText = function (p) { return RM.S.lang === 'en' ? p[1] : p[0]; };
+BE.applyBackendTips = function () {
+  var root = document.getElementById('app'); if (!root) return;
+  root.querySelectorAll('[data-a]').forEach(function (el) {
+    if (el.title || el.getAttribute('data-tip')) return;
+    var a = el.dataset.a, p = BT[a] || (BTD[a] && BTD[a][el.dataset.d]);
+    if (p) el.title = tipText(p);
+  });
+  root.querySelectorAll('[title]').forEach(function (el) { // native title -> our box (above); keep it for screen readers
+    if (!el.matches('button, .btn, [data-a], [data-eye]')) return;
+    el.setAttribute('data-tip', el.title); el.setAttribute('aria-description', el.title); el.removeAttribute('title');
+  });
+};
+var ar0 = RM.afterRender; RM.afterRender = function () { if (ar0) ar0(); BE.applyBackendTips(); };
+var tipBox = null, tipFor = null;
+var tipShow = function (el) {
+  var t = el.getAttribute('data-tip'); if (!t) return;
+  if (!tipBox) { tipBox = document.createElement('div'); tipBox.id = 'tipbox'; tipBox.setAttribute('role', 'tooltip'); document.body.appendChild(tipBox); }
+  tipFor = el; tipBox.textContent = t; tipBox.className = 'tipbox on';
+  var r = el.getBoundingClientRect(), b = tipBox.getBoundingClientRect(), gap = 6;
+  var top = r.top - b.height - gap, below = top < 4; if (below) top = r.bottom + gap;
+  var left = Math.min(Math.max(4, r.left + r.width / 2 - b.width / 2), window.innerWidth - b.width - 4);
+  tipBox.style.top = top + 'px'; tipBox.style.left = left + 'px'; tipBox.classList.toggle('below', below);
+};
+var tipHide = function () { if (tipBox) tipBox.className = 'tipbox'; tipFor = null; };
+var tipTarget = function (e) { return e.target && e.target.closest ? e.target.closest('[data-tip]') : null; };
+document.addEventListener('mouseover', function (e) { var el = tipTarget(e); if (el && el !== tipFor) tipShow(el); else if (!el && tipFor) tipHide(); });
+document.addEventListener('focusin', function (e) { var el = tipTarget(e); if (el) tipShow(el); });
+document.addEventListener('focusout', tipHide);
+document.addEventListener('click', tipHide, true);
+window.addEventListener('scroll', tipHide, true);
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') tipHide(); });
 
 })();
