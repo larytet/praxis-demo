@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -12,47 +14,71 @@ import (
 // PROPOSALS in the applications inbox, with the source shown, and follow the same rules as a pasted message (INB-1..6). Nothing becomes a
 // candidate before a person accepts. Ads, campaigns and funnels stay in the vendor's product.
 //
-// ASSUMPTION: the field names below (applicants list shape, webhook envelope, the secret header) are the ones the simulator uses. The public API
-// reference was not readable without the vendor's page scripts, so they MUST be checked against the real documentation before a real key is
-// used. Only rkiApplicantBody and the two routes below depend on them.
+// Checked against the vendor's API reference (app.recruiting.ki/api-docs, read 26 Dec 2026; Postman collection in docs/vendor/recruitingki):
+//   - GET /v1/candidates?page=&per_page= (max 100), answer {data: [...], pagination: {has_next, ...}}, scope candidates:read.
+//     Fields: id, name, email, phone, location, source, pipeline_status, additional_data {position, ...}, created_at. No message, no files.
+//   - Webhooks: POST /v1/webhooks {url, events} (scope webhooks:manage) returns the signing secret once (whsec_...). The vendor first sends a
+//     POST with X-Webhook-Event: webhook.verification and data.challenge; the endpoint answers with the challenge. Events are signed:
+//     X-Webhook-Signature = "sha256=" + hex(HMAC-SHA256(secret, timestamp + "." + raw body)).
 //
-// Key: the secret RECRUITINGKI_TOKEN (Bearer, 100 requests a minute at the vendor). Webhook: the secret RECRUITINGKI_WEBHOOK_SECRET, sent in
-// the header x-rki-secret; without a configured secret every webhook is refused.
+// ASSUMED (not in the reference): the timestamp comes in X-Webhook-Timestamp, and an event body is {event, data} with data = the candidate.
+// Check both with the first real delivery (POST /v1/webhooks/{id}/test).
+//
+// Key: the secret RECRUITINGKI_TOKEN (Bearer rki_live_..., 100 requests a minute). Webhook secret: RECRUITINGKI_WEBHOOK_SECRET; without it
+// every event is refused.
 const rkiSource = "recruiting.ki"
 
-// rkiApplicantBody turns one applicant of the vendor into the body of an inbound message.
+// rkiApplicantBody turns one candidate of the vendor into the body of an inbound message. The list has no free text, so the text is built
+// from the position, the town and the vendor's own source; an optional custom field "nachricht" or "message" is added when the funnel sets one.
 func rkiApplicantBody(m map[string]any) map[string]any {
-	text := strings.TrimSpace(bs(m, "message"))
-	pos := ""
-	if p, ok := m["position"].(map[string]any); ok {
-		pos = strings.TrimSpace(bs(p, "title"))
+	ad, _ := m["additional_data"].(map[string]any)
+	var parts []string
+	if pos := strings.TrimSpace(bs(ad, "position")); pos != "" {
+		parts = append(parts, "Bewerbung als "+pos+".")
 	}
-	if pos != "" {
-		text = "Bewerbung als " + pos + ".\n" + text
+	if loc := strings.TrimSpace(bs(m, "location")); loc != "" {
+		parts = append(parts, "Ort: "+loc+".")
 	}
-	var files []any
-	for _, f := range list(m["files"]) {
-		if n := bs(f, "name"); n != "" {
-			files = append(files, n)
+	for _, k := range []string{"nachricht", "message"} {
+		if t := strings.TrimSpace(bs(ad, k)); t != "" {
+			parts = append(parts, t)
+			break
 		}
 	}
-	return map[string]any{"text": text, "channel": "web", "from_name": bs(m, "name"), "from_email": bs(m, "email"), "from_mobile": bs(m, "phone"), "attachments": files}
+	if src := strings.TrimSpace(bs(m, "source")); src != "" {
+		parts = append(parts, "(Quelle bei recruiting.ki: "+src+")")
+	}
+	return map[string]any{"text": strings.Join(parts, "\n"), "channel": "web", "from_name": bs(m, "name"), "from_email": bs(m, "email"), "from_mobile": bs(m, "phone")}
 }
 
 func (a *App) rkiKeyOn() bool { return a.cred("RECRUITINGKI_TOKEN", "") != "" }
 
-// rkiSync pulls applicants page by page and hands every new one to the inbox. A failing vendor API returns an error and changes nothing else.
+// rkiErr turns a refusal of the vendor into a message a person can act on.
+func rkiErr(res *HTTPResult, need string) error {
+	switch res.Status {
+	case 401:
+		return fmt.Errorf("the key was refused (401)")
+	case 403:
+		return fmt.Errorf("the key was refused (403): it needs the permission %s", need)
+	}
+	msg := ""
+	if e, ok := res.JSON["error"].(map[string]any); ok {
+		msg = ": " + bs(e, "code")
+	}
+	return fmt.Errorf("unexpected answer (%d%s)", res.Status, msg)
+}
+
+const rkiMaxPages = 20 // 2,000 applicants a read; the vendor allows 100 requests a minute
+
+// rkiSync pulls candidates page by page and hands every new one to the inbox. A failing vendor API returns an error and changes nothing else.
 func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
-	for page := 1; page <= 10; page++ {
-		res, e := a.adapters.do(r.Ctx, "recruitingki", fmt.Sprintf("page%d", page), "GET", fmt.Sprintf("%s/applicants?page=%d&per_page=50", a.adapters.base["recruitingki"], page), nil)
+	for page := 1; page <= rkiMaxPages; page++ {
+		res, e := a.adapters.do(r.Ctx, "recruitingki", fmt.Sprintf("page%d", page), "GET", fmt.Sprintf("%s/candidates?page=%d&per_page=100&sort=created_at&order=desc", a.adapters.base["recruitingki"], page), nil)
 		if e != nil {
 			return imported, seen, e
 		}
-		if res.Status == 401 || res.Status == 403 {
-			return imported, seen, fmt.Errorf("the key was refused (%d)", res.Status)
-		}
 		if res.Status >= 300 {
-			return imported, seen, fmt.Errorf("unexpected answer (%d)", res.Status)
+			return imported, seen, rkiErr(res, "candidates:read")
 		}
 		items := list(res.JSON["data"])
 		for _, m := range items {
@@ -61,18 +87,38 @@ func (a *App) rkiSync(r *Req) (imported, seen int, err error) {
 				continue
 			}
 			seen++
-			if a.exists("SELECT 1 FROM inbound WHERE source=? AND ext_id=?", rkiSource, id) {
-				continue
-			}
-			if out := a.ingestInbound(r, rkiApplicantBody(m), rkiSource, id); out["duplicate"] == nil && out["id"] != nil {
+			if a.rkiTake(r, m) {
 				imported++
 			}
 		}
-		if len(items) == 0 || res.JSON["has_more"] != true {
+		pg, _ := res.JSON["pagination"].(map[string]any)
+		if len(items) == 0 || pg["has_next"] != true {
 			break
 		}
 	}
 	return imported, seen, nil
+}
+
+// rkiTake stores one vendor candidate as a proposal unless it is known already. It reports whether a new proposal was made.
+func (a *App) rkiTake(r *Req, m map[string]any) bool {
+	id := bs(m, "id")
+	if a.exists("SELECT 1 FROM inbound WHERE source=? AND ext_id=?", rkiSource, id) {
+		return false
+	}
+	out := a.ingestInbound(r, rkiApplicantBody(m), rkiSource, id)
+	return out["duplicate"] == nil && out["id"] != nil
+}
+
+// rkiSigOK checks X-Webhook-Signature against the stored secret: sha256=HMAC(secret, timestamp + "." + body).
+func rkiSigOK(secret string, r *Req) bool {
+	ts, sig := r.Hdr("x-webhook-timestamp"), r.Hdr("x-webhook-signature")
+	if ts == "" || sig == "" {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ts + "."))
+	mac.Write(r.Raw)
+	return hmac.Equal([]byte(sig), []byte("sha256="+hex.EncodeToString(mac.Sum(nil))))
 }
 
 func (a *App) rkiRun(r *Req) Row {
@@ -118,6 +164,7 @@ func (a *App) routesRecruitingKi() []route {
 
 	add("GET", "/api/recruitingki", ANY, func(r *Req) any {
 		out := Row{"connected": a.rkiKeyOn(), "base": a.adapters.base["recruitingki"], "webhook_secret_set": a.cred("RECRUITINGKI_WEBHOOK_SECRET", "") != "",
+			"webhook_id": a.settingStr("rki_webhook_id", ""), "webhook_status": a.settingStr("rki_webhook_status", ""),
 			"imported": a.count("SELECT COUNT(*) n FROM inbound WHERE source=?", rkiSource)}
 		if sc := a.one("SELECT last4 FROM secret WHERE name='RECRUITINGKI_TOKEN'"); sc != nil {
 			out["key_hint"] = "…" + str(sc, "last4") // the key itself is never returned (NFR-8)
@@ -138,16 +185,64 @@ func (a *App) routesRecruitingKi() []route {
 		a.audit(actor(r), "rki_sync", Row{"imported": out["imported"], "ok": out["ok"]})
 		return out
 	})
-	// The vendor pushes an applicant. Fail closed: no configured secret, no webhook.
-	add("POST", "/webhooks/recruitingki", WEBHOOK, func(r *Req) any {
-		want := a.cred("RECRUITINGKI_WEBHOOK_SECRET", "")
-		if want == "" {
+	// Register our webhook at the vendor (owner, needs webhooks:manage). The vendor returns the signing secret only here; it is stored encrypted
+	// at once and never shown. The vendor checks the address first (challenge, answered below), so PUBLIC_URL must be reachable over HTTPS.
+	add("POST", "/api/recruitingki/webhook", OWNER, func(r *Req) any {
+		if !a.rkiKeyOn() {
+			bad(409, "no recruiting.ki key stored (PUT /api/secrets/RECRUITINGKI_TOKEN, owner)")
+		}
+		pub := env("PUBLIC_URL", "")
+		if !strings.HasPrefix(pub, "https://") && !a.test {
+			bad(409, "PUBLIC_URL must be a public https address: the vendor refuses others")
+		}
+		base := a.adapters.base["recruitingki"]
+		res, err := a.adapters.do(r.Ctx, "recruitingki", "webhook-create", "POST", base+"/webhooks", Row{
+			"url": strings.TrimRight(pub, "/") + "/webhooks/recruitingki", "events": []string{"candidate.created"}, "description": "Praxis recruiting engine: applicants as proposals"})
+		if err != nil {
+			bad(502, "recruiting.ki: "+err.Error())
+		}
+		if res.Status >= 300 {
+			bad(502, "recruiting.ki: "+rkiErr(res, "webhooks:manage").Error())
+		}
+		d, _ := res.JSON["data"].(map[string]any)
+		id, secret, status := bs(d, "id"), bs(d, "secret"), bs(d, "verification_status")
+		if id == "" || secret == "" {
+			bad(502, "recruiting.ki: no webhook id or secret in the answer")
+		}
+		a.putSecret("RECRUITINGKI_WEBHOOK_SECRET", secret)
+		a.setSetting("rki_webhook_id", id)
+		if status != "verified" { // ask the vendor to send the challenge again now that the endpoint is known
+			if v, err := a.adapters.do(r.Ctx, "recruitingki", "webhook-verify", "POST", base+"/webhooks/"+id+"/verify", nil); err == nil && v.Status < 300 {
+				vd, _ := v.JSON["data"].(map[string]any)
+				status = bs(vd, "verification_status")
+			}
+		}
+		a.setSetting("rki_webhook_status", status)
+		a.audit(actor(r), "rki_webhook_registered", Row{"webhook_id": id, "status": status})
+		return Row{"webhook_id": id, "verification_status": status}
+	})
+	// The vendor's webhook. Signed by the vendor itself (SELFSIG), so APP_SECRET and WEBHOOK_SECRET do not apply here.
+	add("POST", "/webhooks/recruitingki", SELFSIG, func(r *Req) any {
+		event := r.Hdr("x-webhook-event")
+		if event == "" {
+			event = bs(r.Body, "event")
+		}
+		if event == "webhook.verification" { // answer the challenge; it carries no data and the secret may not be stored yet
+			data, _ := r.Body["data"].(map[string]any)
+			c := bs(data, "challenge")
+			if c == "" {
+				bad(400, "data.challenge is missing")
+			}
+			return Row{"challenge": c}
+		}
+		secret := a.cred("RECRUITINGKI_WEBHOOK_SECRET", "")
+		if secret == "" {
 			bad(503, "webhook secret is not configured")
 		}
-		if subtle.ConstantTimeCompare([]byte(want), []byte(r.Hdr("x-rki-secret"))) != 1 {
-			bad(401, "bad webhook secret")
+		if !rkiSigOK(secret, r) {
+			bad(401, "bad webhook signature")
 		}
-		if bs(r.Body, "event") != "applicant.created" {
+		if event != "candidate.created" {
 			return Row{"ignored": true}
 		}
 		data, _ := r.Body["data"].(map[string]any)

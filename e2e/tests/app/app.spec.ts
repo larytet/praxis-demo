@@ -414,7 +414,7 @@ test('APP-33 recruiting.ki: the Replies page shows the connection, "Read now" br
   await open(page); await go(page, 'replies');
   await expect(page.locator('#rki-line')).toHaveCount(0);                                                                    // no key: no line
   await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
-  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [{ id: 'ap-1', name: 'Testbewerber Eins', email: 'eins@mail.example', position: { title: 'MFA (m/w/d)' }, message: 'Ich bewerbe mich als MFA in Neuss.', files: [{ name: 'Lebenslauf.pdf' }] }] } });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [{ id: 'ap-1', name: 'Testbewerber Eins', email: 'eins@mail.example', phone: '+49 170 5550001', location: 'Neuss', source: 'Facebook', pipeline_status: 'neu', additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-20T09:00:00Z' }] } });
   await open(page); await go(page, 'replies');
   const line = page.locator('#rki-line'); await expect(line).toContainText(/connected|verbunden/);
   await line.locator('[data-a="bRkiSync"]').click(); await expect(toast(page)).toContainText(/recruiting.ki (read|gelesen): 1/);

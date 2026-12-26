@@ -32,6 +32,7 @@ type Req struct {
 	Q    url.Values
 	Ctx  context.Context
 	H    http.Header
+	Raw  []byte // the request body as received (webhooks that sign it)
 }
 
 func (r *Req) Hdr(k string) string {
@@ -44,7 +45,7 @@ func (r *Req) Hdr(k string) string {
 // Raw is a handler result that is sent as it is, not as JSON.
 type Raw struct{ Type, Name, Body string }
 
-type opts struct{ public, owner, webhook bool }
+type opts struct{ public, owner, webhook, selfAuth bool } // selfAuth: a webhook that checks its own signature (not APP_SECRET or WEBHOOK_SECRET)
 type route struct {
 	method string
 	re     *regexp.Regexp
@@ -57,6 +58,7 @@ var (
 	OWNER   = opts{owner: true}
 	ANY     = opts{}
 	WEBHOOK = opts{webhook: true}
+	SELFSIG = opts{webhook: true, selfAuth: true}
 )
 var paramRe = regexp.MustCompile(`:(\w+)`)
 
@@ -761,7 +763,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				bad(403, "owner only")
 			}
 		}
-		if rt.o.webhook {
+		if rt.o.webhook && !rt.o.selfAuth {
 			if app := os.Getenv("APP_SECRET"); app != "" { // Meta and WhatsApp sign the raw body: X-Hub-Signature-256 = sha256=HMAC(app secret, body)
 				mac := hmac.New(sha256.New, []byte(app))
 				mac.Write(raw)
@@ -770,10 +772,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				}
 			}
 		}
-		if sec := os.Getenv("WEBHOOK_SECRET"); rt.o.webhook && sec != "" && req.Header.Get("x-webhook-secret") != sec {
+		if sec := os.Getenv("WEBHOOK_SECRET"); rt.o.webhook && !rt.o.selfAuth && sec != "" && req.Header.Get("x-webhook-secret") != sec {
 			bad(401, "bad webhook secret")
 		}
-		out := rt.fn(&Req{Body: body, User: user, P: params, Q: req.URL.Query(), Ctx: ctx, H: req.Header})
+		out := rt.fn(&Req{Body: body, User: user, P: params, Q: req.URL.Query(), Ctx: ctx, H: req.Header, Raw: raw})
 		if raw, isRaw := out.(*Raw); isRaw { // not JSON: for example a CSV download
 			w.Header().Set("content-type", raw.Type)
 			w.Header().Set("content-disposition", `attachment; filename="`+raw.Name+`"`)

@@ -52,7 +52,7 @@ Nothing becomes a `candidate` and nothing is sent before a person accepts.
 | Source | State |
 |---|---|
 | Pasted by staff (UI) | built |
-| `recruitingki` adapter: pull applicants (Bearer key, 100 requests a minute) and receive webhooks (`backend/recruitingki.go`) | built against the simulator `recruitingki`; field names are assumed until checked against the real reference; needs a real key and the vendor's terms |
+| `recruitingki` adapter: pull applicants (Bearer key, 100 requests a minute) and receive webhooks (`backend/recruitingki.go`) | matches the vendor's API reference (26 Dec 2026): `GET /candidates` with `pagination.has_next`, webhook registration with challenge, HMAC-SHA256 signature over timestamp and body; the webhook route checks its own signature (`SELFSIG`), not `APP_SECRET` or `WEBHOOK_SECRET`. Assumed: timestamp header name and event body. Needs a real key and the vendor's terms |
 | Mailbox polling (IMAP) of the application address (`pollMail`, `mailparse.go`) | built: unknown senders become proposals, known candidates stay replies |
 | Web form | planned |
 

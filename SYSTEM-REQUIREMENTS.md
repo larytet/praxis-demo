@@ -248,9 +248,18 @@ the engine suggests switching that rule off.
   applicants (fetch and webhook). **Backend (24 Dec 2026):** built against a
   simulator: key stored as an encrypted secret (owner only), applicants read by
   page and every 15 minutes (setting `rki_sync_minutes`), webhook refused unless
-  a secret is configured, each applicant stored once. The vendor's real field
-  names, webhook signature and paging are **assumed** and must be checked against
-  its API reference before a real key is used.
+  a secret is configured, each applicant stored once. **Checked against the
+  vendor's API reference (26 Dec 2026, read in the dashboard; Postman collection
+  in `docs/vendor/recruitingki/`):** applicants are read from `GET /candidates`
+  (100 a page, until `pagination.has_next` is false; scope `candidates:read`);
+  the list has name, email, phone, town, source and position, but no message and
+  no files. The owner can register the webhook through the API (scope
+  `webhooks:manage`): the engine answers the vendor's challenge, stores the
+  one-time signing secret encrypted and refuses every event whose
+  `X-Webhook-Signature` (HMAC-SHA256 over timestamp and body) does not match.
+  Still **assumed**: the name of the timestamp header (`X-Webhook-Timestamp`) and
+  the event body (`{event, data}`); check them with the vendor's test event.
+  A read-only key (`candidates:read` only) is enough for polling.
 - SET-17 **Job ad channels [P1 simulated].** A list of places where a role's ad
   can be published, separate from the sources where people are searched
   (SET-2): Indeed and StepStone (paid, partner interfaces), Google Jobs (free,

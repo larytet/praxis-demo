@@ -7,8 +7,12 @@
 //   GET /__sim/requests          what the app sent          POST /__sim/reset
 //   POST /__sim/fault {service?, mode:"500"|"429"|"timeout"|"off"}   (no service = all)
 //   POST /__sim/whatsapp/inbound {from,text}   POST /__sim/meta/lead {leadgen_id,name,email}   (push webhooks to the app)
-//   POST /__sim/recruitingki/applicants {applicants:[...]}   POST /__sim/recruitingki/push {data, secret?}   (the vendor's applicant list and its webhook)
-// recruitingki: the field names are ASSUMED (see backend/recruitingki.go); they must be checked against the vendor's real documentation.
+//   POST /__sim/recruitingki/applicants {applicants:[...]}   (the vendor's candidate list, field names as in its API reference)
+//   POST /__sim/recruitingki/push {data, event?, secret?, unsigned?}   (a signed webhook event; the secret is the registered webhook's by default)
+//   POST /__sim/recruitingki/challenge   (send a webhook.verification to the app, report whether it answered)
+//   POST /__sim/recruitingki/scopes {scopes:[...]|null}   (limit the test key's permissions; null = all)
+// recruitingki follows the vendor's reference (docs/vendor/recruitingki). Assumed, as in backend/recruitingki.go: the timestamp header
+// X-Webhook-Timestamp and the event body {event, data}.
 // Webhooks go to WEBHOOK_BASE (the app), signed with HMAC SHA-256 when APP_SECRET is set (X-Hub-Signature-256).
 const http = require('http');
 const crypto = require('crypto');
@@ -17,9 +21,9 @@ const WEBHOOK_BASE = process.env.WEBHOOK_BASE || 'http://app:8080/webhooks';
 const APP_SECRET = process.env.APP_SECRET || '';
 const ENABLED = (process.env.SERVICES || 'all').split(',').map((s) => s.trim());
 
-let log = [], faults = {}, leads = {}, wa24h = new Set(), seq = 1, docs = {}, vaultAudit = [], events = {}, rki = [];
+let log = [], faults = {}, leads = {}, wa24h = new Set(), seq = 1, docs = {}, vaultAudit = [], events = {}, rki = [], rkiHooks = [], rkiScopes = null;
 const RKI_KEY = process.env.RKI_KEY || 'rki-test-key';
-const reset = () => { rki = []; log = []; faults = {}; leads = {}; wa24h = new Set(); seq = 1; docs = {}; vaultAudit = []; events = {}; };
+const reset = () => { rki = []; rkiHooks = []; rkiScopes = null; log = []; faults = {}; leads = {}; wa24h = new Set(); seq = 1; docs = {}; vaultAudit = []; events = {}; };
 
 const body = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(d ? JSON.parse(d) : {}); } catch (e) { ok({ _raw: d }); } }); });
 const send = (res, code, obj, h) => { res.writeHead(code, Object.assign({ 'content-type': 'application/json', 'access-control-allow-origin': '*' }, h)); res.end(JSON.stringify(obj)); };
@@ -28,6 +32,18 @@ const post = (url, obj) => {
   if (APP_SECRET) h['x-hub-signature-256'] = 'sha256=' + crypto.createHmac('sha256', APP_SECRET).update(raw).digest('hex');
   return fetch(url, { method: 'POST', headers: h, body: raw }).then((r) => r.status).catch((e) => 'ERR ' + e.message);
 };
+
+// recruiting.ki checks a webhook address first: POST with X-Webhook-Event: webhook.verification; the answer must carry data.challenge
+// (plain text or {"challenge": ...}); a copy of the request body does not count.
+async function rkiChallenge() {
+  const challenge = 'ch_' + crypto.randomBytes(8).toString('hex'), raw = JSON.stringify({ event: 'webhook.verification', data: { challenge } });
+  try {
+    const r = await fetch(WEBHOOK_BASE + '/recruitingki', { method: 'POST', headers: { 'content-type': 'application/json', 'x-webhook-event': 'webhook.verification' }, body: raw, redirect: 'manual' });
+    const t = (await r.text()).trim(); let j = null; try { j = JSON.parse(t); } catch (e) { }
+    const verified = r.status >= 200 && r.status < 300 && t !== raw && (t === challenge || (j && j.challenge === challenge));
+    return { verified, status: r.status };
+  } catch (e) { return { verified: false, status: 'ERR ' + e.message }; }
+}
 
 // ---- one place per service
 const REGISTER = [
@@ -134,12 +150,32 @@ async function handle(svc, req, res, p, b, q) {
     case 'emailfinder': { // Hunter-style: a found address with a confidence and a status
       if (p === '/emailfinder/find') { const n = (q.get('name') || '').toLowerCase(); if (n.includes('beispiel')) return send(res, 200, { data: { email: 'anna.beispiel@praxis-beispiel.example', confidence: 92, status: 'valid' } }); if (n.includes('muster')) return send(res, 200, { data: { email: 'j.muster@klinik-beispiel.example', confidence: 40, status: 'accept_all' } }); return send(res, 200, { data: { email: null } }); }
       break; }
-    case 'recruitingki': { // the practice's existing recruiting software: Bearer key, applicants in pages
-      if (req.headers.authorization !== 'Bearer ' + RKI_KEY) return send(res, 401, { error: 'invalid api key' });
-      if (p === '/recruitingki/v1/applicants' && req.method === 'GET') {
-        const page = Math.max(1, parseInt(q.get('page') || '1', 10)), per = Math.min(100, parseInt(q.get('per_page') || '50', 10));
-        return send(res, 200, { data: rki.slice((page - 1) * per, page * per), has_more: page * per < rki.length, page });
+    case 'recruitingki': { // the practice's existing recruiting software (connect.recruiting.ki/v1): Bearer key with scopes, pages, webhooks
+      const err = (code, c, m) => send(res, code, { error: { code: c, message: m } });
+      if (req.headers.authorization !== 'Bearer ' + RKI_KEY) return err(401, 'authentication_error', 'API-Schlüssel fehlt oder ist ungültig');
+      const need = (sc) => rkiScopes && !rkiScopes.includes(sc) ? (err(403, 'authorization_error', 'Dem API-Schlüssel fehlt die Berechtigung ' + sc), true) : false;
+      if (p === '/recruitingki/v1/candidates' && req.method === 'GET') {
+        if (need('candidates:read')) return;
+        const page = Math.max(1, parseInt(q.get('page') || '1', 10)), per = Math.min(100, Math.max(1, parseInt(q.get('per_page') || '25', 10)));
+        const total = rki.length, pages = Math.max(1, Math.ceil(total / per));
+        return send(res, 200, { data: rki.slice((page - 1) * per, page * per), pagination: { page, per_page: per, total, total_pages: pages, has_next: page < pages, has_prev: page > 1 } });
       }
+      if (p === '/recruitingki/v1/webhooks' && req.method === 'POST') {
+        if (need('webhooks:manage')) return;
+        if (!b.url || !Array.isArray(b.events) || !b.events.length) return err(422, 'validation_error', 'url und events sind Pflicht');
+        const hook = { id: 'wh-' + seq++, url: b.url, events: b.events, description: b.description || '', is_active: true, secret: 'whsec_' + crypto.randomBytes(12).toString('hex'), verification_status: 'pending' };
+        hook.verification_status = (await rkiChallenge()).verified ? 'verified' : 'failed';
+        rkiHooks.push(hook);
+        return send(res, 201, { data: hook });
+      }
+      let m = /^\/recruitingki\/v1\/webhooks\/([\w-]+)\/verify$/.exec(p);
+      if (m && req.method === 'POST') {
+        if (need('webhooks:manage')) return;
+        const hook = rkiHooks.find((h) => h.id === m[1]); if (!hook) return err(404, 'not_found', 'Nicht gefunden');
+        const c = await rkiChallenge(); hook.verification_status = c.verified ? 'verified' : 'failed';
+        return send(res, 200, { data: { id: hook.id, verification_status: hook.verification_status, verification_error: c.verified ? null : 'challenge not returned (' + c.status + ')' } });
+      }
+      if (p === '/recruitingki/v1/webhooks' && req.method === 'GET') { if (need('webhooks:manage')) return; return send(res, 200, { data: rkiHooks.map(({ secret, ...h }) => h) }); }
       break; }
     case 'phonedir': { // a phone directory: mobile numbers start with +491
       if (p === '/phonedir/search') { const n = (q.get('name') || '').toLowerCase(); if (n.includes('muster')) return send(res, 200, { results: [{ name: 'Jonas Muster', phone: '+49 172 5550101', match: 88 }] }); if (n.includes('festnetz')) return send(res, 200, { results: [{ name: 'Fritz Festnetz', phone: '+49 211 5550102', match: 80 }] }); return send(res, 200, { results: [] }); }
@@ -187,9 +223,13 @@ http.createServer(async (req, res) => {
     return send(res, 200, { delivered_to_app: code });
   }
   if (p === '/__sim/recruitingki/applicants') { rki = b.applicants || []; return send(res, 200, { count: rki.length }); }
+  if (p === '/__sim/recruitingki/scopes') { rkiScopes = b.scopes || null; return send(res, 200, { scopes: rkiScopes }); }
+  if (p === '/__sim/recruitingki/challenge') return send(res, 200, await rkiChallenge());
   if (p === '/__sim/recruitingki/push') {
-    const raw = JSON.stringify({ event: b.event || 'applicant.created', data: b.data }), h = { 'content-type': 'application/json', 'x-rki-secret': b.secret === undefined ? 'rki-hook-secret' : b.secret };
-    if (APP_SECRET) h['x-hub-signature-256'] = 'sha256=' + crypto.createHmac('sha256', APP_SECRET).update(raw).digest('hex');
+    const hook = rkiHooks[rkiHooks.length - 1], secret = b.secret !== undefined ? b.secret : hook ? hook.secret : 'whsec_test-secret';
+    const raw = JSON.stringify({ event: b.event || 'candidate.created', data: b.data }), ts = String(Math.floor(Date.now() / 1000));
+    const h = { 'content-type': 'application/json', 'x-webhook-event': b.event || 'candidate.created', 'x-webhook-timestamp': ts };
+    if (!b.unsigned) h['x-webhook-signature'] = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + raw).digest('hex');
     const r = await fetch(WEBHOOK_BASE + '/recruitingki', { method: 'POST', headers: h, body: raw }).catch((e) => ({ status: 'ERR ' + e.message }));
     return send(res, 200, { delivered_to_app: r.status });
   }
