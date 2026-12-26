@@ -467,7 +467,10 @@ test('APP-39 the suggested profession is pre-selected with its reason; a person 
   await open(page); await go(page, 'replies');
   const row = page.locator('#applications tr[data-app]'); await expect(row).toHaveCount(1);
   await expect(row.locator('select[id^="ba-prof-"]')).toHaveValue('doctor');
-  await expect(row.locator('.prof-why')).toContainText(/Suggested from job: „Fachärztin\/Facharzt Allgemeinmedizin/);
+  await expect(row.locator('.prof-why')).toHaveCount(0);                                                                       // no line under the field
+  const sel = row.locator('select[id^="ba-prof-"]');
+  await expect(sel).toHaveAttribute('data-tip', /Suggested from job: „Fachärztin\/Facharzt Allgemeinmedizin/); await expect(sel).not.toHaveAttribute('title', /.*/);
+  await sel.hover(); await expect(page.locator('#tipbox')).toContainText(/Profession for accepting.*Suggested from job/);
   await row.locator('select[id^="ba-prof-"]').selectOption('mfa'); await row.locator('[data-a="bAppAccept"]').click();
   await expect(toast(page)).toContainText(/Accepted/);
   expect((await call(request, 'GET', '/api/candidates')).json.find((c: any) => c.name === 'Testbewerberin Acht')).toMatchObject({ prof: 'mfa' });

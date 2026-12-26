@@ -248,8 +248,9 @@ var PROF_FROM = { job: ['Stelle', 'job'], position: ['Position', 'position'], qu
 var profPick = function (x) {
   var e = x.extracted || {}, p = x.prof || '', from = PROF_FROM[e.prof_from];
   var opt = function (v, l) { return '<option value="' + v + '"' + (p === v ? ' selected' : '') + '>' + l + '</option>'; };
-  return '<select id="ba-prof-' + x.id + '" style="width:auto" aria-label="' + h(L('Beruf', 'Profession')) + '">' + opt('', L('Beruf wählen', 'Choose profession')) + opt('doctor', L('Ärztin/Arzt', 'Doctor')) + opt('mfa', 'MFA') + '</select> ' +
-    (p && from ? '<div class="small muted prof-why">' + L('Vorschlag aus ', 'Suggested from ') + L(from[0], from[1]) + ': „' + h(e.prof_why || '') + '“</div>' : '');
+  var tip = L('Beruf für die Übernahme. Eine Person bestätigt oder ändert ihn.', 'Profession for accepting. A person confirms or changes it.') +
+    (p && from ? ' ' + L('Vorschlag aus ', 'Suggested from ') + L(from[0], from[1]) + ': „' + (e.prof_why || '') + '“' : '');
+  return '<select id="ba-prof-' + x.id + '" style="width:auto" aria-label="' + h(L('Beruf', 'Profession')) + '" title="' + h(tip) + '">' + opt('', L('Beruf wählen', 'Choose profession')) + opt('doctor', L('Ärztin/Arzt', 'Doctor')) + opt('mfa', 'MFA') + '</select> ';
 };
 /* ---------- "Google": a normal Google search for the person in a new tab. Opened by the browser; the server sends nothing to Google.
    The query is the name in quotes plus the profession and town when known. No referrer, so Google does not see the app's address. */
@@ -432,7 +433,7 @@ BE.applyBackendTips = function () {
     if (p) el.title = tipText(p);
   });
   root.querySelectorAll('[title]').forEach(function (el) { // native title -> our box (above); keep it for screen readers
-    if (!el.matches('button, .btn, [data-a], [data-eye]')) return;
+    if (!el.matches('button, .btn, [data-a], [data-eye], select')) return;
     el.setAttribute('data-tip', el.title); el.setAttribute('aria-description', el.title); el.removeAttribute('title');
   });
 };
