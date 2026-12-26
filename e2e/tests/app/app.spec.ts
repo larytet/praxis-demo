@@ -432,6 +432,11 @@ test('APP-37 every button has a tooltip; it shows ABOVE the button on hover and 
     const bare = await page.evaluate(() => [...document.querySelectorAll('#app button, #app .btn, #app [data-a]')].filter((e) => (e as HTMLElement).offsetParent !== null && !e.getAttribute('data-tip')).map((e) => (e as HTMLElement).dataset.a || (e as HTMLElement).textContent?.trim()));
     expect(bare, 'buttons without a tooltip on ' + v).toEqual([]);
   }
+  for (const k of ['set-timers', 'set-rki']) {                                                                                   // the server-only tabs too
+    await tab(page, 'settings', k);
+    const bare = await page.evaluate(() => [...document.querySelectorAll('#app button, #app .btn, #app [data-a]')].filter((e) => (e as HTMLElement).offsetParent !== null && !e.getAttribute('data-tip')).map((e) => (e as HTMLElement).dataset.a || e.textContent));
+    expect(bare, 'buttons without a tooltip on settings/' + k).toEqual([]);
+  }
   const btn = page.locator('#set-rki [data-a="bRkiKey"]');
   await btn.hover();
   const box = page.locator('#tipbox'); await expect(box).toHaveClass(/on/); await expect(box).toContainText(/encrypted/);
@@ -441,7 +446,7 @@ test('APP-37 every button has a tooltip; it shows ABOVE the button on hover and 
   await page.locator('#set-rki #rki-key').focus(); await page.keyboard.press('Tab');                                           // keyboard: the eye button gets focus
   await expect(box).toHaveClass(/on/); await expect(box).toContainText(/Show input/);
   await page.keyboard.press('Escape'); await expect(box).not.toHaveClass(/on/);
-  await page.locator('[data-a="lang"][data-l="de"]').click(); await go(page, 'settings');
+  await page.locator('[data-a="lang"][data-l="de"]').click(); await go(page, 'settings'); await tab(page, 'settings', 'set-rki');
   await page.locator('#set-rki [data-a="bRkiKey"]').hover(); await expect(box).toContainText(/verschlüsselt/);
 });
 
@@ -591,7 +596,7 @@ test('APP-44 Settings: the owner sets the retention period; a shorter one first 
   const now = (await call(request, 'GET', '/api/state')).json.now as string;
   await request.post(API + '/test/clock', { data: { now: new Date(Date.parse(now) + 75 * 86400_000).toISOString().replace(/\.\d+Z$/, 'Z') } });
   let dialogs = 0; page.on('dialog', (d) => { dialogs++; d.dismiss(); });
-  await open(page); await go(page, 'settings');
+  await open(page); await go(page, 'settings'); await tab(page, 'settings', 'set-timers');
   const card = page.locator('#set-retention'), inp = card.locator('#ret-months');
   await expect(card).toContainText('Delete data of rejected applicants after (months)'); await expect(card).toContainText('not people in the talent pool');
   await expect(inp).toHaveValue('6');
@@ -608,10 +613,36 @@ test('APP-44 Settings: the owner sets the retention period; a shorter one first 
   await page.locator('[data-a="lang"][data-l="de"]').click(); await expect(card).toContainText('Daten abgelehnter Bewerber löschen nach (Monaten)');
   await page.locator('[data-a="lang"][data-l="en"]').click();
   const ctx = await browser.newContext(); const mp = await ctx.newPage();                                                      // the manager, in a browser of their own
-  await open(mp, MANAGER); await go(mp, 'settings');
+  await open(mp, MANAGER); await go(mp, 'settings'); await tab(mp, 'settings', 'set-timers');
   const mcard = mp.locator('#set-retention'), minp = mcard.locator('#ret-months');
   await expect(minp).toHaveAttribute('aria-readonly', 'true'); expect(await minp.evaluate((e: any) => e.readOnly)).toBe(true); await expect(mcard.locator('[data-a="bRetSave"]')).toHaveCount(0); await expect(mcard).toContainText('Only the owner');
   await expect(minp).toHaveValue('2'); await ctx.close();
+});
+
+test('APP-45 recruiting.ki is its own Settings tab with its own address; the retention card is only in the Timers tab; nothing shows above the tabs @p1', async ({ page }) => {
+  await open(page); await go(page, 'settings');
+  const t = page.locator('.vtabs [data-a="vtab"][data-view="settings"]');
+  await expect(t.filter({ hasText: 'recruiting.ki' })).toHaveCount(1); await expect(t.filter({ hasText: 'Ads & Meta' })).toHaveCount(1);
+  await expect(page.locator('#set-rki')).toHaveCount(0); await expect(page.locator('#set-retention')).toHaveCount(0);           // not above the first tab
+  const first = (await page.locator('.vtabs').boundingBox())!.y;
+  await tab(page, 'settings', 'set-rki');
+  await expect(page.locator('#set-rki')).toBeVisible(); await expect(page.locator('#set-retention')).toHaveCount(0);
+  await expect(t.filter({ hasText: 'recruiting.ki' })).toHaveAttribute('aria-selected', 'true');
+  expect((await page.locator('#set-rki').boundingBox())!.y).toBeGreaterThan(first);                                               // below the tab row
+  await expect(page).toHaveURL(/#\/settings\/set-rki$/);
+  await page.reload(); await page.waitForLoadState('networkidle');                                                                 // a reload stays on the tab
+  await expect(page.locator('#set-rki')).toBeVisible(); await expect(t.filter({ hasText: 'recruiting.ki' })).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'settings', 'set-timers');
+  await expect(page.locator('#set-retention')).toBeVisible(); await expect(page.locator('#set-rki')).toHaveCount(0);
+  await tab(page, 'settings', 'set-google'); await expect(page.locator('#set-retention')).toHaveCount(0);
+  await t.filter({ hasText: 'recruiting.ki' }).focus(); await page.keyboard.press('Enter'); await expect(page.locator('#set-rki')).toBeVisible();   // keyboard
+  await page.goto(page.url().replace(/#.*$/, '') + '#/settings/set-rki'); await page.waitForLoadState('networkidle');            // a direct link opens the tab
+  await expect(page.locator('#set-rki')).toBeVisible();
+  const errors: string[] = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/api/state', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });      // server data not there yet
+  await page.reload(); await expect(page.locator('#set-rki')).toHaveCount(0);
+  await expect(page.locator('#set-rki')).toBeVisible({ timeout: 10000 });                                                          // the tab comes when the data does
+  expect(errors).toEqual([]);
 });
 
 test('APP-35 the eye on secret fields: hidden by default, shows and hides the typed token or key, starts hidden again after a redraw, disabled where the field is @p1', async ({ page }) => {
@@ -623,19 +654,19 @@ test('APP-35 the eye on secret fields: hidden by default, shows and hides the ty
   await eye.click(); await expect(tok).toHaveAttribute('type', 'password');
   await tok.fill(OWNER); await page.locator('[data-a="blogin"]').click(); await expect(page.locator('nav.nav')).toBeVisible();     // the eye does not get in the way of signing in
   await page.locator('[data-a="lang"][data-l="en"]').click(); await page.waitForLoadState('networkidle');
-  await go(page, 'settings');
+  await go(page, 'settings'); await tab(page, 'settings', 'set-rki');
   const key = page.locator('#rki-key'), keye = page.locator('[data-eye="rki-key"]');
   await expect(key).toHaveAttribute('type', 'password');
   await key.fill('rki_live_example'); await keye.click(); await expect(key).toHaveAttribute('type', 'text'); await expect(key).toHaveValue('rki_live_example');
-  await go(page, 'replies'); await go(page, 'settings');
+  await go(page, 'replies'); await go(page, 'settings'); await tab(page, 'settings', 'set-rki');
   await expect(page.locator('#rki-key')).toHaveAttribute('type', 'password');                                                   // a redraw starts hidden
-  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload(); await go(page, 'settings');
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload(); await go(page, 'settings'); await tab(page, 'settings', 'set-rki');
   await expect(page.locator('[data-eye="rki-key"]')).toBeDisabled();
 });
 
 test('APP-34 recruiting.ki on the Settings page: the owner saves the key (tested at once, never shown), sets up the webhook, changes the interval and removes the key; a manager only sees the status @p1', async ({ page, request }) => {
   await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [{ id: 'ap-9', name: 'Testbewerberin Neun', email: 'neun@mail.example', location: 'Neuss', source: 'Facebook', additional_data: { position: 'MFA (m/w/d)' } }] } });
-  await open(page); await go(page, 'settings');
+  await open(page); await go(page, 'settings'); await tab(page, 'settings', 'set-rki');
   const card = page.locator('#set-rki'); await expect(card).toContainText(/not connected|nicht verbunden/);
   await card.locator('#rki-key').fill('wrong-key'); await card.locator('[data-a="bRkiKey"]').click();
   await expect(toast(page)).toContainText(/could not be read|konnte nicht gelesen/);                                           // saved, but the test read failed
@@ -649,10 +680,10 @@ test('APP-34 recruiting.ki on the Settings page: the owner saves the key (tested
   await expect(card.locator('#rki-status')).toContainText(/Webhook active|Webhook aktiv/);
   await card.locator('#rki-mins').fill('30'); await card.locator('[data-a="bRkiMins"]').click(); await expect(toast(page)).toContainText(/Saved|Gespeichert/);
   expect((await call(request, 'GET', '/api/recruitingki')).json.sync_minutes).toBe(30);
-  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload(); await go(page, 'settings');
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload(); await go(page, 'settings'); await tab(page, 'settings', 'set-rki');
   await expect(page.locator('#set-rki #rki-status')).toContainText(/connected|verbunden/);
   await expect(page.locator('#set-rki #rki-key')).toBeDisabled(); await expect(page.locator('#set-rki [data-a="bRkiDel"]')).toBeDisabled();
-  await page.evaluate((t) => localStorage.setItem('praxis.token', t), OWNER); await page.reload(); await go(page, 'settings');
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), OWNER); await page.reload(); await go(page, 'settings'); await tab(page, 'settings', 'set-rki');
   await page.locator('#set-rki [data-a="bRkiDel"]').click(); await expect(toast(page)).toContainText(/Key removed|Schlüssel entfernt/);
   await expect(page.locator('#set-rki')).toContainText(/not connected|nicht verbunden/);
   expect((await call(request, 'GET', '/api/recruitingki')).json.connected).toBe(false);

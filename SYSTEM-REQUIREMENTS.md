@@ -280,6 +280,9 @@ the engine suggests switching that rule off.
   read deletes or blanks nothing. The Replies card then says that
   recruiting.ki cannot be reached and shows the time of the last successful
   read (`last_sync`; the last attempt is `last_attempt`).
+  In the app the connection has its own Settings tab "recruiting.ki" (after
+  "Ads & Meta", address `#/settings/set-rki`); it shows only when the app is
+  connected to the server.
 - SET-17 **Job ad channels [P1 simulated].** A list of places where a role's ad
   can be published, separate from the sources where people are searched
   (SET-2): Indeed and StepStone (paid, partner interfaces), Google Jobs (free,
@@ -300,7 +303,8 @@ the engine suggests switching that rule off.
   are owner-only on the server too. Every settings key is checked for type
   and range; one bad value saves nothing; every change is audited with the
   key, the old and the new value. A stored value out of range (from before the
-  checks) counts as the default, so the clean-up never deletes early.
+  checks) counts as the default, so the clean-up never deletes early. The
+  field is in the Settings tab "Timers", with the other periods.
 - SET-10 Business-day calendar and quiet hours (state, time zone).
 - SET-11 Defaults for all timers (4.3).
 - SET-12 **Publication sources:** a list like the registers (SET-1), each with

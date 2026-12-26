@@ -392,7 +392,7 @@ RM.ACT.bAppRestore = function (el) { appsRefresh(BE.api('POST', '/api/applicatio
 RM.ACT.bGoneToggle = function (el, ev) { if (ev) ev.preventDefault(); BE.appsGoneOpen = !BE.appsGoneOpen; RM.render(); };
 
 
-/* ---------- recruiting.ki connection (Settings page, spec SET-16): key, test, webhook, interval. Owner changes, everyone sees the status. */
+/* ---------- recruiting.ki connection (Settings page, its own tab #/settings/set-rki, spec SET-16): key, test, webhook, interval. Owner changes, everyone sees the status. */
 BE.rkiSet = null;
 var rkiLoad = function () {
   if (!BE.token || BE.rkiSet || BE.rkiLoading) return; BE.rkiLoading = true;
@@ -450,8 +450,24 @@ RM.ACT.bRetSave = function () {
 };
 RM.ACT.bRetConfirm = function () { if (BE.ret) retSave(BE.ret.months); };
 RM.ACT.bRetCancel = function () { BE.ret = null; RM.render(); };
+/* Settings tabs: recruiting.ki is its own tab (after "Ads & Meta"); the retention card belongs to the "Timers" tab. Without a server
+   connection neither card is rendered, so the tab is simply not there (like the other server-only parts). */
+RM.TABS.settings.push(['set-rki', 'recruiting.ki', 'recruiting.ki']);
+// puts html at the end of a tab's section: before the next tab's card, or before the closing help, or at the end
+var intoTab = function (out, tab, add) {
+  var i = out.indexOf('id="' + tab + '"'), st = i < 0 ? -1 : out.lastIndexOf('<div class="card"', i);
+  if (st < 0) return null;
+  var end = out.length, hi = out.indexOf('<details class="inner"', st); if (hi >= 0) end = hi;
+  RM.TABS.settings.forEach(function (d) { var j = out.indexOf('id="' + d[0] + '"', st + 1); if (j < 0) return; var cs = out.lastIndexOf('<div class="card"', j); if (cs > st && cs < end) end = cs; });
+  return out.slice(0, end) + add + out.slice(end);
+};
 var st0 = RM.V.settings;
-RM.V.settings = function () { var out = st0.apply(this, arguments); return BE.token && BE.data ? BE.rkiCard() + BE.retCard() + out : out; };
+RM.V.settings = function () {
+  var out = st0.apply(this, arguments); if (!BE.token || !BE.data) return out;
+  out = intoTab(out, 'set-timers', BE.retCard()) || BE.retCard() + out;
+  var hi = out.indexOf('<details class="inner"'), rki = BE.rkiCard();
+  return hi >= 0 ? out.slice(0, hi) + rki + out.slice(hi) : out + rki;
+};
 
 
 /* ---------- "eye" on every secret field (sign-in token, API keys): hidden by default, a click shows the typed value, another hides it.
