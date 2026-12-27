@@ -295,3 +295,8 @@ html[data-mode=dark] a.brandlink img.lg-both{background:#f6f7f9;border-radius:6p
 .top .btn.icon:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* UI-10: with the side panel open, toasts sit left of it, so they never cover its tabs, links or the close button */
 @media (min-width:701px){html.sideopen .toasts{right:354px}}
+
+/* INB-18: the status as a filter button: looks like the tag, a pressed one is outlined; at least 24 px to hit */
+.tag.stbtn{font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;min-height:24px;min-width:24px;border:1px solid transparent}
+.tag.stbtn[aria-pressed="true"]{border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
+.tag.stbtn.nost{background:transparent;color:var(--muted)}

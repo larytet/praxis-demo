@@ -443,6 +443,22 @@ RM.CHG.bAf = function (el) {
 };
 RM.CHG.bAfAll = function (el) { var d = el.dataset.dim; BE.appFilter[d] = el.checked ? null : []; afSave(); BE.redraw(el.id); };
 RM.ACT.bAfReset = function () { BE.appFilter = { src: null, st: null }; afSave(); BE.redraw('af-src-sum'); };
+
+/* INB-18: a click on a status shows only that status, a second click shows all again. The same state as the Status filter box and
+   "n hidden"; a real button (keyboard too) with aria-pressed; it never changes a status. Rows without a status have one too. */
+var stOnly = function (k) { var f = BE.appFilter.st; return !!f && f.length === 1 && f[0] === k; };
+var stBtn = function (x) {
+  var k = stKey(x), on = stOnly(k), lab = stLabel(x), m = RKI_ST[k];
+  if (k && !m) m = x.rki_status_type === 'rejected' ? ['', '', 'bad'] : x.rki_status_type === 'hired' ? ['', '', 'ok'] : null;
+  var tip = on ? L('Alle zeigen', 'Show all') : L('Nur „' + lab + '“ zeigen', 'Show only: ' + lab);
+  if (k) tip += '. ' + L('Status in recruiting.ki, gelesen am ', 'Status in recruiting.ki, read at ') + (x.rki_status_at ? RM.fmtDT(x.rki_status_at) : '–');
+  return '<button type="button" class="tag stbtn' + (k ? ' rkist ' + (m ? m[2] : '') : ' nost') + '" id="stf-' + x.id + '" data-a="bStOnly" data-k="' + h(k) + '"' + (k ? ' data-rkist="' + h(k) + '"' : '') +
+    ' aria-pressed="' + on + '" aria-label="' + h((k ? 'recruiting.ki: ' : '') + lab) + '" title="' + h(tip) + '">' + (k ? h(lab) : '–') + '</button>';
+};
+RM.ACT.bStOnly = function (el) {
+  var k = el.dataset.k; BE.appFilter.st = stOnly(k) ? null : [k]; afSave(); BE.redraw(el.id);
+  if (!document.getElementById(el.id)) { var f = document.querySelector('#app-filter [data-a="bAfReset"]') || document.getElementById('af-st-sum'); if (f) f.focus(); }
+};
 BE.appsCard = function () {
   appsLoad(); var all = BE.apps || []; if (BE.apps) afMigrate(all);
   var list = BE.appsSorted(all.filter(function (x) { return (afPass(x, 'src') && afPass(x, 'st')) || BE.appPinned(x); })), hidden = all.length - list.length;
@@ -452,7 +468,7 @@ BE.appsCard = function () {
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
       ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' +
       '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + ' · ' + h(x.channel) + '</div>' + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
-      '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + rkiStTag(x) + '</td>' +
+      '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + stBtn(x) + '</td>' +
       '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +

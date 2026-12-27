@@ -874,7 +874,7 @@ test('APP-50 the status in recruiting.ki (INB-13): a label by the logo with the 
   await expect(row('Testbewerberin Neu').locator('.rkist')).toHaveText('Neu');
   await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveText('Abgelehnt');
   await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveClass(/bad/);
-  await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveAttribute('data-tip', /^Status in recruiting\.ki, gelesen am \S/);
+  await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveAttribute('data-tip', /^Nur „Abgelehnt“ zeigen\. Status in recruiting\.ki, gelesen am \S/);
   await expect(row('Testbewerber Unbekannt').locator('.rkist')).toHaveText('<i>Warteliste</i>');            // as it is, escaped
   await expect(row('Testbewerber Unbekannt').locator('.rkist i')).toHaveCount(0);
   await expect(row('Testbewerber Abgelehnt').locator('td.csrc a.rkilink')).toHaveCount(1);                   // INB-14: the logo in Source, the status in its own column
@@ -1096,7 +1096,8 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   await expect(r('Testbewerberin Dora').locator('td.csrc a.rkilink')).toHaveAttribute('data-tip', /^recruiting\.ki – öffnet /);
   await expect(r('Testbewerberin Dora').locator('td.cst .rkist')).toHaveText('Interview');
   await expect(r('Testbewerberin Emma').locator('td.csrc')).toHaveText('E-Mail (eingefügt)');
-  await expect(r('Testbewerberin Emma').locator('td.cst')).toHaveText('');                                   // no status for other sources
+  await expect(r('Testbewerberin Emma').locator('td.cst')).toHaveText('–');                                  // no status for other sources: "–", a filter button (INB-18)
+  await expect(r('Testbewerberin Emma').locator('td.cst button')).toHaveAccessibleName('ohne Status');
   await expect(r('Testbewerber Fritz').locator('td.csrc')).toHaveText('Webformular');
   // Status sorts in the order of the process, then unknown, then no status; equal rows keep their order; again: reversed
   await page.locator('#as-st').click();
@@ -1438,4 +1439,45 @@ test('APP-59 logos for light and dark (SET-21): two slots in Settings with label
   await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload();
   await page.goto(URL + '#/settings/set-practice');
   await expect(rows.nth(0).getByLabel('Für dunkel verwenden')).toBeDisabled(); await expect(page.locator('#pr-slots')).toHaveCount(0);
+});
+
+test('APP-60 a click on a status shows only that status, a second click all (INB-18): the filter box and "n hidden" agree, keyboard, aria-pressed, rows without a status, no status changes @p1', async ({ page, request, context }) => {
+  await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));   // never the real site
+  const ap = (n: number, name: string, st: string) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-1a2b3c4d5e6f`, name, email: `rkf${n}@mail.example`, phone: '+49 170 555100' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1, 'Testbewerberin Neu', 'neu'), ap(2, 'Testbewerber Abgelehnt', 'Abgelehnt'), ap(3, 'Testbewerber Zwei', 'abgelehnt')] } });
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(3);
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Ohne', from_email: 'ohne@mail.example' });
+  const apps = (await call(request, 'GET', '/api/applications')).json; const id = (n: string) => apps.find((x: any) => x.from_name === n).id;
+  const st = (n: string) => page.locator(`#applications tr[data-app="${id(n)}"] td.cst button`);
+  const rows = page.locator('#applications tr[data-app]');
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  await expect(rows).toHaveCount(4);
+  const neu = st('Testbewerberin Neu');
+  await expect(neu).toHaveAttribute('aria-pressed', 'false'); await expect(neu).toHaveAttribute('data-tip', /^Nur „Neu“ zeigen\. Status in recruiting\.ki, gelesen am \S/);
+  await neu.click();
+  await expect(rows).toHaveCount(1); await expect(st('Testbewerberin Neu')).toHaveAttribute('aria-pressed', 'true'); await expect(st('Testbewerberin Neu')).toBeFocused();
+  await expect(st('Testbewerberin Neu')).toHaveAttribute('data-tip', /^Alle zeigen\. Status in recruiting\.ki, gelesen am \S/);
+  await expect(page.locator('#af-st-sum')).toContainText('1 von'); await expect(page.locator('#app-hidden')).toContainText('3 ausgeblendet');   // the same state
+  await page.keyboard.press('Enter'); await expect(rows).toHaveCount(4); await expect(st('Testbewerberin Neu')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#af-st-sum')).toContainText('alle'); await expect(page.locator('#app-hidden')).toHaveCount(0);
+  // keyboard: Space on "Abgelehnt" shows both spellings of it
+  await st('Testbewerber Abgelehnt').focus(); await page.keyboard.press(' ');
+  await expect(rows).toHaveCount(2); await expect(page.locator('#app-hidden')).toContainText('2 ausgeblendet');
+  await st('Testbewerber Zwei').click(); await expect(rows).toHaveCount(4);
+  // a row without a status
+  const ohne = st('Testbewerberin Ohne');
+  await expect(ohne).toHaveText('–'); await expect(ohne).toHaveAccessibleName('ohne Status'); await expect(ohne).toHaveAttribute('data-tip', 'Nur „ohne Status“ zeigen');
+  await ohne.click(); await expect(rows).toHaveCount(1);
+  await page.locator('#af-st-sum').click(); await expect(page.locator(`#af-st input[data-k=""]`)).toBeChecked();
+  await expect(page.locator('#af-st input[data-k="neu"]')).not.toBeChecked();
+  await page.keyboard.press('Escape'); await st('Testbewerberin Ohne').click(); await expect(rows).toHaveCount(4);
+  // nothing changed in the data; English
+  const after = (await call(request, 'GET', '/api/applications')).json;
+  expect(after.map((x: any) => [x.id, x.state, x.rki_status])).toEqual(apps.map((x: any) => [x.id, x.state, x.rki_status]));
+  await open(page, OWNER, 'en'); await go(page, 'replies');
+  await expect(st('Testbewerberin Neu')).toHaveAttribute('data-tip', /^Show only: New\. Status in recruiting\.ki, read at \S/);
+  await st('Testbewerberin Neu').click(); await expect(st('Testbewerberin Neu')).toHaveAttribute('data-tip', /^Show all\. /);
+  await page.reload(); await go(page, 'replies'); await expect(rows).toHaveCount(1);                                         // kept like the filter
+  await st('Testbewerberin Neu').click(); await expect(rows).toHaveCount(4);
 });

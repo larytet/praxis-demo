@@ -1144,6 +1144,15 @@ more frequent than outbound search. It is not confirmed with the owner.
   table with a candidate column that is not named as made by the accept blocks
   the undo. One transaction; audit entry inbound_accept_undone with ids only.
   Accepting again afterwards works.
+- INB-18 **Click a status to filter.** [added, 27 Dec 2026] In the list of new
+  applications a click on a status shows only that status; a second click shows
+  all. The Status filter box and "n hidden" show the same state, kept like the
+  other view settings. A real button (keyboard too) with aria-pressed and at
+  least 24 px; tooltip "Nur „Neu“ zeigen" / "Show only: New" or "Alle zeigen" /
+  "Show all", followed by the time of the last reading from recruiting.ki. Rows
+  without a status have a button "–" ("ohne Status" / "no status"). It never
+  changes a status, here or in recruiting.ki. Sorting and pinned rows stay as
+  they are.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.
