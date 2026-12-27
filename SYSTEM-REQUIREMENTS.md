@@ -1158,6 +1158,20 @@ more frequent than outbound search. It is not confirmed with the owner.
   already says where an application came from. No separator is left when the
   email or the mobile is missing. On a phone the name cell wraps the pencil,
   the links and the WhatsApp button; each target is at least 24 px.
+- INB-20 **The address opens Gmail with a draft.** [added, 27 Dec 2026] The
+  email under the name is a link, tooltip "In Gmail öffnen" / "Open in Gmail".
+  It opens https://mail.google.com/mail/ with view=cm, to, su and body in a new
+  tab without a referrer. Subject and text like the WhatsApp proposal:
+  greeting, role, the sender's signature, the same choice of sender when there
+  are several. Umlauts and line breaks are encoded; a long text is shortened so
+  the address stays under 1900 characters, never the address or the subject.
+  Settings (owner): "Gmail" (default) or "Standard-Mailprogramm" / "Default
+  mail program" (mailto:), and an optional Gmail account (authuser), checked
+  strictly. As with WhatsApp: an audit entry with the application id and the
+  sender only; the row says "Gmail geöffnet am …" / "Gmail opened on …", never
+  "sent"; the state does not change. On the do-not-contact list there is no
+  link and the tooltip says why. The list of accepted people shows no address,
+  so it has no link.
 - INB-21 **Google search by name, email and phone.** [added, 27 Dec 2026] A
   Google "G" right beside the pencil: a link in a new tab without a referrer to
   a search for "name" OR "email" OR "phone", the phone both as +49… and 0…,

@@ -389,7 +389,7 @@ var afMigrate = function (all) {
 };
 var afId = function (dim, k) { return 'af-' + dim + '-' + String(k).replace(/[^a-z0-9]/gi, function (c) { return '_' + c.charCodeAt(0).toString(16); }); };
 var afPass = function (x, dim) { var f = BE.appFilter[dim]; return !f || f.indexOf(dim === 'src' ? srcKey(x) : stKey(x)) >= 0; };
-BE.appPinned = function (x) { return BE.appEdit === x.id || BE.appConfirm === x.id || !!(BE.waOpen && BE.waOpen.id === x.id); };
+BE.appPinned = function (x) { return BE.appEdit === x.id || BE.appConfirm === x.id || !!(BE.waOpen && BE.waOpen.id === x.id) || !!(BE.mailOpen && BE.mailOpen.id === x.id); };
 var CMP = { name: function (a, b) { return appName(a).localeCompare(appName(b), 'de', { sensitivity: 'base' }); },
   src: function (a, b) { return appSrcLabel(srcKey(a)).localeCompare(appSrcLabel(srcKey(b)), 'de', { sensitivity: 'base' }); },
   st: function (a, b) { return stRank(a) - stRank(b) || stLabel(a).localeCompare(stLabel(b), 'de', { sensitivity: 'base' }); },
@@ -463,7 +463,7 @@ RM.ACT.bStOnly = function (el) {
 /* ---------- INB-19 (fix 33): the line under the name holds the contact only; the Source column says where it came from. Empty parts
    leave no separator. */
 BE.contactLine = function (x) {
-  var em = h(x.from_email || '') + fixMark(x, 'email'), mo = h(x.from_mobile || '') + fixMark(x, 'mobile');
+  var em = (x.from_email ? BE.mailLink(x) : '') + fixMark(x, 'email'), mo = h(x.from_mobile || '') + fixMark(x, 'mobile');
   return [em, mo].filter(function (p) { return p; }).join('<span aria-hidden="true"> · </span>');
 };
 /* ---------- INB-21 (fix 25): the coloured G beside the pencil, a light one for dark themes (both inline, CSS shows one by data-mode,
@@ -491,6 +491,69 @@ BE.gBtn = function (x) {
   var tip = L('Bei Google suchen', 'Search in Google') + ' – ' + L('Name, E-Mail und Telefon gehen an Google.', 'the name, email and phone go to Google.');
   return '<a class="btn sm ghost gsearch" href="https://www.google.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener noreferrer" aria-label="' + h(L('Bei Google suchen', 'Search in Google')) + '" title="' + h(tip) + '">' + G_ICON + '</a>';
 };
+/* ---------- INB-20 (fix 26): the address is a link that opens Gmail (or the mail program, a setting) with a draft: greeting, role,
+   the sender's signature. Nothing is sent by the app; the click is audited with the application id and the sender only, and the row
+   says "Gmail opened on …". On the do-not-contact list there is no link; the tooltip says why. */
+var roleOf = function (x) {
+  var p = x.suggested_role_id && ((BE.data || {}).positions || []).filter(function (q) { return q.id === x.suggested_role_id; })[0];
+  return p ? String(p.title || '').trim() : x.prof === 'mfa' ? 'MFA' : x.prof === 'doctor' ? (x.lang === 'en' ? 'doctor' : 'Ärztin/Arzt') : '';
+};
+BE.mailText = function (x, practice, sig) {
+  var en = x.lang === 'en', n = String(x.from_name || '').trim(), role = roleOf(x);
+  var su = en ? 'Your application' + (role ? ' as ' + role : '') : 'Ihre Bewerbung' + (role ? ' als ' + role : '');
+  var body = en ? 'Hello' + (n ? ' ' + n : '') + ',\n\nthank you for your application' + (role ? ' as ' + role : '') + '!' + (practice ? ' This is ' + practice + '.' : '') + '\n\n'
+    : 'Hallo' + (n ? ' ' + n : '') + ',\n\nvielen Dank für Ihre Bewerbung' + (role ? ' als ' + role : '') + '!' + (practice ? ' Hier schreibt Ihnen ' + practice + '.' : '') + '\n\n';
+  body += sig ? sig : (en ? 'Kind regards' : 'Mit freundlichen Grüßen') + (practice ? '\n' + practice : '');
+  return { su: su, body: body };
+};
+var mailHow = function () { return ((BE.data || {}).state || {}).mail_open === 'mailto' ? 'mailto' : 'gmail'; };
+var MAIL_MAX = 1900;   // a long address bar is cut by some browsers: the text is shortened, never the address or the subject
+BE.mailUrl = function (x, t) {
+  var to = String(x.from_email || '').trim(), how = mailHow(), acct = ((BE.data || {}).state || {}).gmail_account || '';
+  var mk = function (body) {
+    return how === 'mailto' ? 'mailto:' + encodeURIComponent(to).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(t.su) + '&body=' + encodeURIComponent(body.replace(/\r?\n/g, '\r\n'))
+      : 'https://mail.google.com/mail/?' + (acct ? 'authuser=' + encodeURIComponent(acct) + '&' : '') + 'view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(t.su) + '&body=' + encodeURIComponent(body);
+  };
+  var b = t.body, u = mk(b);
+  while (u.length > MAIL_MAX && b.length > 1) { b = b.slice(0, Math.max(1, b.length - Math.ceil((u.length - MAIL_MAX) / 3) - 1)) + '…'; u = mk(b); if (b.length <= 2) break; }
+  return u;
+};
+var mailLabel = function () { return mailHow() === 'mailto' ? L('Im E-Mail-Programm öffnen', 'Open in the mail program') : L('In Gmail öffnen', 'Open in Gmail'); };
+var mailDefaultText = function (x, s) { return BE.mailText(x, s ? s.effective_name : ((BE.practice || {}).name || '').trim(), s ? s.signature : ''); };
+BE.mailLink = function (x) {
+  if (!x.mail_ok) return '<span class="nomail" tabindex="0" title="' + h(L('Auf der Nicht-kontaktieren-Liste: kein Link zum Schreiben.', 'On the do-not-contact list: no link to write.')) + '">' + h(x.from_email) + '</span>';
+  BE.sndLoad();
+  var how = mailHow(), url = BE.mailUrl(x, mailDefaultText(x, BE.senderDefault()));
+  return '<a class="mailopen" data-id="' + x.id + '" href="' + h(url) + '"' + (how === 'gmail' ? ' target="_blank"' : '') + ' rel="noopener noreferrer" title="' + h(mailLabel() + ' – ' + L('mit einem Entwurf; gesendet wird erst, wenn Sie dort auf Senden drücken', 'with a draft; nothing is sent until you press send there')) + '">' + h(x.from_email) + '</a>';
+};
+BE.mailMark = function (x) {
+  if (!x.mail_opened_at) return '';
+  return '<div class="small muted" data-mailmark="' + x.id + '">' + (x.mail_opened_how === 'mailto' ? L('E-Mail-Programm geöffnet am ', 'Mail program opened on ') : L('Gmail geöffnet am ', 'Gmail opened on ')) + h(RM.fmtDT(x.mail_opened_at)) + '</div>';
+};
+var mailDone = function (x, s) {
+  var how = mailHow();
+  BE.api('POST', '/api/applications/' + x.id + '/mail-opened', { sender_id: s ? s.id : 0, how: how }).then(function (r) { x.mail_opened_at = r.mail_opened_at; x.mail_opened_how = how; RM.render(); }).catch(function () {});
+};
+var mailGo = function (url) { if (mailHow() === 'mailto') window.location.href = url; else window.open(url, '_blank', 'noopener,noreferrer'); };
+// one sender (or none): the link works as it is; several: a small panel to pick who writes, like WhatsApp
+document.addEventListener('click', function (e) {
+  var a = e.target && e.target.closest ? e.target.closest('a.mailopen') : null; if (!a) return;
+  var x = (BE.apps || []).filter(function (q) { return q.id === +a.dataset.id; })[0]; if (!x) return;
+  if ((BE.senders || []).length > 1) { e.preventDefault(); var s = BE.senderDefault(); BE.mailOpen = { id: x.id, sender: s ? s.id : 0 }; RM.render(); var f = document.querySelector('[data-mail="' + x.id + '"] select'); if (f) f.focus(); return; }
+  mailDone(x, BE.senderDefault());   // the browser follows the link itself
+}, true);
+BE.mailOpen = null;
+BE.mailPanel = function (x) {
+  var w = BE.mailOpen; if (!w || w.id !== x.id) return '';
+  return '<tr class="confirmrow" data-mail="' + x.id + '"><td colspan="6"><div class="note" role="group" aria-label="' + h(mailLabel()) + '">' + BE.senderSelect('bMailSender', x.id, w.sender) +
+    '<div class="row" style="margin-top:6px">' + U.btn(mailLabel(), 'bMailGo', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bMailNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>';
+};
+RM.CHG.bMailSender = function (el) { if (BE.mailOpen) BE.mailOpen.sender = +el.value; };
+RM.ACT.bMailGo = function (el) {
+  var w = BE.mailOpen, x = (BE.apps || []).filter(function (q) { return q.id === +el.dataset.id; })[0]; if (!w || !x) return;
+  var s = BE.senderById(w.sender); mailGo(BE.mailUrl(x, mailDefaultText(x, s))); BE.mailOpen = null; mailDone(x, s); RM.render();
+};
+RM.ACT.bMailNo = function (el) { BE.mailOpen = null; RM.render(); var b = document.querySelector('#applications a.mailopen[data-id="' + el.dataset.id + '"]'); if (b) b.focus(); };
 BE.appsCard = function () {
   appsLoad(); var all = BE.apps || []; if (BE.apps) afMigrate(all);
   var list = BE.appsSorted(all.filter(function (x) { return (afPass(x, 'src') && afPass(x, 'st')) || BE.appPinned(x); })), hidden = all.length - list.length;
@@ -499,7 +562,7 @@ BE.appsCard = function () {
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
       ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' + BE.gBtn(x) +
-      '<div class="small muted contactline">' + BE.contactLine(x) + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + '</div>' + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
+      '<div class="small muted contactline">' + BE.contactLine(x) + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + '</div>' + BE.mailMark(x) + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
       '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + stBtn(x) + '</td>' +
       '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
@@ -508,7 +571,7 @@ BE.appsCard = function () {
       '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
         iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
         iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) + '</td></tr>' +
-        BE.waPanel(x) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="6"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
+        BE.waPanel(x) + BE.mailPanel(x) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="6"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
           L('Unsere Entscheidung bleibt unsere; recruiting.ki wird nicht geändert.', 'Our decision is our own; recruiting.ki is not changed.') + '<div style="margin-top:6px">' + U.btn(L('Ja, übernehmen', 'Yes, accept'), 'bAppAcceptSure', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppAcceptNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>' : '') + (BE.appEdit === x.id ? fixForm(x) : '');
   }).join('');
   return viewSwitch() + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + (hidden ? ' ' + L('von', 'of') + ' ' + all.length : '') + ')</h2>' +
@@ -970,9 +1033,25 @@ BE.prCard = function () {
       '<label class="small" for="pr-slots">' + L('Verwenden für', 'Use for') + '</label><select id="pr-slots"><option value="both" selected>' + L('hell und dunkel', 'light and dark') + '</option><option value="light">' + L('nur hell', 'light only') + '</option><option value="dark">' + L('nur dunkel', 'dark only') + '</option></select>' +
       U.btn(L('Hochladen und verwenden', 'Upload and use'), 'bPrLogo', {}, 'sm') + '</div>' +
       '<p class="small muted">' + L('PNG, JPEG oder WebP, höchstens 2 MB, 16 bis 2048 Pixel je Seite. Kein SVG. Ein neues Logo kommt dazu und wird für die gewählten Farbschemata aktiv; die anderen bleiben.', 'PNG, JPEG or WebP, at most 2 MB, 16 to 2048 pixels a side. No SVG. A new logo is added and becomes active for the chosen themes; the others stay.') + '</p>'
-      : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + BE.sndCard() + '</div>';
+      : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + BE.sndCard() + BE.mailSet() + '</div>';
 };
-
+// INB-20: how a click on an applicant's address opens the mail (owner): Gmail (default) or the default mail program, and which Gmail account
+BE.mailSet = function () {
+  var D = BE.data, st = D.state || {}, own = isOwner(D), dis = own ? '' : ' disabled', how = st.mail_open === 'mailto' ? 'mailto' : 'gmail';
+  return '<h3 style="margin-top:12px" id="mail-set-h">' + L('E-Mail-Adressen von Bewerbern', 'Applicants\' email addresses') + '</h3><div id="mail-set" role="group" aria-labelledby="mail-set-h">' +
+    '<label class="small" for="mail-how">' + L('Ein Klick auf die Adresse öffnet', 'A click on the address opens') + '</label>' +
+    '<div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><select id="mail-how" style="width:auto"' + dis + '><option value="gmail"' + (how === 'gmail' ? ' selected' : '') + '>Gmail</option><option value="mailto"' + (how === 'mailto' ? ' selected' : '') + '>' + L('Standard-Mailprogramm', 'Default mail program') + '</option></select></div>' +
+    '<label class="small" for="mail-acct" style="margin-top:6px;display:block">' + L('Gmail-Konto (freiwillig)', 'Gmail account (optional)') + '</label>' +
+    '<div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><input id="mail-acct" type="email" maxlength="254" autocomplete="off" style="max-width:24em" value="' + h(st.gmail_account || '') + '" placeholder="' + h(L('leer = das Konto, das im Browser angemeldet ist', 'empty = the account signed in in the browser')) + '"' + dis + '>' +
+    (own ? U.btn(L('Speichern', 'Save'), 'bMailSet', {}, 'sm pri') : '') + '</div>' +
+    '<p class="small muted">' + L('Es öffnet sich ein Entwurf mit Anrede, Stelle und Signatur. Gesendet wird erst dort, von Ihnen. Die App merkt sich nur, dass er geöffnet wurde.', 'A draft opens with greeting, role and signature. It is sent only there, by you. The app only notes that it was opened.') + '</p></div>';
+};
+var RE_MAIL = /^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
+RM.ACT.bMailSet = function () {
+  var how = val('mail-how'), acct = String(val('mail-acct') || '').trim();
+  if (acct && (!RE_MAIL.test(acct) || acct.indexOf('..') >= 0)) { RM.toast('warn', L('Bitte eine gültige E-Mail-Adresse eingeben oder das Feld leeren.', 'Please enter a valid email address or leave the field empty.')); var f = document.getElementById('mail-acct'); if (f) f.focus(); return; }
+  BE.api('POST', '/api/settings', { mail_open: how, gmail_account: acct }).then(function () { RM.toast('ok', L('Gespeichert', 'Saved')); return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); });
+};
 /* the list of clinic names and signatures to send as (SET-20); the header keeps the practice name above */
 BE.sndAsk = null;
 BE.sndCard = function () {
@@ -1328,7 +1407,7 @@ BE.applyBackendTips = function () {
     if (p) el.title = tipText(p);
   });
   root.querySelectorAll('[title]').forEach(function (el) { // native title -> our box (above); keep it for screen readers
-    if (!el.matches('button, .btn, [data-a], [data-eye], select, a.gname, .rkist, a.brandlink, summary, input.switch, label:has(> input.switch)')) return;   // + summaries and switches (fixes 30, 31)
+    if (!el.matches('button, .btn, [data-a], [data-eye], select, a.gname, a.mailopen, span.nomail, .rkist, a.brandlink, summary, input.switch, label:has(> input.switch)')) return;   // + summaries and switches (fixes 30, 31)
     el.setAttribute('data-tip', el.title); el.setAttribute('aria-description', el.title); el.removeAttribute('title');
   });
 };
@@ -1357,7 +1436,7 @@ window.addEventListener('scroll', tipHide, true);
    A tooltip from keyboard focus goes first, on its own (WCAG 1.4.13); a hover tooltip goes without counting. While typing in an ordinary text field Esc only closes a menu or popup. IME composition and
    an Esc during a save of the form are left alone. Focus afterwards: back to what opened it, or where it was if the person works
    elsewhere on the page. */
-var ESC_CANCEL = ['bAppAcceptNo', 'bWaNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel', 'bDiscardNo', 'bUndoNo'];
+var ESC_CANCEL = ['bAppAcceptNo', 'bWaNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel', 'bDiscardNo', 'bUndoNo', 'bMailNo'];
 var outsideWork = function (a, box) { return a && a !== document.body && a.closest && a.closest('#app') && !(box && a.closest(box)); };
 BE.escape = function (e) {
   var S = RM.S || {}, ui = S.ui || {}, t = e.target, inText = isText(t) || (t && t.isContentEditable), inFix = t && t.closest && t.closest('#applications tr[data-fix]');

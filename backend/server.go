@@ -475,7 +475,7 @@ func (a *App) routes() []route {
 		return ok()
 	})
 	add("GET", "/api/state", ANY, func(r *Req) any {
-		return Row{"user": r.User, "kill": a.settingInt("kill", 0) == 1, "test_mode": a.test, "now": a.clock.ISO(), "follow_days": a.followDays(),
+		return Row{"mail_open": a.settingStr("mail_open", "gmail"), "gmail_account": a.settingStr("gmail_account", ""), "user": r.User, "kill": a.settingInt("kill", 0) == 1, "test_mode": a.test, "now": a.clock.ISO(), "follow_days": a.followDays(),
 			"quiet_from": a.settingInt("quiet_from", 20), "quiet_to": a.settingInt("quiet_to", 8), "daily_limit_email": a.settingInt("daily_limit_email", 50), "use_llm": a.settingInt("use_llm", 0) == 1, "autopilot": a.settingInt("autopilot", 0) == 1, "autopilot_today": a.autopilotUsed(), "autopilot_limit": a.settingInt("autopilot_limit", 20), "autopilot_min_score": a.settingInt("autopilot_min_score", 85), "llm_available": a.llmAvailable(), "retention_months": a.retentionMonths(), "search_provider": a.searchProvider()}
 	})
 	add("POST", "/api/settings/loosen", OWNER, func(r *Req) any {

@@ -273,6 +273,7 @@ func (a *App) inboundView(r Row) Row {
 		out["undo_block"] = bl
 	}
 	out["wa_number"] = ""
+	out["mail_ok"] = str(out, "from_email") != "" && !a.suppressed(str(out, "from_email"), str(out, "from_mobile")) // INB-20: a mail link only then
 	if n := waNumber(str(out, "from_mobile")); n != "" && !a.suppressed(str(out, "from_email"), str(out, "from_mobile")) {
 		out["wa_number"] = n
 	}
@@ -312,6 +313,28 @@ func (a *App) routesInbound() []route {
 		snap, _ := a.senderSnapshot(int64(sid))
 		a.audit(actor(r), "whatsapp_opened", Row{"application": num(in, "id"), "sender_id": snap["id"], "sender_name": snap["name"]})
 		return Row{"ok": true}
+	})
+
+	// INB-20: a person opened Gmail (or the mail program) with a draft to this applicant. Nothing was sent by the app; the state stays.
+	// The audit holds the application id and the sender only: no address, no text.
+	add("POST", "/api/applications/:id/mail-opened", ANY, func(r *Req) any {
+		in := a.inboundOr404(r.P["id"])
+		eff := a.inboundApply(in)
+		if str(eff, "from_email") == "" {
+			bad(409, "no email address")
+		}
+		if a.suppressed(str(eff, "from_email"), str(eff, "from_mobile")) {
+			bad(409, "on the do-not-contact list")
+		}
+		how := bs(r.Body, "how")
+		if how != "gmail" && how != "mailto" {
+			bad(400, "how must be gmail or mailto")
+		}
+		sid, _ := r.Body["sender_id"].(float64)
+		snap, _ := a.senderSnapshot(int64(sid))
+		a.run("UPDATE inbound SET mail_opened_at=?, mail_opened_how=? WHERE id=?", a.clock.ISO(), how, num(in, "id"))
+		a.audit(actor(r), "mail_opened", Row{"application": num(in, "id"), "how": how, "sender_id": snap["id"], "sender_name": snap["name"]})
+		return Row{"ok": true, "mail_opened_at": a.clock.ISO()}
 	})
 
 	// A person accepts: the candidate is created (lawful basis: the application itself), the role is assigned, and a thank-you is DRAFTED. It is sent only when a person approves it.

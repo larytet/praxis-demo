@@ -217,6 +217,8 @@ var additive = []struct{ table, column, decl string }{
 	{"practice_logo", "active_dark", "INTEGER NOT NULL DEFAULT 0"}, // SET-21: the dark slot; "active" stays the light slot older builds show
 	{"message", "discarded_by", "INTEGER"},                         // MSG-8: who discarded a draft, and when; older builds see the state 'discarded' and list nothing for it
 	{"message", "discarded_at", "TEXT"},
+	{"inbound", "mail_opened_at", "TEXT"}, // INB-20: when a person last opened Gmail (or the mail program) for this applicant; nothing was sent
+	{"inbound", "mail_opened_how", "TEXT"},
 }
 
 // indexes on additive columns, made after the columns exist

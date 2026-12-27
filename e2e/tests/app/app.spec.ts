@@ -1498,7 +1498,7 @@ test('APP-61 the line under the name: email and mobile only, no channel, no dang
   await expect(page.locator('#applications')).toBeVisible();
   const cell = page.locator('#applications tr[data-app]').filter({ hasText: 'Testbewerberin Beides' }).locator('td').first();
   const cb = await cell.boundingBox(); expect(cb!.width).toBeLessThanOrEqual(360);
-  for (const sel of ['.pencil', '.gsearch', '[data-a="bAppWa"]']) {
+  for (const sel of ['.pencil', '.gsearch', 'a.mailopen', '[data-a="bAppWa"]']) {
     const b = await cell.locator(sel).boundingBox(); expect(b, sel).not.toBeNull();
     expect(b!.x + b!.width, sel).toBeLessThanOrEqual(360 + 1); expect(b!.height, sel).toBeGreaterThanOrEqual(24);
   }
@@ -1521,8 +1521,8 @@ test('APP-62 the Google G beside the pencil (INB-21): name OR email OR phone (+4
   const q2 = decodeURIComponent((await page.locator('#applications tr[data-app]').filter({ hasText: 'Testbewerberin Ohne' }).locator('a.gsearch').getAttribute('href'))!.split('q=')[1]);
   expect(q2).toBe('"Testbewerberin Ohne" OR "+491715550104" OR "01715550104"');                                         // no email: left out
   // beside the pencil, before the email
-  const order = await page.locator(`#applications tr[data-app="${id}"] td`).first().evaluate((td) => Array.from(td.querySelectorAll('.pencil, .gsearch')).map((e) => e.className.split(' ').pop()));
-  expect(order).toEqual(['pencil', 'gsearch']);
+  const order = await page.locator(`#applications tr[data-app="${id}"] td`).first().evaluate((td) => Array.from(td.querySelectorAll('.pencil, .gsearch, a.mailopen')).map((e) => e.className.split(' ').pop()));
+  expect(order).toEqual(['pencil', 'gsearch', 'mailopen']);
   // inline SVG for each mode, one visible; nothing loaded from Google so far
   await expect(g.locator('svg')).toHaveCount(2); await expect(g.locator('img')).toHaveCount(0);
   const themes = await page.evaluate(() => (window as any).RM.THEMES.map((t: any) => [t[0], t[1]]));
@@ -1541,4 +1541,66 @@ test('APP-62 the Google G beside the pencil (INB-21): name OR email OR phone (+4
   expect(decodeURIComponent((await page.locator(`#applications tr[data-app="${id}"] a.gname`).getAttribute('href'))!.split('q=')[1])).toBe('"Testbewerberin Gee" MFA Neuss');
   await open(page, OWNER, 'en'); await go(page, 'replies');
   await expect(page.locator(`#applications tr[data-app="${id}"] a.gsearch`)).toHaveAttribute('data-tip', 'Search in Google – the name, email and phone go to Google.');
+});
+
+test('APP-63 the address opens Gmail with a draft (INB-20): to, subject, text with greeting, role and signature, umlauts and line breaks, a length limit; the sender picked when there are several; "Gmail opened on"; mailto as a setting; none for do-not-contact @p1', async ({ page, request, context }) => {
+  const refs: (string | undefined)[] = [];
+  await context.route(/mail\.google\.com/, (r) => { refs.push(r.request().headers()['referer']); return r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }); });   // never the real Gmail
+  const s0 = ((await call(request, 'GET', '/api/senders')).json as any[])[0];                                           // the seeded default entry
+  expect((await call(request, 'PUT', `/api/senders/${s0.id}`, { name: 'Praxis Süd', signature: 'Dr. Testärztin\nPraxis Süd' })).status).toBe(200);
+  const id = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Jürgen Größe', from_email: 'juergen@mail.example', from_mobile: '0171 5550105' })).json.id;
+  const params = (u: string) => Object.fromEntries(new globalThis.URL(u).searchParams.entries());
+  const link = () => page.locator(`#applications tr[data-app="${id}"] a.mailopen`);
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  await expect(link()).toHaveText('juergen@mail.example');
+  await expect(link()).toHaveAttribute('data-tip', /^In Gmail öffnen – mit einem Entwurf; gesendet wird erst/);
+  await expect(link()).toHaveAttribute('target', '_blank'); await expect(link()).toHaveAttribute('rel', /noreferrer/);
+  await expect.poll(async () => params((await link().getAttribute('href'))!).body).toContain('Praxis Süd');           // after the senders are read
+  const u = (await link().getAttribute('href'))!;
+  expect(u.startsWith('https://mail.google.com/mail/?')).toBe(true);
+  const p = params(u);
+  expect(p.view).toBe('cm'); expect(p.to).toBe('juergen@mail.example'); expect(p.su).toBe('Ihre Bewerbung als MFA'); expect(p.authuser).toBeUndefined();
+  expect(p.body).toBe('Hallo Jürgen Größe,\n\nvielen Dank für Ihre Bewerbung als MFA! Hier schreibt Ihnen Praxis Süd.\n\nDr. Testärztin\nPraxis Süd');
+  // a click: Gmail in a new tab without referrer, the row notes it, nothing is sent and the state stays
+  const [tab] = await Promise.all([page.waitForEvent('popup'), link().click()]);
+  await tab.waitForLoadState(); expect(params(tab.url()).to).toBe('juergen@mail.example'); expect(refs).toEqual([undefined]); await tab.close();
+  await expect(page.locator(`[data-mailmark="${id}"]`)).toContainText('Gmail geöffnet am');
+  const a = ((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === id);
+  expect(a.state).toBe('new'); expect(a.mail_opened_how).toBe('gmail');
+  // several senders: pick who writes first, Esc cancels
+  await call(request, 'POST', '/api/senders', { name: 'Praxis Nord', signature: 'Praxis Nord' });
+  await page.reload(); await go(page, 'replies');
+  await link().click(); const panel = page.locator(`[data-mail="${id}"]`); await expect(panel).toBeVisible();
+  await expect(panel.locator('select')).toBeFocused(); await page.keyboard.press('Escape'); await expect(panel).toHaveCount(0); await expect(link()).toBeFocused();
+  await link().click(); const nord = await panel.locator('select option', { hasText: 'Praxis Nord' }).getAttribute('value');
+  await panel.locator('select').selectOption(nord!);
+  const [tab2] = await Promise.all([page.waitForEvent('popup'), panel.locator('[data-a="bMailGo"]').click()]);
+  await tab2.waitForLoadState(); expect(params(tab2.url()).body).toContain('Hier schreibt Ihnen Praxis Nord.'); await tab2.close();
+  const au = ((await call(request, 'GET', '/api/audit')).json as any[]).filter((x) => x.action === 'mail_opened');
+  expect(au).toHaveLength(2); expect(au[1].detail).toContain('Praxis Nord'); expect(au[1].detail).not.toContain('juergen');
+  // a Gmail account and the mail program as settings
+  await call(request, 'POST', '/api/settings', { gmail_account: 'praxis.test@gmail.example' });
+  await page.reload(); await go(page, 'replies');
+  expect(params((await link().getAttribute('href'))!).authuser).toBe('praxis.test@gmail.example');
+  await call(request, 'POST', '/api/settings', { mail_open: 'mailto' });
+  await page.reload(); await go(page, 'replies');
+  const mt = (await link().getAttribute('href'))!;
+  expect(mt.startsWith('mailto:juergen@mail.example?subject=Ihre%20Bewerbung%20als%20MFA&body=Hallo%20J%C3%BCrgen')).toBe(true);
+  expect(mt).toContain('%0D%0A'); await expect(link()).not.toHaveAttribute('target', /.*/);
+  await expect(link()).toHaveAttribute('data-tip', /^Im E-Mail-Programm öffnen/);
+  await call(request, 'POST', '/api/settings', { mail_open: 'gmail', gmail_account: '' });
+  await page.reload(); await go(page, 'replies');
+  // a long text is shortened, never the address or the subject
+  const long = await page.evaluate(() => { const B = (window as any).RM.BE; return B.mailUrl({ from_email: 'lang@mail.example' }, { su: 'Betreff', body: 'ä'.repeat(3000) }); });
+  expect(long.length).toBeLessThanOrEqual(1900); const lp = params(long); expect(lp.to).toBe('lang@mail.example'); expect(lp.su).toBe('Betreff'); expect(lp.body.endsWith('…')).toBe(true);
+  // the do-not-contact list: the address as text, the tooltip says why
+  const c = (await call(request, 'POST', '/api/candidates', { name: 'Gesperrt', prof: 'mfa', email: 'juergen@mail.example', source: 'manual' })).json;
+  await call(request, 'POST', '/api/dnc', { candidate_id: c.id });
+  await page.reload(); await go(page, 'replies');
+  await expect(link()).toHaveCount(0);
+  const nm = page.locator(`#applications tr[data-app="${id}"] .nomail`);
+  await expect(nm).toHaveText('juergen@mail.example'); await expect(nm).toHaveAttribute('data-tip', 'Auf der Nicht-kontaktieren-Liste: kein Link zum Schreiben.');
+  await open(page, OWNER, 'en'); await go(page, 'replies');
+  await expect(page.locator(`#applications tr[data-app="${id}"] .nomail`)).toHaveAttribute('data-tip', 'On the do-not-contact list: no link to write.');
+  await expect(page.locator(`[data-mailmark="${id}"]`)).toContainText('Gmail opened on');
 });

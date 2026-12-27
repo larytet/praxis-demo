@@ -4,6 +4,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // What POST /api/settings accepts: each key with its type and range. Values outside it are refused (400), so a typo or a crafted
@@ -31,8 +32,11 @@ var settingRules = map[string]settingSpec{
 	"search_provider": {kind: "oneof", words: []string{"brave", "staan", "google", "off"}, owner: true}, // SRC-34: which provider, the owner's choice
 	"default_search":  {kind: "oneof", words: []string{"most_used", "recent", "none"}}, "saved_search_order": {kind: "oneof", words: []string{"uses", "recent"}},
 	"waterfall_stop": {kind: "oneof", words: []string{"first_hit", "all"}}, "waterfall_order": {kind: "waterfall"},
+	"mail_open":     {kind: "oneof", words: []string{"gmail", "mailto"}, owner: true}, // INB-20: how a click on an address opens the mail
+	"gmail_account": {kind: "email", max: 254, owner: true},                           // INB-20: the Gmail account to use (authuser); empty = the browser's default
 }
 
+var reSettingEmail = regexp.MustCompile(`^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$`)
 var reSettingSuffix = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}$`)
 
 func settingRule(k string) (settingSpec, bool) {
@@ -87,6 +91,11 @@ func (s settingSpec) check(v any) string {
 			}
 		}
 		return "invalid value"
+	case "email": // strict: one address, no spaces, no quotes or angle brackets, a dot in the domain; empty clears it
+		t, ok := v.(string)
+		if !ok || float64(len(t)) > s.max || (t != "" && !reSettingEmail.MatchString(t)) || strings.Contains(t, "..") {
+			return "must be one email address"
+		}
 	case "waterfall":
 		t, _ := v.(string)
 		if !validWaterfall(t) {
