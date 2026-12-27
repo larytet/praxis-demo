@@ -97,6 +97,8 @@ RM.V_INNER = {
 /* What's new: newest first. Every feature for users adds an entry here (spec UI-9): date, German and English, and the page that shows
    it (link) with the element that must be there (sel). No names of people or of the practice, no applicant details. */
 RM.NEWS = [
+  {id:'n-eye', d:'2026-12-27', link:'#/settings/set-rki', sel:'#set-rki', de:'Das Auge neben Schlüsseln und dem Zugangsschlüssel ist jetzt ein klares Zeichen. Feld und Auge bleiben beim Klick an ihrem Platz.', en:'The eye next to keys and the sign-in token is now a clear icon. Field and eye stay in place when clicked.'},
+  {id:'n-icons', d:'2026-12-27', link:'#/replies', sel:'#applications', de:'Esc schließt jetzt immer das Oberste: Menü, Formular, Tour, dann das Seitenfeld, auch nach einem Klick auf Text darin. „Show me“ ist jetzt das Fragezeichen oben, das Farbschema wechselst du mit Sonne oder Mond.', en:'Esc now always closes the top thing: menu, form, tour, then the side panel, also after a click on text in it. "Show me" is now the question mark at the top; sun or moon switches the theme.'},
   {id:'n-logod', d:'2026-12-27', link:'#/settings/set-practice', sel:'#set-practice', de:'Eigenes Logo für dunkle Farbschemata: in den Einstellungen bei jedem Logo „Für hell verwenden“ und „Für dunkel verwenden“, mit Vorschau auf hell und dunkel. Das Logo oben wechselt sofort mit dem Farbschema.', en:'A logo of its own for dark themes: in Settings each logo has "Use for light" and "Use for dark", with a preview on light and dark. The logo at the top changes at once with the theme.'},
   {id:'n-help', d:'2026-12-27', link:'#/replies', sel:'#applications', de:'Guide me führt jetzt durch die echten Seiten, in der Reihenfolge der täglichen Arbeit. Neu ist dieser Reiter „Neu“; das Seitenfeld lässt sich mit dem x schließen.', en:'Guide me now walks through the real pages, in the order of daily work. This "What\'s new" tab is new; the side panel closes with the x.'},
   {id:'n-pub', d:'2026-12-27', link:'#/settings/set-pub', sel:'#set-pub', de:'PubMed und OpenAlex funktionieren auf dem Server. In den Einstellungen siehst du je Quelle die letzte Abfrage, kannst sie testen und ein- oder ausschalten. Treffer gelten erst nach Bestätigung als dieselbe Person.', en:'PubMed and OpenAlex work on the server. In Settings you see each source\'s last call, can test it and switch it on or off. A hit counts as the same person only after a confirmation.'},
@@ -155,7 +157,7 @@ var GUIDE = [
   {v:'settings', anchor:'#set-practice', sel:['#set-practice'], t:['Praxis und Absender', 'Practice and senders'], b:['Name und Logo der Praxis, und die Absender mit Name und Signatur. Einer ist der Standard für automatische Nachrichten.', 'The practice\'s name and logo, and the senders with name and signature. One is the default for automatic messages.']},
   {v:'settings', anchor:'#set-search', sel:['#set-search'], t:['Websuche', 'Web search'], b:['Der Inhaber wählt den Anbieter für „Auch außerhalb suchen“, mit Tageslimit und Budget. Eine Suche läuft nur, wenn eine Person sie startet.', 'The owner chooses the provider for "Search outside too", with a daily limit and a budget. A search runs only when a person starts it.']},
   {v:'settings', anchor:'#set-pub', sel:['#set-pub'], t:['Publikationsquellen', 'Publication sources'], b:['PubMed und OpenAlex: Stand der letzten Abfrage, Test und Schalter. Ein Treffer heißt nur „gleicher Name“, bis eine Person ihn bestätigt.', 'PubMed and OpenAlex: the last call\'s state, a test and a switch. A hit only means "same name" until a person confirms it.']},
-  {v:'settings', anchor:'#set-retention', sel:['#set-retention'], t:['Aufbewahrung', 'Retention'], b:['Nach wie vielen Monaten Daten abgelehnter Bewerber gelöscht werden. Das ist das Ende der Tour; Neues findest du in „Show me“ unter „Neu“.', 'After how many months the data of dismissed applicants is deleted. That is the end of the tour; news is in "Show me" under "What\'s new".']}
+  {v:'settings', anchor:'#set-retention', sel:['#set-retention'], t:['Aufbewahrung', 'Retention'], b:['Nach wie vielen Monaten Daten abgelehnter Bewerber gelöscht werden. Das ist das Ende der Tour; Neues findest du oben beim Fragezeichen (Show me) unter „Neu“.', 'After how many months the data of dismissed applicants is deleted. That is the end of the tour; news is under the question mark at the top (Show me), in "What\'s new".']}
 ];
 RM.GUIDE = GUIDE;
 RM.guideTarget = function (s) { for (var i = 0; i < s.sel.length; i++) { var e = document.querySelector(s.sel[i]); if (e) return e; } return null; };
@@ -223,8 +225,10 @@ document.addEventListener('keydown', function (e) {
   var S = RM.S;
   if (e.key === 'Enter' && e.target.id === 'q') { e.preventDefault(); RM.ACT.run(); }
   if (e.key === 'Enter' && e.target.id === 'lk') { e.preventDefault(); RM.ACT.lookup({dataset:{c:''}}); }
-  if (e.key === 'Escape' && S.side && e.target.closest && e.target.closest('#sidepanel')) { e.preventDefault(); RM.ACT.sideClose(); return; }   // UI-8: Esc closes the panel
-  if (e.key === 'Escape') { if (S.ui.sel) { S.ui.sel = null; RM.render(); } else if (S.ui.bell) { S.ui.bell = false; RM.render(); } else if (S.ui.guide != null) RM.ACT.gEnd(); }
+  // Esc: handled in one place, BE.escape in backend2.js (UI-10)
+  // Enter in a search field or a one-field form does what its button does (UI-10). Never a sending action.
+  var ENTER = {'bp-q':'bPoolSearch', 'bm-q':'bMatch', 'bpos-t':'bposNew', 'pr-name':'bPrName', 'snd-new-name':'bSndAdd'};
+  if (e.key === 'Enter' && !e.isComposing && e.target.id && ENTER[e.target.id] && RM.ACT[ENTER[e.target.id]]) { e.preventDefault(); var bt = document.querySelector('[data-a="' + ENTER[e.target.id] + '"]'); RM.ACT[ENTER[e.target.id]](bt || e.target, e); }
 });
 /* fisheye (after the Notification Center mock): rows are small at rest, grow smoothly near the pointer, the nearest row shows the brief as an overlay, a strip shows the whole list. Reads first, then writes, one pass per frame. */
 var FISH = {y:null, raf:0, last:[], cl:null};

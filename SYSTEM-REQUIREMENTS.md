@@ -1603,6 +1603,50 @@ a hire costs. The mock simulates everything (view "Ads").
     back to the button that opened it. A closed panel stays closed over page
     changes and reloads. On a phone (≤ 700 px) the panel starts closed and,
     when opened, covers at most 60 % of the screen.
+- UI-10 **Keyboard, focus and real use of the live app.** [added, 27 Dec 2026]
+  - Esc is decided in one place, the top thing first, one press closes one
+    thing: a tooltip shown by keyboard focus; a menu or popup (filter box,
+    menus of the simulated pages, the bell, the person drawer); the
+    correction form (also while typing in it, INB-10), then a question with
+    Cancel; the tour; the side panel. It works wherever the focus is and
+    whatever was clicked last (plain text, empty space), also after a
+    refresh. While typing in an ordinary text field Esc closes only a menu
+    or popup. IME composition and an Esc during a save are left alone.
+    Focus afterwards: back to what opened the closed thing, or where it was
+    if the person works elsewhere on the page.
+  - Every redraw (background refresh, language or theme change, any
+    action) keeps typed text (where it differs from what the page last
+    drew, and only where the redraw puts back what it drew before: text
+    the code rewrites on purpose, such as a sender switch, wins), the cursor in it, the focus (by id or by the control's data-*
+    attributes; put back without a tooltip) and sections a person opened
+    or closed. After a successful change sent from a box (card, section,
+    form row) its fields start from what the page draws, so a submitted
+    form is empty again; a failure keeps the typing.
+  - Enter in a search field or a one-field form does what its button does
+    (pool search, matching search, new role, practice name, new sender);
+    never a sending action.
+  - Header icons: "Show me" is a question mark in a circle (tooltip and
+    name "Show me", aria-expanded, the dot for unseen news described for
+    screen readers); the theme button shows where it leads, a sun in dark
+    themes ("Zu hellem Farbschema wechseln" / "Switch to light theme"), a
+    moon in light ones, by RM.themeMode in all 8 themes. Inline SVG in the
+    text colour, at least 32 px, a visible focus frame, tooltips on hover
+    and keyboard focus.
+  - Toasts sit left of the open side panel and never cover it. The mock
+    engine's sample alerts (made-up people) do not appear in the live app.
+  - The last active owner's "Sperren" is shown disabled with the reason
+    instead of failing on the server.
+  - A crawl clicks every visible enabled control on every live page and
+    tab (UIU-6); every action seen there is clicked, named in a test or
+    listed with a reason (UIU-7, `e2e/tests/app/features.ts`).
+- UI-11 **The eye on secret fields.** [added, 27 Dec 2026] Field and eye
+  sit in one row; the field has the same size, padding, border and colours
+  as a password and as text, so nothing moves on a click (sign-in page and
+  every key field, desktop and phone width). The eye is an inline SVG in
+  the text colour: an open eye when a click shows the text, the same eye
+  struck through when a click hides it; at least 32 px, a focus frame,
+  name, tooltip and aria-pressed as before; the typed text and the cursor
+  stay.
 - UI-9 **What's new.** [added, 27 Dec 2026] The side panel's tab "Neu" lists
   the changes for users, newest first: a date, one or two plain sentences in
   German and English, and a link that opens the page with the feature. The

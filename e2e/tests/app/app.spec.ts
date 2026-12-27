@@ -1243,7 +1243,7 @@ test('APP-56 side panel (UI-8): What\'s new, Show me, Inner works; x and Esc clo
   const x = side.locator('[data-a="sideClose"]');
   await expect(x).toHaveAttribute('aria-label', 'Close the side panel');
   const box = await x.boundingBox(); expect(box!.width).toBeGreaterThanOrEqual(24); expect(box!.height).toBeGreaterThanOrEqual(24);
-  await x.click(); await expect(side).toHaveCount(0); await expect(opener).toBeFocused(); await expect(opener).toHaveAttribute('aria-pressed', 'false');
+  await x.click(); await expect(side).toHaveCount(0); await expect(opener).toBeFocused(); await expect(opener).toHaveAttribute('aria-expanded', 'false');
   await go(page, 'replies'); await expect(side).toHaveCount(0);
   await page.reload(); await expect(page.locator('nav.nav')).toBeVisible(); await expect(side).toHaveCount(0);
   await opener.click(); await expect(side).toBeVisible();
@@ -1298,7 +1298,7 @@ test('APP-57 What\'s new (UI-9): newest first, dated, German and English, every 
   // the dot: shown until the tab has been seen, kept in the browser
   const opener = page.locator('header [data-a="toggleSide"]');
   await page.evaluate(() => localStorage.removeItem('praxis.newsSeen')); await page.reload(); await expect(page.locator('nav.nav')).toBeVisible();
-  await expect(opener.locator('.ndot')).toHaveCount(1); await expect(opener.locator('.sr')).toHaveText(/news available/);
+  await expect(opener.locator('.ndot')).toHaveCount(1); await expect(opener.locator('.sr')).toHaveText(/News available/); await expect(opener).toHaveAttribute('aria-describedby', 'news-dot-t');
   await page.locator('#sidepanel [data-a="sideTab"][data-t="new"]').click();
   await expect(page.locator('#sidepanel ol.news li')).toHaveCount(news.length);
   await expect(opener.locator('.ndot')).toHaveCount(0);
@@ -1309,7 +1309,7 @@ test('APP-57 What\'s new (UI-9): newest first, dated, German and English, every 
     await page.locator('#sidepanel [data-a="sideTab"][data-t="new"]').click();
     for (const n of news) {
       await expect(page.locator(`#sidepanel li[data-news="${n.id}"]`)).toContainText(lang === 'de' ? n.de.slice(0, 30) : n.en.slice(0, 30));
-      await page.locator(`#sidepanel li[data-news="${n.id}"] a`).click();
+      await page.locator(`#sidepanel li[data-news="${n.id}"] a[data-a="newsGo"]`).click();
       await expect(page).toHaveURL(new RegExp(n.link.replace(/[/#]/g, (c: string) => '\\' + c) + '$'));
       await expect(page.locator(`#main ${n.sel}`)).toBeVisible();
     }

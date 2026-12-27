@@ -213,3 +213,7 @@ golang.org/x/image.
 3. WhatsApp Business API needs a provider and approved templates. Start with the `wa.me` link.
 4. Vault provider (VLT-1 to VLT-10), still open question in the spec.
 5. Retention periods (spec 4.3) need a lawyer.
+
+### Keyboard, focus and redraws in the live app (UI-10, UI-11)
+
+The page is redrawn as a whole (innerHTML) on every change and every background refresh. One wrapper around `RM.render` (app/backend2.js) keeps what a person is doing across a redraw: typed text where the redraw draws the same value as before, the cursor, the focus (by id or by data-* attributes), and opened or closed `<details id>`. A successful write from a box (BE.api records the box) lets that box's fields start from what is drawn. Esc has one handler (`BE.escape`, capture phase) that closes the topmost thing only. Header and eye icons are inline SVG in currentColor (`RM.ICON`). The click crawl (UIU-6) and the action coverage check (UIU-7) keep every live control tested or listed with a reason in `e2e/tests/app/features.ts`.

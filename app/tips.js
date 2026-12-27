@@ -3,9 +3,9 @@
 var A = { /* data-a actions */
   nav:['Wechselt die Ansicht. Das graue Wort rechts zeigt die Tiefe im Mock.', 'Switches the view. The grey word on the right shows how deep the mock goes there.'],
   lang:['Sprache der Oberfläche und der Beispieldaten.', 'Language of the interface and of the sample data.'],
-  theme:['Wechselt zwischen deinem hellen und deinem dunklen Farbschema (Einstellungen, Farbschema).', 'Switches between your chosen light and dark theme (Settings, Theme).'],
+  theme:['Wechselt zum hellen oder dunklen Farbschema; das Zeichen zeigt, wohin (Sonne: hell, Mond: dunkel).', 'Switches to the light or dark theme; the icon shows where to (sun: light, moon: dark).'],
   guide:['Führt in 12 Schritten durch die echten Seiten, in der Reihenfolge der täglichen Arbeit. Ändert nichts und sendet nichts.', 'Walks through the real pages in 12 steps, in the order of daily work. Changes nothing and sends nothing.'],
-  toggleSide:['Blendet das Seitenfeld ein oder aus: Neu, Show me und Innenleben. Der Punkt zeigt Neues, das du noch nicht gesehen hast.', 'Shows or hides the side panel: What\'s new, Show me and Inner works. The dot means news you have not seen yet.'],
+  toggleSide:['Show me: blendet das Seitenfeld ein oder aus (Neu, Show me, Innenleben). Der Punkt zeigt Neues, das du noch nicht gesehen hast.', "Show me: shows or hides the side panel (What\'s new, Show me, Inner works). The dot means news you have not seen yet."],
   sideTab:['Wechselt den Bereich des Seitenfelds.', 'Switches the section of the side panel.'],
   scn:['Spielt dieses Szenario mit Beispieldaten ab. Es wird nichts wirklich gesendet.', 'Plays this scenario with sample data. Nothing is really sent.'],
   bell:['Hinweise und fällige Aufgaben (zum Beispiel Nachfassen).', 'Alerts and due tasks (for example follow-ups).'],

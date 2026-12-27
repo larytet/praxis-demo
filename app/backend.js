@@ -6,11 +6,15 @@ var BE = RM.BE = { pubs: {}, match: null, data: null, token: localStorage.getIte
 
 /* ---------- API client */
 BE.api = function (method, path, body) {
+  // a change sent from a box (a card, an open section, a form row): once it succeeded, the next redraw does not put back what was typed
+  // in that box, so a submitted form starts empty (UI-10). A failure keeps the typing.
+  var box = null; if (method !== 'GET' && document.activeElement && document.activeElement.closest) { var bx = document.activeElement.closest('details[id], tr[data-fix], [data-snd-entry], .card[id]'); if (bx) box = bx; }
   return fetch(BE.base + path, { method: method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + BE.token }, body: body ? JSON.stringify(body) : undefined }).then(function (r) {
     return r.text().then(function (t) {
       var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
       if (r.status === 401) { BE.token = ''; localStorage.removeItem('praxis.token'); RM.render(); throw new Error('unauthorized'); }
       if (!r.ok) { var e = new Error((j && j.error) || ('HTTP ' + r.status)); e.status = r.status; e.issues = j && j.issues; throw e; }
+      if (box) { BE.sentFrom = BE.sentFrom || []; [].forEach.call(box.querySelectorAll('input[id], textarea[id]'), function (f) { BE.sentFrom.push(f.id); }); }
       return j;
     });
   });
@@ -23,14 +27,10 @@ BE.sync = function (keep) {
   return Promise.all([g('/api/state'), g('/api/candidates'), g('/api/positions'), g('/api/messages'), g('/api/tasks'), g('/api/replies'), g('/api/suggestions'), g('/api/rules'), g('/api/decisions'), g('/api/usage'), g('/api/alerts'), g('/api/appointments'), BE.api('GET', '/api/contracts').catch(function () { return null; }), g('/api/templates'), g('/api/rules/stats'), g('/api/offers'), g('/api/usage/invoices'), g('/api/prices'), BE.api('GET', '/api/users').catch(function () { return null; }), BE.api('GET', '/api/applications').catch(function () { return []; }), BE.api('GET', '/api/duplicates').catch(function () { return []; })]).then(function (r) {
     if (mine !== BE.seq) return;
     var skip = {}; (Array.isArray(keep) ? keep : []).forEach(function (id) { skip[id] = 1; });
-    var snap = {}; if (keep) document.querySelectorAll('input[id],textarea[id],select[id]').forEach(function (e) { snap[e.id] = e.type === 'checkbox' ? e.checked : e.value; });
-    var focusId = keep && document.activeElement ? document.activeElement.id : '';
     BE.data = { state: r[0], cands: r[1], positions: r[2], msgs: r[3], tasks: r[4], replies: r[5], suggestions: r[6], rules: r[7], decisions: r[8], usage: r[9], alerts: r[10], appts: r[11], contracts: r[12], templates: r[13], stats: r[14], offers: r[15], invoices: r[16], prices: r[17], users: r[18], apps: r[19] || [], dups: r[20] || [] };
     BE.err = '';
     RM.S.alerts = r[10].map(function (a) { return { id: 'b' + a.id, read: !!a.read, de: a.text, en: a.text, t: a.created_at, tone: a.kind === 'positive_reply' ? 'ok' : 'warn', view: a.kind === 'positive_reply' ? 'replies' : 'contact' }; });
-    RM.render();
-    Object.keys(snap).forEach(function (id) { var e = document.getElementById(id); if (!skip[id] && e && e.type !== 'checkbox' && snap[id] !== '' && e.value !== snap[id]) e.value = snap[id]; });
-    if (focusId) { var f = document.getElementById(focusId); if (f && f.focus) f.focus(); }
+    BE.keepSkip = Object.keys(skip); try { RM.render(); } finally { BE.keepSkip = null; }   // typed text, cursor and focus are kept by RM.render (UI-10)
   }).catch(function (e) { if (e.message !== 'unauthorized' && mine === BE.seq) { BE.err = e.message; RM.render(); } });
 };
 // run an action against the backend, report the outcome, refresh
@@ -40,6 +40,9 @@ BE.act = function (p, okMsg, clear) {
     .catch(function (e) { if (e.message !== 'unauthorized') RM.toast('bad', e.message + (e.issues ? ': ' + e.issues.join(', ') : '')); });
 };
 
+/* the mock engine's alerts are about its sample people (follow-ups due, budgets, …): in the live app the bell shows the server's alerts,
+   so these neither pop up as toasts nor go into the list (UI-10; they covered real buttons with made-up names) */
+RM.alert = function () {};
 /* ---------- login (no token yet) */
 var baseRender = RM.render;
 RM.render = function () {

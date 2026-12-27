@@ -41,9 +41,15 @@ function top() {
     '<span class="small muted nowrap" title="' + h(L('Uhrzeit des Servers (Europe/Berlin). Fristen und Ruhezeiten richten sich nach ihr.', 'The server\'s time (Europe/Berlin). Timers and quiet hours follow it.')) + '">' + L('Serverzeit', 'Server time') + ': <b>' + (RM.BE && RM.BE.data ? RM.fmtDT(RM.BE.data.state.now) : '…') + '</b></span>' +
     '<button class="btn pri" data-a="guide">' + L('Guide me', 'Guide me') + '</button>' +
     (function () { var on = RM.apTop ? RM.apTop() : RM.apOn(); return '<button class="btn ap' + (on ? ' on' : '') + '" data-a="apToggle"' + (RM.apTop ? ' title="' + h(L('Stand des Autopiloten auf dem Server. Öffnet die Karte, in der der Inhaber ihn schaltet; ändert nichts.', 'The autopilot\'s state on the server. Opens the card where the owner switches it; changes nothing.')) + '"' : ' aria-pressed="' + on + '"') + '>' + (on ? '● ' : '○ ') + L('Autopilot', 'Autopilot') + ': ' + (on ? L('An', 'On') : L('Aus', 'Off')) + '</button>'; })() +
-    '<button class="btn" data-a="toggleSide" aria-pressed="' + !!S.side + '" aria-controls="sidepanel">' + L('Show me', 'Show me') + (RM.newsUnseen && RM.newsUnseen() ? '<span class="ndot" aria-hidden="true"></span><span class="sr">' + L(' (Neues verfügbar)', ' (news available)') + '</span>' : '') + '</button>' +
+    (function () {   // UI-10: icons; the accessible name is the tooltip; unseen news: a dot, and a description for screen readers
+      var news = RM.newsUnseen && RM.newsUnseen();
+      return '<button class="btn icon" data-a="toggleSide" aria-label="Show me" title="Show me" aria-expanded="' + !!S.side + '" aria-controls="sidepanel"' + (news ? ' aria-describedby="news-dot-t"' : '') + '>' + RM.ICON.help + (news ? '<span class="ndot" aria-hidden="true"></span><span class="sr" id="news-dot-t">' + L('Neues verfügbar', 'News available') + '</span>' : '') + '</button>';
+    })() +
     '<div class="seg" role="group" aria-label="Language"><button data-a="lang" data-l="de" class="' + (S.lang === 'de' ? 'on' : '') + '">DE</button><button data-a="lang" data-l="en" class="' + (S.lang === 'en' ? 'on' : '') + '">EN</button></div>' +
-    '<button class="btn" data-a="theme" title="' + h(L('Hell / dunkel', 'Light / dark')) + '" aria-label="' + h(L('Farbschema wechseln', 'Switch theme')) + '">' + L(RM.themeMode(S.theme) === 'dark' ? 'Hell' : 'Dunkel', RM.themeMode(S.theme) === 'dark' ? 'Light' : 'Dark') + '</button>' +
+    (function () {   // UI-10: shows where the click leads: a sun in a dark theme, a moon in a light one
+      var dark = RM.themeMode(S.theme) === 'dark', t = dark ? L('Zu hellem Farbschema wechseln', 'Switch to light theme') : L('Zu dunklem Farbschema wechseln', 'Switch to dark theme');
+      return '<button class="btn icon" data-a="theme" data-mode="' + (dark ? 'dark' : 'light') + '" title="' + h(t) + '" aria-label="' + h(t) + '">' + (dark ? RM.ICON.sun : RM.ICON.moon) + '</button>';
+    })() +
     '<button class="btn icon" data-a="bell" aria-label="' + h(L('Hinweise', 'Alerts')) + '" title="' + h(L('Hinweise und fällige Aufgaben', 'Alerts and due tasks')) + '">🔔' + (unread ? '<span class="badge">' + unread + '</span>' : '') + '</button></header>';
 }
 function bellPanel() {
@@ -61,7 +67,7 @@ RM.toast = function (tone, msg, a) {
 
 RM.render = function () {
   var S = RM.S, root = document.getElementById('app'), m = document.getElementById('main'), st = m ? m.scrollTop : 0, prev = RM._lastView;
-  document.documentElement.dataset.theme = S.theme; RM.applyTheme(); document.documentElement.lang = S.lang;
+  document.documentElement.dataset.theme = S.theme; RM.applyTheme(); document.documentElement.classList.toggle('sideopen', !!S.side); document.documentElement.lang = S.lang;   // sideopen: toasts stay clear of the side panel (UI-10)
   var view = RM.V[S.view] ? S.view : 'overview';
   root.innerHTML = top() + '<div class="body' + (S.side ? '' : ' noside') + '">' + nav() + '<main class="main" id="main">' + RM.tabify(view, RM.V[view]()) + '</main>' + (S.side ? RM.sidePanel() : '') + '</div>' + bellPanel() + (RM.drawer ? RM.drawer() : '') + (RM.guideHtml ? RM.guideHtml() : '');
   var m2 = document.getElementById('main'); if (m2 && prev === view) m2.scrollTop = st; RM._lastView = view;
@@ -334,6 +340,13 @@ document.addEventListener('input', function (e) {
   var S = RM.S; S.themeCustom = S.themeCustom || {}; (S.themeCustom[S.theme] = S.themeCustom[S.theme] || {})[el.dataset.tv] = el.value; RM.applyTheme(); RM.save();
 });
 RM.ACT.setTheme = function (el) { var id = el.dataset.id, m = RM.themeMode(id); RM.S.theme = id; if (m === 'dark') RM.S.themeDark = id; else RM.S.themeLight = id; RM.render(); };
+RM.ICON = {   // inline, in the text colour; hidden from screen readers (the button has the name)
+  help: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.25" fill="currentColor"/></svg>',
+  sun: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg>',
+  eye: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  eyeOff: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 20L20 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  moon: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M20 14.6A8.5 8.5 0 0 1 9.4 4a8.5 8.5 0 1 0 10.6 10.6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>'
+};
 RM.ACT.sideInner = function () { RM.S.side = true; RM.S.sideTab = 'inner'; RM.render(); };
 RM.ACT.toggleSide = function () { RM.S.side = !RM.S.side; RM.render(); };
 RM.ACT.bell = function () { RM.S.ui.bell = !RM.S.ui.bell; RM.render(); };

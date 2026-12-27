@@ -86,6 +86,8 @@ RM.ACT.bOfferAns = function (el) { BE.act(BE.api('POST', '/api/offers/' + el.dat
 RM.ACT.bOfferWd = function (el) { BE.act(BE.api('POST', '/api/offers/' + el.dataset.id + '/withdraw', {}), L('Zurückgezogen', 'Withdrawn')); };
 
 /* ---------- team (named users) */
+// the server refuses to disable the last active owner: the button says so instead of failing (UI-10)
+var lastOwner = function (D, u) { return u.role === 'owner' && !u.disabled && D.users.filter(function (x) { return x.role === 'owner' && !x.disabled; }).length === 1; };
 BE.teamCard = function (D) {
   if (!D.users) return '<div class="card" id="team"><h2>' + L('Team', 'Team') + '</h2><div class="note">' + L('Nur der Inhaber verwaltet das Team.', 'Only the owner manages the team.') + '</div></div>';
   return '<div class="card" id="team"><h2>' + L('Team', 'Team') + ' (' + D.users.length + ')</h2><p class="small muted">' + L('Jede Person hat einen eigenen Zugangsschlüssel. Aktionen und Entscheidungen werden der Person zugeordnet. Der Schlüssel wird nur einmal angezeigt.', 'Every person has their own access token. Actions and decisions are attributed to the person. The token is shown only once.') + '</p>' +
@@ -93,7 +95,7 @@ BE.teamCard = function (D) {
     '<div class="row"><input id="bu-n" placeholder="' + h(L('Name', 'Name')) + '"><select id="bu-r" style="width:auto"><option value="manager">' + L('Praxisleitung', 'Practice manager') + '</option><option value="owner">' + L('Inhaber', 'Owner') + '</option></select><button class="btn pri sm" data-a="bUserNew">' + L('Person anlegen', 'Add person') + '</button></div>' +
     '<table style="margin-top:8px"><thead><tr><th>' + L('Name', 'Name') + '</th><th>' + L('Rolle', 'Role') + '</th><th>' + L('Status', 'Status') + '</th><th></th></tr></thead><tbody>' + D.users.map(function (u) {
       return '<tr><td>' + h(u.name) + (u.seeded ? ' <span class="small muted">(.env)</span>' : '') + '</td><td>' + h(u.role) + '</td><td>' + (u.disabled ? U.tag(L('gesperrt', 'disabled'), 'bad') : U.tag(L('aktiv', 'active'), 'ok')) + '</td><td>' +
-        (u.disabled ? U.btn(L('Freigeben', 'Enable'), 'bUserEn', { id: u.id }, 'sm') : U.btn(L('Sperren', 'Disable'), 'bUserDis', { id: u.id }, 'sm')) + (u.seeded ? '' : U.btn(L('Neuer Schlüssel', 'New token'), 'bUserRot', { id: u.id }, 'sm')) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+        (u.disabled ? U.btn(L('Freigeben', 'Enable'), 'bUserEn', { id: u.id }, 'sm') : lastOwner(D, u) ? '<button class="btn sm" disabled data-a="bUserDis" data-id="' + u.id + '" title="' + h(L('Der letzte aktive Inhaber kann nicht gesperrt werden.', 'The last active owner cannot be disabled.')) + '">' + L('Sperren', 'Disable') + '</button>' : U.btn(L('Sperren', 'Disable'), 'bUserDis', { id: u.id }, 'sm')) + (u.seeded ? '' : U.btn(L('Neuer Schlüssel', 'New token'), 'bUserRot', { id: u.id }, 'sm')) + '</td></tr>'; }).join('') + '</tbody></table></div>';
 };
 RM.ACT.bUserNew = function () {
   var n = val('bu-n'); if (!n) return RM.toast('warn', L('Name fehlt', 'Name missing'));
@@ -474,7 +476,7 @@ BE.appsCard = function () {
       '<th scope="col">' + L('Angaben', 'Details') + '</th><th scope="col">' + L('Entscheidung', 'Decision') + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
       : all.length ? '<p class="small muted" id="app-allhidden">' + L('Alle Bewerbungen sind durch den Filter ausgeblendet.', 'All applications are hidden by the filter.') + '</p>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
     goneCard() +
-    '<details style="margin-top:8px"><summary>' + L('Nachricht einfügen', 'Paste a message') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
+    '<details style="margin-top:8px" id="ba-paste"><summary>' + L('Nachricht einfügen', 'Paste a message') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
     '<textarea id="ba-text" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
 };
 var rp0 = RM.V.replies;
@@ -935,7 +937,7 @@ BE.sndCard = function () {
   return '<h3 style="margin-top:14px" id="set-senders">' + L('Absender: Name und Signatur', 'Senders: name and signature') + '</h3>' +
     '<p class="small muted">' + L('Beim Vorbereiten einer E-Mail oder WhatsApp-Nachricht wählt man, als wer sie hinausgeht. In Vorlagen: {{clinic}} und {{signature}}. Automatische Nachrichten nutzen den Standard. Der Name oben links bleibt der Name der Praxis.',
       'When preparing an email or WhatsApp message you pick who it goes out as. In templates: {{clinic}} and {{signature}}. Automatic messages use the default. The name top left stays the practice name.') + '</p>' + rows +
-    (own ? '<details style="margin-top:8px"><summary>' + L('Neuer Eintrag', 'New entry') + '</summary><label class="small" for="snd-new-name">' + L('Name', 'Name') + '</label><input id="snd-new-name" maxlength="80" style="max-width:32em">' +
+    (own ? '<details style="margin-top:8px" id="snd-new"><summary>' + L('Neuer Eintrag', 'New entry') + '</summary><label class="small" for="snd-new-name">' + L('Name', 'Name') + '</label><input id="snd-new-name" maxlength="80" style="max-width:32em">' +
       '<label class="small" for="snd-new-sig">' + L('Signatur', 'Signature') + '</label><textarea id="snd-new-sig" rows="4" maxlength="400" style="width:100%;max-width:32em"></textarea><div class="row" style="margin-top:4px">' + U.btn(L('Hinzufügen', 'Add'), 'bSndAdd', {}, 'sm') + '</div></details>' : '');
 };
 var sndDone = function (pr, msg) { return pr.then(function () { RM.toast('ok', msg); BE.sndLoad(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
@@ -1000,29 +1002,62 @@ RM.V.settings = function () {
 
 /* ---------- "eye" on every secret field (sign-in token, API keys): hidden by default, a click shows the typed value, another hides it.
    Added after each render, so a redraw starts hidden again. The value never leaves the field. */
-var EYE_SHOW = '\uD83D\uDC41', EYE_HIDE = '\uD83D\uDE48';
+// UI-11: the eye is an inline SVG in the text colour (an emoji looks different on every system); field and eye sit in one flex row,
+// so nothing moves when the type changes
+var EYE_SHOW = function () { return RM.ICON.eye; }, EYE_HIDE = function () { return RM.ICON.eyeOff; };
 var eyeLabel = function (shown) { return shown ? L('Eingabe verbergen', 'Hide input') : L('Eingabe anzeigen', 'Show input'); };
 BE.addEyes = function () {
   document.querySelectorAll('#app input[type="password"]:not([data-eye-on])').forEach(function (inp) {
     if (!inp.id) return;
     inp.setAttribute('data-eye-on', '1');
+    var w = document.createElement('span'); w.className = 'eyewrap'; inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'btn sm ghost eye'; b.setAttribute('data-eye', inp.id); b.setAttribute('aria-pressed', 'false');
-    b.setAttribute('aria-label', eyeLabel(false)); b.setAttribute('data-tip', eyeLabel(false)); b.textContent = EYE_SHOW; b.disabled = inp.disabled;
-    inp.insertAdjacentElement('afterend', b);
+    b.setAttribute('aria-label', eyeLabel(false)); b.setAttribute('data-tip', eyeLabel(false)); b.innerHTML = EYE_SHOW(); b.disabled = inp.disabled;
+    w.appendChild(b);
   });
 };
 document.addEventListener('click', function (e) {
   var b = e.target.closest && e.target.closest('[data-eye]'); if (!b || b.disabled) return;
   e.preventDefault(); e.stopPropagation();
   var inp = document.getElementById(b.getAttribute('data-eye')); if (!inp) return;
-  var show = inp.type === 'password';
+  var show = inp.type === 'password', s0 = inp.selectionStart, s1 = inp.selectionEnd;
   inp.type = show ? 'text' : 'password';
-  b.setAttribute('aria-pressed', show ? 'true' : 'false'); b.setAttribute('aria-label', eyeLabel(show)); b.setAttribute('data-tip', eyeLabel(show)); if (tipFor === b) tipShow(b); b.textContent = show ? EYE_HIDE : EYE_SHOW;
-  inp.focus();
+  b.setAttribute('aria-pressed', show ? 'true' : 'false'); b.setAttribute('aria-label', eyeLabel(show)); b.setAttribute('data-tip', eyeLabel(show)); if (tipFor === b) tipShow(b); b.innerHTML = show ? EYE_HIDE() : EYE_SHOW();
+  inp.focus(); try { if (s0 != null) inp.setSelectionRange(s0, s1); } catch (x) {}   // the cursor stays where it was
 }, true);
 var render0 = RM.render;
-RM.render = function () { render0.apply(this, arguments); BE.addEyes(); if (BE.applyBackendTips) BE.applyBackendTips(); };
+/* every redraw keeps what a person is doing (spec UI-10): text typed into a field (only where it differs from what the page last drew
+   there, so a value the page itself changes still shows), the cursor in it, and the focus (by id, else by the control's data-*
+   attributes). A redraw that follows a submitted form lists its fields in BE.keepSkip; those start empty. */
+BE.drawn = {}; BE.drawnOpen = {}; BE.keepSkip = null; BE.refocusing = false;
+var KEY_ATTRS = ['a', 'c', 'id', 't', 'k', 'v', 'l', 'd', 'view', 'slot', 'dim', 'i'];
+var focusKey = function (el) {
+  if (!el || el === document.body || !el.closest || !el.closest('#app')) return null;
+  if (el.id) return '#' + CSS.escape(el.id);
+  var sel = el.tagName.toLowerCase(), any = false;
+  KEY_ATTRS.forEach(function (k) { var v = el.getAttribute('data-' + k); if (v != null) { sel += '[data-' + k + '="' + CSS.escape(v) + '"]'; any = true; } });
+  return any ? sel : null;
+};
+var isText = function (el) { return el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|file|range|color|image|hidden)$/i.test(el.type))); };
+RM.render = function () {
+  var snap = {}, act = document.activeElement, fk = focusKey(act), sel = isText(act) ? [act.selectionStart, act.selectionEnd, act.selectionDirection] : null;
+  document.querySelectorAll('#app input[id], #app textarea[id]').forEach(function (e) { if (isText(e) && BE.drawn[e.id] !== undefined && e.value !== BE.drawn[e.id]) snap[e.id] = e.value; });
+  var was = BE.drawn;
+  var opened = {}; document.querySelectorAll('#app details[id]').forEach(function (d) { if (BE.drawnOpen[d.id] !== undefined && d.open !== BE.drawnOpen[d.id]) opened[d.id] = d.open; });   // opened or closed by the person
+  render0.apply(this, arguments); BE.addEyes(); if (BE.applyBackendTips) BE.applyBackendTips();
+  BE.drawn = {}; document.querySelectorAll('#app input[id], #app textarea[id]').forEach(function (e) { if (isText(e)) BE.drawn[e.id] = e.value; });
+  BE.drawnOpen = {}; document.querySelectorAll('#app details[id]').forEach(function (d) { BE.drawnOpen[d.id] = d.open; });
+  Object.keys(opened).forEach(function (id) { var d = document.getElementById(id); if (d) d.open = opened[id]; });
+  var skip = (BE.keepSkip || []).concat(BE.sentFrom || []); BE.sentFrom = null;   // fields of a box whose change just succeeded start empty
+  // put the typing back only where the page draws what it drew before: if the code drew something new on purpose (a sender switch
+  // rewrites the text, a saved form starts empty), that wins
+  Object.keys(snap).forEach(function (id) { var e = document.getElementById(id); if (e && skip.indexOf(id) < 0 && e.value === was[id] && e.value !== snap[id]) e.value = snap[id]; });
+  if (fk && document.activeElement !== act && (!document.activeElement || document.activeElement === document.body)) {
+    var f = document.querySelector(fk);
+    if (f && f.focus && !f.disabled) { BE.refocusing = true; try { f.focus({ preventScroll: true }); if (sel && isText(f) && sel[0] != null) f.setSelectionRange(sel[0], sel[1], sel[2] || 'none'); } catch (e) {} BE.refocusing = false; }
+  }
+};
 
 
 /* ---------- tooltips for the backend actions, and one tooltip box shown ABOVE the button (hover or keyboard focus).
@@ -1158,25 +1193,40 @@ var tipShow = function (el) {
 var tipHide = function () { if (tipBox) tipBox.className = 'tipbox'; tipFor = null; };
 var tipTarget = function (e) { return e.target && e.target.closest ? e.target.closest('[data-tip]') : null; };
 document.addEventListener('mouseover', function (e) { var el = tipTarget(e); if (el && el !== tipFor) { tipShow(el); tipVia = 'hover'; } else if (!el && tipFor) tipHide(); });
-document.addEventListener('focusin', function (e) { var el = tipTarget(e); if (el) { tipShow(el); tipVia = 'focus'; } });
+document.addEventListener('focusin', function (e) { if (BE.refocusing) return; var el = tipTarget(e); if (el) { tipShow(el); tipVia = 'focus'; } });   // a focus put back after a redraw shows no tooltip
 document.addEventListener('focusout', tipHide);
 document.addEventListener('click', tipHide, true);
 window.addEventListener('scroll', tipHide, true);
-document.addEventListener('keydown', function (e) { if (e.key === 'Escape') tipHide(); });
-/* Esc closes the open correction form like Cancel (INB-10), wherever the focus is. It runs before the other Esc handlers and steps
-   back when something lies on top: a tooltip, a menu or box of the page, an open list. That Esc closes only the top thing; the next
-   one closes the form. An Esc that ends text composition (IME) and an Esc during a save do nothing to the form. */
-document.addEventListener('keydown', function (e) {
-  if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || e.defaultPrevented || BE.appEdit == null) return;
-  var S = RM.S || {}, ui = S.ui || {};
-  if ((tipFor && tipVia === 'focus') || ui.sel || ui.bell || ui.guide != null || ui.srcMenu || ui.savedMenu || ui.fpop || ui.critMenu) return;
-  if (document.querySelector('#app [role="alertdialog"], #app [role="dialog"], .drawer')) return;
-  if (!document.querySelector('#applications tr[data-fix="' + BE.appEdit + '"]')) return;                       // the form is not on this page
-  e.preventDefault();
-  if (BE.fixSaving) return;
-  tipHide();                                                                                                     // a hover tooltip goes with the form
-  fixClose(BE.appEdit);
-}, true);
+/* Esc (spec UI-10): one place decides, the top thing first, one press closes one thing:
+   1. a menu or popup: an open filter box, a menu of the simulated pages, the bell, the person drawer;
+   2. an edit form or a question: the correction form (INB-10; also while typing in it), then a question with Cancel;
+   3. the tour;  4. the side panel.
+   A tooltip from keyboard focus goes first, on its own (WCAG 1.4.13); a hover tooltip goes without counting. While typing in an ordinary text field Esc only closes a menu or popup. IME composition and
+   an Esc during a save of the form are left alone. Focus afterwards: back to what opened it, or where it was if the person works
+   elsewhere on the page. */
+var ESC_CANCEL = ['bAppAcceptNo', 'bWaNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel'];
+var outsideWork = function (a, box) { return a && a !== document.body && a.closest && a.closest('#app') && !(box && a.closest(box)); };
+BE.escape = function (e) {
+  var S = RM.S || {}, ui = S.ui || {}, t = e.target, inText = isText(t) || (t && t.isContentEditable), inFix = t && t.closest && t.closest('#applications tr[data-fix]');
+  var a = document.activeElement, done = function () { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (tipFor && tipVia === 'focus') { tipHide(); done(); return; }   // 0. a tooltip shown by keyboard focus is the top thing (WCAG 1.4.13)
+  tipHide();
+  // 1. menus and popups
+  var dims = Object.keys(BE.afOpen || {}).filter(function (d) { return BE.afOpen[d]; });
+  if (dims.length) { var d = dims[dims.length - 1]; BE.afOpen[d] = false; done(); BE.redraw('af-' + d + '-sum'); var s = document.getElementById('af-' + d + '-sum'); if (s) s.focus(); return; }
+  var menu = ['srcMenu', 'savedMenu', 'fpop', 'critMenu', 'regMenu'].filter(function (k) { return ui[k]; })[0];
+  if (menu) { ui[menu] = false; done(); RM.render(); return; }
+  if (ui.bell) { ui.bell = false; done(); RM.render(); var b = document.querySelector('header [data-a="bell"]'); if (b && !outsideWork(a, '.bellp')) b.focus(); return; }
+  if (ui.sel && !inText) { ui.sel = null; done(); RM.render(); return; }
+  // 2. the correction form, then a question
+  if (BE.appEdit != null && document.querySelector('#applications tr[data-fix="' + BE.appEdit + '"]') && (!inText || inFix)) { done(); if (!BE.fixSaving) fixClose(BE.appEdit); return; }
+  if (inText) return;
+  for (var i = 0; i < ESC_CANCEL.length; i++) { var c = document.querySelector('#app [data-a="' + ESC_CANCEL[i] + '"]'); if (c) { done(); RM.ACT[ESC_CANCEL[i]](c, e); return; } }
+  // 3. the tour  4. the side panel
+  if (ui.guide != null) { done(); var keepT = outsideWork(a, '.guide') ? focusKey(a) : null; RM.ACT.gEnd(); if (keepT) { var k = document.querySelector(keepT); if (k) k.focus(); } return; }
+  if (S.side) { done(); var keepS = outsideWork(a, '#sidepanel') && !a.closest('header') ? focusKey(a) : null; RM.ACT.sideClose(); if (keepS) { var k2 = document.querySelector(keepS); if (k2) k2.focus(); } return; }
+};
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !e.defaultPrevented) BE.escape(e); }, true);
 
 
 /* ---------- menu badges: to-do counts from the server, the same lists the page headings count (not the browser's sample data) */
