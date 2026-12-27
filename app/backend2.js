@@ -478,7 +478,7 @@ BE.appsCard = function () {
       '<th scope="col">' + L('Angaben', 'Details') + '</th><th scope="col">' + L('Entscheidung', 'Decision') + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
       : all.length ? '<p class="small muted" id="app-allhidden">' + L('Alle Bewerbungen sind durch den Filter ausgeblendet.', 'All applications are hidden by the filter.') + '</p>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
     goneCard() +
-    '<details style="margin-top:8px" id="ba-paste"><summary>' + L('Nachricht einfügen', 'Paste a message') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
+    '<details style="margin-top:8px" id="ba-paste"><summary title="' + h(L('Für Bewerbungen per E-Mail, WhatsApp, Post oder Website: Text einfügen, die App liest die Angaben heraus. Es wird nichts gesendet.', 'For applications by email, WhatsApp, post or website: paste the text and the app reads out the details. Nothing is sent.')) + '">' + L('Bewerbung von Hand eintragen', 'Add an application by hand') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
     '<textarea id="ba-text" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
 };
 var rp0 = RM.V.replies;
@@ -1035,8 +1035,11 @@ BE.aiBody = function () {
       ob(L('Speichern', 'Save'), 'bAiKey', 'pri') + ' ' + ob(L('Testen', 'Test'), 'bAiTest', '', x.key_set ? '' : ' disabled') + (x.key_set && !x.key_in_env ? ' ' + ob(L('Schlüssel entfernen', 'Remove key'), 'bAiDel', 'danger') : '') + '</div>' +
     '<div class="row" style="margin-top:8px;align-items:center;gap:8px"><label for="ai-model">' + L('Modell', 'Model') + '</label><select id="ai-model" style="width:auto"' + dis + '>' + models + '</select>' + ob(L('Speichern', 'Save'), 'bAiModel') + '</div>' +
     '<ul class="small" id="ai-models" style="margin:6px 0 6px 18px;padding:0">' + mlist + '</ul>' +
-    '<div class="row" style="align-items:center;gap:8px"><label class="row"><input type="checkbox" class="switch" id="ai-on" data-c="bAiOn"' + (x.on ? ' checked' : '') + (own && x.key_set ? '' : ' disabled') + '> <b>' + L('KI verwenden', 'Use the AI') + '</b></label>' +
-      '<span class="small muted">' + (x.key_set ? L('Ein Schlüssel allein schaltet nichts ein.', 'A key alone switches nothing on.') : L('Erst einen Schlüssel speichern.', 'Store a key first.')) + '</span></div>' +
+    // AI-1, fix 30: only the words "Use the AI" by the switch; the sentence is its tooltip and screen-reader description, a disabled switch says why
+    (function () {
+      var tip = !own ? L('Nur der Inhaber kann die KI ein- und ausschalten.', 'Only the owner can switch the AI on and off.') : !x.key_set ? L('Erst einen Schlüssel speichern. Ein Schlüssel allein schaltet nichts ein.', 'Store a key first. A key alone switches nothing on.') : L('Ein Schlüssel allein schaltet nichts ein.', 'A key alone switches nothing on.');
+      return '<div class="row" style="align-items:center;gap:8px"><label class="row" id="ai-on-l" title="' + h(tip) + '"><input type="checkbox" class="switch" id="ai-on" data-c="bAiOn" title="' + h(tip) + '"' + (x.on ? ' checked' : '') + (own && x.key_set ? '' : ' disabled') + '> <b>' + L('KI verwenden', 'Use the AI') + '</b></label></div>';
+    })() +
     '<div class="row" style="margin-top:8px;align-items:center;gap:8px"><label class="small" for="ai-limit">' + L('Monatslimit in US-Dollar', 'Monthly limit in US dollars') + '</label><input type="text" inputmode="decimal" id="ai-limit" style="width:7em" value="' + h((x.limit_cents / 100).toFixed(2).replace('.', L(',', '.'))) + '"' + dis + '>' + ob(L('Übernehmen', 'Apply'), 'bAiLimit', 'ghost') + '</div>' +
     '<div class="small" id="ai-use" style="margin:4px 0">' + L('Diesen Monat: ', 'This month: ') + usd(x.used_cents) + L(' verbraucht, ', ' used, ') + usd(x.remaining_cents) + L(' übrig, ', ' left, ') + x.requests_month + L(' Anfragen. ', ' requests. ') +
       '<span class="muted">' + L('Preise laut Anthropic, Stand ', 'Prices as listed by Anthropic, as of ') + h(RM.fmtD ? RM.fmtD(x.prices_as_of) : x.prices_as_of) + '.</span></div>' +
@@ -1188,7 +1191,7 @@ var BT = {
   bRetCancel: ['Behält die bisherige Frist.', 'Keeps the current period.'],
   bAppRestore: ['Holt die Bewerbung zurück unter die offenen. Die Liste „nicht kontaktieren“ wird erneut geprüft.', 'Puts the application back among the undecided. The do-not-contact list is checked again.'],
   bAppDismiss: ['Lehnt den Vorschlag ab. Es wird nichts gesendet und jetzt nichts gelöscht; die Daten werden nach der Frist gelöscht.', 'Dismisses the proposal. Nothing is sent and nothing is erased now; the data is deleted after the retention period.'],
-  bAppAdd: ['Lässt eine eingefügte Bewerbung lesen. Daraus wird ein Vorschlag, nichts wird angelegt.', 'Has a pasted application read. It becomes a proposal; nothing is created.'],
+  bAppAdd: ['Lässt eine von Hand eingetragene Bewerbung lesen. Daraus wird ein Vorschlag, nichts wird angelegt.', 'Has an application added by hand read. It becomes a proposal; nothing is created.'],
   bRkiSync: ['Liest jetzt neue Bewerber aus recruiting.ki. Sie kommen als Vorschläge.', 'Reads new applicants from recruiting.ki now. They arrive as proposals.'],
   bRkiKey: ['Speichert den API-Schlüssel verschlüsselt und testet ihn sofort mit einem Abruf.', 'Stores the API key encrypted and tests it at once with a read.'],
   bRkiHook: ['Richtet den Webhook bei recruiting.ki ein: neue Bewerber kommen sofort. Braucht webhooks:manage.', 'Sets up the webhook at recruiting.ki: new applicants arrive at once. Needs webhooks:manage.'],
@@ -1276,7 +1279,7 @@ BE.applyBackendTips = function () {
     if (p) el.title = tipText(p);
   });
   root.querySelectorAll('[title]').forEach(function (el) { // native title -> our box (above); keep it for screen readers
-    if (!el.matches('button, .btn, [data-a], [data-eye], select, a.gname, .rkist, a.brandlink')) return;
+    if (!el.matches('button, .btn, [data-a], [data-eye], select, a.gname, .rkist, a.brandlink, summary, input.switch, label:has(> input.switch)')) return;   // + summaries and switches (fixes 30, 31)
     el.setAttribute('data-tip', el.title); el.setAttribute('aria-description', el.title); el.removeAttribute('title');
   });
 };

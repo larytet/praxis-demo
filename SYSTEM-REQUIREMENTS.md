@@ -390,7 +390,9 @@ the engine suggests switching that rule off.
   stored encrypted, never shown again, a remove button, the eye (UI-11); a key
   from the server configuration is shown as such and cannot be removed here.
   Saving a key does not switch the AI on: it is off by default and only the
-  owner switches it on. "Test" sends the smallest request with one fixed word
+  owner switches it on. The switch says only "KI verwenden" / "Use the AI";
+  "Ein Schlüssel allein schaltet nichts ein." is its tooltip and screen-reader
+  description, and a disabled switch names why (no key, owner only). "Test" sends the smallest request with one fixed word
   and no data about people, also while the AI is off, and shows model, tokens,
   cost and time, or the reason: no key, key wrong, no permission, no credit,
   the Console's spend limit, the limit here, model not available, busy,
@@ -1121,6 +1123,12 @@ more frequent than outbound search. It is not confirmed with the owner.
   their text. The filter box names the sources in words; sorting by Source
   goes by the source's name, both ways. The header stays on one line, also at
   phone width.
+- INB-16 **"Bewerbung von Hand eintragen" / "Add an application by hand".**
+  [added, 28 Dec 2026] The section on Replies where a person pastes an
+  application that came another way (formerly "Nachricht einfügen" / "Paste a
+  message"). Its tooltip and screen-reader description: "Für Bewerbungen per
+  E-Mail, WhatsApp, Post oder Website: Text einfügen, die App liest die Angaben
+  heraus. Es wird nichts gesendet." The behaviour is unchanged (INB-1..6).
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

@@ -210,3 +210,33 @@ test('UIU-8 senders by mouse: make another one the default, a removal asked and 
   const names = (await call(request, 'GET', '/api/senders')).json.map((s: any) => s.name);
   expect(names).toContain('Zweiter Absender'); expect(names).not.toContain('Testpraxis Absender');
 });
+
+test('UIU-9 short names with the sentence as tooltip and description: "Use the AI" (AI-1) and "Add an application by hand" (INB-16), both languages, hover and keyboard @p1', async ({ page, request }) => {
+  const DE_HAND = 'Für Bewerbungen per E-Mail, WhatsApp, Post oder Website: Text einfügen, die App liest die Angaben heraus. Es wird nichts gesendet.';
+  const EN_HAND = 'For applications by email, WhatsApp, post or website: paste the text and the app reads out the details. Nothing is sent.';
+  const kbFocus = async (sel: string) => { await page.locator(sel).focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); await expect(page.locator(sel)).toBeFocused(); };
+  for (const [lang, name, tip] of [['de', 'Bewerbung von Hand eintragen', DE_HAND], ['en', 'Add an application by hand', EN_HAND]]) {
+    await open(page, undefined, lang); await go(page, 'replies');
+    const sum = page.locator('#ba-paste > summary');
+    await expect(sum).toHaveText(name); await expect(sum).toHaveAttribute('data-tip', tip); await expect(sum).toHaveAttribute('aria-description', tip);   // a description, not the name
+    await kbFocus('#ba-paste > summary'); await expect(page.locator('#tipbox')).toHaveText(tip);
+    await page.mouse.move(0, 0); await sum.hover(); await expect(page.locator('#tipbox')).toHaveText(tip);
+    await expect(page.locator('#app')).not.toContainText(/Nachricht einfügen|Paste a message/);
+  }
+  await page.locator('#ba-paste > summary').click(); await expect(page.locator('#ba-text')).toBeVisible();      // the behaviour stays
+  // the AI switch: only the words, the sentence as tooltip; a disabled switch says why
+  const DE_KEY = 'Ein Schlüssel allein schaltet nichts ein.';
+  await open(page, undefined, 'de'); await page.goto('/app/#/settings/set-ai'); await expect(page.locator('#ai-on-l')).toBeVisible();
+  await expect(page.locator('#ai-on-l')).toHaveText('KI verwenden'); await expect(page.getByRole('checkbox', { name: 'KI verwenden', exact: true })).toHaveCount(1);
+  await expect(page.locator('#set-ai')).not.toContainText(DE_KEY);                                              // no longer on the page itself
+  await expect(page.locator('#ai-on')).toBeDisabled(); await expect(page.locator('#ai-on-l')).toHaveAttribute('data-tip', 'Erst einen Schlüssel speichern. ' + DE_KEY);
+  await page.locator('#ai-on-l').hover(); await expect(page.locator('#tipbox')).toHaveText('Erst einen Schlüssel speichern. ' + DE_KEY);
+  await call(request, 'PUT', '/api/secrets/ANTHROPIC_API_KEY', { value: 'sk-ant-sim-0000-uiu9' });
+  await page.reload(); await expect(page.locator('#ai-on')).toBeEnabled();
+  await expect(page.locator('#ai-on')).toHaveAttribute('data-tip', DE_KEY); await expect(page.locator('#ai-on')).toHaveAttribute('aria-description', DE_KEY);
+  await kbFocus('#ai-on'); await expect(page.locator('#tipbox')).toHaveText(DE_KEY);
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await expect(page.locator('#ai-on-l')).toHaveText('Use the AI'); await expect(page.locator('#ai-on')).toHaveAttribute('data-tip', 'A key alone switches nothing on.');
+  await page.evaluate(() => localStorage.setItem('praxis.token', 'manager-token')); await page.reload(); await expect(page.locator('#ai-on')).toBeDisabled();
+  await expect(page.locator('#ai-on-l')).toHaveAttribute('data-tip', 'Only the owner can switch the AI on and off.');
+});

@@ -405,11 +405,11 @@ test('APP-31 saved searches with alerts on new matches; find contact data from t
   await saved.locator('[data-a="bSavedDel"]').click(); await expect(saved.locator('tbody tr')).toHaveCount(0);
 });
 
-test('APP-32 unsolicited applications: paste a message, the proposal is shown, accepting drafts the thank-you and sends nothing @p1', async ({ page, request }) => {
+test('APP-32 unsolicited applications: add one by hand, the proposal is shown, accepting drafts the thank-you and sends nothing @p1', async ({ page, request }) => {
   await call(request, 'POST', '/api/positions', { title: 'Kardiologin/Kardiologe (m/w/d)', state: 'open', requirements: 'Kardiologie' });
   await open(page); await go(page, 'replies');
   const card = page.locator('#applications'); await expect(card).toContainText(/No new applications|Keine neuen/);
-  await card.locator('summary', { hasText: 'Paste a message' }).click();
+  await card.locator('summary', { hasText: 'Add an application by hand' }).click();
   await card.locator('#ba-email').fill('lena.beispielfrau@mail.example');
   await card.locator('#ba-text').fill('Ich bewerbe mich als Fachärztin für Kardiologie. Approbation und Lebenslauf liegen bei. Ich wohne in Düsseldorf.\nMit freundlichen Grüßen\nDr. Lena Beispielfrau');
   await card.locator('[data-a="bAppAdd"]').click(); await expect(toast(page)).toContainText(/Read: Application|Gelesen: Bewerbung/);
