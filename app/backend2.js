@@ -477,13 +477,13 @@ BE.appsCard = function () {
     (rows ? '<table class="apptab"><caption class="sr">' + L('Neue Bewerbungen; die Spaltenköpfe sortieren', 'New applications; the column headers sort') + '</caption><thead><tr>' + thSort('name', L('Name', 'Name')) + thSort('src', L('Quelle', 'Source')) + thSort('st', L('Status', 'Status')) + thSort('recv', L('Eingang', 'Received')) +
       '<th scope="col">' + L('Angaben', 'Details') + '</th><th scope="col">' + L('Entscheidung', 'Decision') + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
       : all.length ? '<p class="small muted" id="app-allhidden">' + L('Alle Bewerbungen sind durch den Filter ausgeblendet.', 'All applications are hidden by the filter.') + '</p>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
-    goneCard() +
+    goneCard() + BE.accCard() +
     '<details style="margin-top:8px" id="ba-paste"><summary title="' + h(L('Für Bewerbungen per E-Mail, WhatsApp, Post oder Website: Text einfügen, die App liest die Angaben heraus. Es wird nichts gesendet.', 'For applications by email, WhatsApp, post or website: paste the text and the app reads out the details. Nothing is sent.')) + '">' + L('Bewerbung von Hand eintragen', 'Add an application by hand') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
     '<textarea id="ba-text" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
 };
 var rp0 = RM.V.replies;
 RM.V.replies = function () { var out = rp0.apply(this, arguments); return BE.token && BE.data ? BE.appsCard() + out : out; };
-var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast(r && r.ok === false ? 'bad' : 'ok', typeof msg === 'function' ? msg(r) : msg); BE.apps = null; BE.appsGone = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
+var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast(r && r.ok === false ? 'bad' : 'ok', typeof msg === 'function' ? msg(r) : msg); BE.apps = null; BE.appsGone = null; BE.appsAcc = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
 RM.ACT.bAppAdd = function () {
   var t = val('ba-text'); if (!t) return RM.toast('warn', L('Bitte Text einfügen', 'Please paste the text'));
   appsRefresh(BE.api('POST', '/api/applications/inbound', { text: t, from_email: val('ba-email'), channel: val('ba-ch') || 'email' }), function (r) { return r.state === 'suppressed' ? L('Auf der Liste "nicht kontaktieren": nichts gespeichert', 'On the do-not-contact list: nothing stored') : r.state === 'linked' ? L('Bekannte Person: der Text wurde ihrem Verlauf zugefügt', 'Known person: added to their history') : L('Gelesen: ', 'Read: ') + L(KIND[r.kind][0], KIND[r.kind][1]); });
@@ -1308,7 +1308,7 @@ window.addEventListener('scroll', tipHide, true);
    A tooltip from keyboard focus goes first, on its own (WCAG 1.4.13); a hover tooltip goes without counting. While typing in an ordinary text field Esc only closes a menu or popup. IME composition and
    an Esc during a save of the form are left alone. Focus afterwards: back to what opened it, or where it was if the person works
    elsewhere on the page. */
-var ESC_CANCEL = ['bAppAcceptNo', 'bWaNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel'];
+var ESC_CANCEL = ['bAppAcceptNo', 'bWaNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel', 'bDiscardNo', 'bUndoNo'];
 var outsideWork = function (a, box) { return a && a !== document.body && a.closest && a.closest('#app') && !(box && a.closest(box)); };
 BE.escape = function (e) {
   var S = RM.S || {}, ui = S.ui || {}, t = e.target, inText = isText(t) || (t && t.isContentEditable), inFix = t && t.closest && t.closest('#applications tr[data-fix]');
@@ -1332,6 +1332,80 @@ BE.escape = function (e) {
 };
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !e.defaultPrevented) BE.escape(e); }, true);
 
+
+/* ---------- MSG-8 discard a draft, INB-17 undo an accept. Both ask first, inline, with Cancel focused last; Esc cancels. A button that
+   cannot act now stays focusable (aria-disabled) so its tooltip can say why. */
+BE.discAsk = null; BE.undoAsk = null; BE.appsAcc = null; BE.appsAccOpen = false;
+var UNDO_WHY = { message_sent: ['der Dank wurde gesendet', 'the thank-you was sent'], message_scheduled: ['eine Nachricht ist geplant', 'a message is scheduled'],
+  message_approved: ['eine Nachricht wurde freigegeben', 'a message was approved'], message_sending: ['eine Nachricht wird gerade gesendet', 'a message is being sent'],
+  message: ['eine weitere Nachricht', 'another message'], edit: ['die Person wurde bearbeitet', 'the person was edited'], state: ['der Status der Person hat sich geändert', "the person's status changed"],
+  appointment: ['ein Termin', 'an appointment'], offer: ['ein Angebot', 'an offer'], scorecard: ['eine Bewertung', 'a scorecard'], task: ['eine Aufgabe', 'a task'],
+  talent_pool: ['der Talentpool', 'the talent pool'], dnc: ['die Nicht-kontaktieren-Liste', 'the do-not-contact list'], contract: ['ein Vertrag', 'a contract'],
+  merge_log: ['eine Zusammenführung', 'a merge'], dup_pair: ['eine entschiedene Dublette', 'a decided duplicate'], reply: ['eine weitere Antwort', 'another reply'],
+  candidate_position: ['eine weitere Stelle', 'another role'], eligibility: ['eine abgehakte Checkliste', 'a ticked checklist'], inbound: ['eine weitere Bewerbung', 'another application'],
+  aftercare: ['die Nachbetreuung', 'aftercare'], onboarding: ['die Einarbeitung', 'onboarding'], candidate_gone: ['die Person wurde gelöscht', 'the person was deleted'] };
+BE.undoWhy = function (codes) {
+  return (codes || []).map(function (c) { var m = UNDO_WHY[c]; return m ? L(m[0], m[1]) : c.indexOf('action:') === 0 ? L('eine Aktion: ', 'an action: ') + c.slice(7) : c; }).join(', ');
+};
+var undoErr = function (msg) { var m = /undo not possible: (.*)$/.exec(msg || ''); return m ? L('Nicht möglich: ', 'Not possible: ') + BE.undoWhy(m[1].split(', ')) : msg; };
+var accLoad = function () {
+  if (!BE.token || BE.appsAcc || BE.appsAccLoading) return; BE.appsAccLoading = true;
+  BE.api('GET', '/api/applications?state=accepted').then(function (r) { BE.appsAcc = r; BE.appsAccLoading = false; RM.render(); }).catch(function () { BE.appsAccLoading = false; BE.appsAcc = []; });
+};
+var sync0 = BE.sync; BE.sync = function () { BE.appsAcc = null; return sync0.apply(this, arguments); };   // edits elsewhere change what blocks an undo
+// the button, the same on Replies and on the person's row
+BE.undoBtn = function (x) {
+  var bl = x.undo_block || [], tip = bl.length ? L('Nicht möglich: ', 'Not possible: ') + BE.undoWhy(bl) + '.' : L('Die Bewerbung kommt zurück zu den offenen. Es wird nichts gesendet.', 'The application goes back to the undecided ones. Nothing is sent.');
+  return '<button type="button" class="btn sm ghost" data-a="bUndo" data-id="' + x.id + '"' + (bl.length ? ' aria-disabled="true"' : '') + ' title="' + h(tip) + '">' + ICON.back + ' ' + L('Übernahme rückgängig', 'Undo accept') + '</button>';
+};
+BE.undoAskBox = function (x) {
+  return '<div class="note warn small" role="alertdialog" aria-labelledby="undo-t-' + x.id + '" data-undo-ask="' + x.id + '"><b id="undo-t-' + x.id + '">' + L('Übernahme rückgängig machen?', 'Undo the accept?') + '</b> ' +
+    L('Die Bewerbung kommt zurück zu den offenen Bewerbungen, mit ihren Korrekturen. Die Person und der Entwurf des Danks werden entfernt. Es wird nichts gesendet.',
+      'The application goes back to the undecided ones, with its corrections. The person and the drafted thank-you are removed. Nothing is sent.') +
+    '<div style="margin-top:6px">' + U.btn(L('Ja, rückgängig machen', 'Yes, undo'), 'bUndoSure', { id: x.id }, 'sm danger') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bUndoNo', { id: x.id }, 'sm ghost') + '</div></div>';
+};
+BE.accByCand = function (cid) { accLoad(); return (BE.appsAcc || []).filter(function (x) { return x.candidate_id === cid; })[0]; };
+BE.accCard = function () {
+  accLoad(); var g = BE.appsAcc || [];
+  return '<details id="apps-acc" style="margin-top:8px"' + (BE.appsAccOpen || BE.undoAsk != null ? ' open' : '') + '><summary data-a="bAccToggle">' + L('Übernommen', 'Accepted') + ' (' + g.length + ')</summary>' +
+    (g.length ? '<table class="apptab gonetab"><thead><tr><th scope="col">' + L('Name', 'Name') + '</th><th scope="col">' + L('Quelle', 'Source') + '</th><th scope="col">' + L('Übernommen am', 'Accepted on') + '</th><th scope="col"><span class="sr">' + L('Aktion', 'Action') + '</span></th></tr></thead><tbody>' + g.map(function (x) {
+      return '<tr data-acc="' + x.id + '"><td>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</td><td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="small muted">' + h(x.decided_at ? RM.fmtDT(x.decided_at) : '') + '</td><td>' + BE.undoBtn(x) + '</td></tr>' +
+        (BE.undoAsk === x.id && BE.undoWhere === 'replies' ? '<tr class="confirmrow"><td colspan="4">' + BE.undoAskBox(x) + '</td></tr>' : '');
+    }).join('') + '</tbody></table>' : '<p class="small muted">' + L('Nichts übernommen.', 'Nothing accepted.') + '</p>') +
+    '<p class="small muted">' + L('Rückgängig geht nur, solange nichts gesendet, freigegeben oder geplant ist und mit der Person nichts weiter geschah.', 'Undo works only while nothing was sent, approved or scheduled and nothing else was done with the person.') + '</p></details>';
+};
+RM.ACT.bAccToggle = function (el, ev) { if (ev) ev.preventDefault(); BE.appsAccOpen = !BE.appsAccOpen; if (!BE.appsAccOpen) BE.undoAsk = null; RM.render(); };
+RM.ACT.bUndo = function (el) {
+  if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return;   // the tooltip says why
+  BE.undoAsk = +el.dataset.id; BE.undoWhere = el.closest && el.closest('#people') ? 'people' : 'replies'; BE.appsAccOpen = true; RM.render();
+  var y = document.querySelector('[data-undo-ask="' + el.dataset.id + '"] [data-a="bUndoSure"]'); if (y) y.focus();
+};
+RM.ACT.bUndoNo = function (el) {
+  var id = el.dataset.id, w = BE.undoWhere; BE.undoAsk = null; RM.render();
+  var b = document.querySelector((w === 'people' ? '#people' : '#apps-acc') + ' [data-a="bUndo"][data-id="' + id + '"]'); if (b) b.focus();
+};
+RM.ACT.bUndoSure = function (el) {
+  if (BE.undoBusy) return; BE.undoBusy = true; BE.undoAsk = null;
+  BE.api('POST', '/api/applications/' + el.dataset.id + '/undo-accept', {}).then(function () {
+    BE.undoBusy = false; RM.toast('ok', L('Rückgängig: Die Bewerbung ist wieder offen. Es wurde nichts gesendet.', 'Undone: the application is undecided again. Nothing was sent.'));
+    BE.apps = null; BE.appsAcc = null; return BE.sync(true);
+  }).catch(function (e) { BE.undoBusy = false; BE.appsAcc = null; RM.toast('bad', undoErr(e.message)); RM.render(); });
+};
+// MSG-8: discard a draft under "Awaiting approval"
+BE.discardBtn = function (m) {
+  return '<button type="button" class="btn sm ghost" data-a="bDiscard" data-id="' + m.id + '" title="' + h(L('Diesen Entwurf nicht senden, auch nicht später. Er bleibt als verworfen gespeichert.', 'Do not send this draft, not later either. It is kept as discarded.')) + '">' + L('Verwerfen', 'Discard') + '</button>' +
+    (BE.discAsk === m.id ? '<div class="note warn small" role="alertdialog" aria-labelledby="disc-t-' + m.id + '" data-disc-ask="' + m.id + '" style="flex-basis:100%"><b id="disc-t-' + m.id + '">' + L('Diesen Entwurf verwerfen?', 'Discard this draft?') + '</b> ' +
+      L('Es wird nichts gesendet, auch nicht später. Der Entwurf bleibt als verworfen gespeichert, mit wer und wann.', 'Nothing is sent, not later either. The draft is kept as discarded, with who and when.') +
+      '<div style="margin-top:6px">' + U.btn(L('Ja, verwerfen', 'Yes, discard'), 'bDiscardSure', { id: m.id }, 'sm danger') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bDiscardNo', { id: m.id }, 'sm ghost') + '</div></div>' : '');
+};
+RM.ACT.bDiscard = function (el) { BE.discAsk = +el.dataset.id; RM.render(); var y = document.querySelector('[data-disc-ask="' + el.dataset.id + '"] [data-a="bDiscardSure"]'); if (y) y.focus(); };
+RM.ACT.bDiscardNo = function (el) { BE.discAsk = null; RM.render(); var b = document.querySelector('#approval [data-a="bDiscard"][data-id="' + el.dataset.id + '"]'); if (b) b.focus(); };
+RM.ACT.bDiscardSure = function (el) {
+  if (BE.discBusy) return; BE.discBusy = true; BE.discAsk = null; delete BE.drafts['m' + el.dataset.id];
+  BE.api('POST', '/api/messages/' + el.dataset.id + '/discard', {}).then(function () {
+    BE.discBusy = false; RM.toast('ok', L('Entwurf verworfen. Es wurde nichts gesendet.', 'Draft discarded. Nothing was sent.')); return BE.sync();
+  }).catch(function (e) { BE.discBusy = false; RM.toast('bad', e.message); return BE.sync(); });
+};
 
 /* ---------- menu badges: to-do counts from the server, the same lists the page headings count (not the browser's sample data) */
 RM.navBadges = function () {

@@ -15,7 +15,9 @@ import (
 type Row = map[string]any
 
 type App struct {
-	reserveMu sync.Mutex // the budget and daily-limit checks and the reservation row are one step: concurrent calls must not all pass the check
+	reserveMu sync.Mutex     // the budget and daily-limit checks and the reservation row are one step: concurrent calls must not all pass the check
+	msgMu     sync.Mutex     // MSG-8: approving, discarding and undoing an accept decide about a draft one at a time
+	msgBusy   map[int64]bool // drafts being sent right now (claimed by an approval): no discard, no undo meanwhile
 	db        *sql.DB
 	clock     *Clock
 	adapters  *Adapters

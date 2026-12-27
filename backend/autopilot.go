@@ -43,8 +43,8 @@ func (a *App) autopilotFirst() int {
 	n := 0
 	for _, c := range a.all(`SELECT * FROM candidate WHERE state='matched' AND score IS NOT NULL AND score>=? ORDER BY score DESC, id`, a.settingInt("autopilot_min_score", 85)) {
 		id := num(c, "id")
-		// not again for someone who already has a first message, or whose autopilot message a person undid
-		if a.exists("SELECT 1 x FROM message WHERE candidate_id=? AND kind='first' AND (state IN ('draft','scheduled','sent') OR (state='cancelled' AND auto=1))", id) {
+		// not again for someone who already has a first message, or whose autopilot message a person undid or whose draft a person discarded (MSG-8)
+		if a.exists("SELECT 1 x FROM message WHERE candidate_id=? AND kind='first' AND (state IN ('draft','scheduled','sent','discarded') OR (state='cancelled' AND auto=1))", id) {
 			continue
 		}
 		if g := a.canSend(c, "first", true, nil); !g.OK { // quiet hours, limits, no channel, do-not-contact: try again at the next tick

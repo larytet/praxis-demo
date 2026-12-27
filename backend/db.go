@@ -215,6 +215,8 @@ var additive = []struct{ table, column, decl string }{
 	{"task", "sender_name", "TEXT"},
 	{"task", "sender_signature", "TEXT"},
 	{"practice_logo", "active_dark", "INTEGER NOT NULL DEFAULT 0"}, // SET-21: the dark slot; "active" stays the light slot older builds show
+	{"message", "discarded_by", "INTEGER"},                         // MSG-8: who discarded a draft, and when; older builds see the state 'discarded' and list nothing for it
+	{"message", "discarded_at", "TEXT"},
 }
 
 // indexes on additive columns, made after the columns exist

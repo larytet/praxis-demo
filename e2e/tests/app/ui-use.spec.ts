@@ -240,3 +240,55 @@ test('UIU-9 short names with the sentence as tooltip and description: "Use the A
   await page.evaluate(() => localStorage.setItem('praxis.token', 'manager-token')); await page.reload(); await expect(page.locator('#ai-on')).toBeDisabled();
   await expect(page.locator('#ai-on-l')).toHaveAttribute('data-tip', 'Only the owner can switch the AI on and off.');
 });
+
+test('UIU-10 discard a draft (MSG-8) and undo an accept (INB-17): asked first, Esc cancels with focus back, blocked undo says why, on Replies and on the person @p1', async ({ page, request }) => {
+  const c = (await call(request, 'POST', '/api/candidates', { name: 'Testperson Verwerfen', prof: 'mfa', email: 'verwerfen@mail.example', source: 'manual' })).json;
+  const mid = (await call(request, 'POST', `/api/candidates/${c.id}/propose-first`, {})).json.message_id;
+  let nr = 0;
+  const inbound = async (email: string) => (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin ' + email.split('@')[0], from_email: email, from_mobile: '0171 66' + String(++nr).padStart(5, '0') })).json.id as number;
+  const accept = async (id: number) => (await call(request, 'POST', `/api/applications/${id}/accept`, { prof: 'mfa' })).json;
+  // discard
+  await open(page, undefined, 'de'); await page.goto('/app/#/contact/approval'); await expect(page.locator('#approval')).toBeVisible();
+  const disc = page.locator(`#approval [data-a="bDiscard"][data-id="${mid}"]`);
+  await expect(disc).toHaveText('Verwerfen'); await expect(disc).toHaveAttribute('data-tip', /nicht senden/);
+  await disc.click();
+  const ask = page.locator(`[data-disc-ask="${mid}"]`);
+  await expect(ask).toHaveAttribute('role', 'alertdialog'); await expect(ask).toContainText('Diesen Entwurf verwerfen?'); await expect(ask).toContainText('Es wird nichts gesendet');
+  await expect(ask.locator('[data-a="bDiscardSure"]')).toBeFocused();
+  await page.keyboard.press('Escape'); await expect(ask).toHaveCount(0); await expect(disc).toBeFocused();                 // cancelled, focus back
+  expect((await call(request, 'GET', '/api/messages?state=draft')).json).toHaveLength(1);
+  await disc.click(); await page.locator(`[data-disc-ask="${mid}"] [data-a="bDiscardSure"]`).click();
+  await expect(page.locator('#approval h2')).toHaveText('Zur Freigabe (0)');
+  expect(((await call(request, 'GET', '/api/messages')).json as any[]).find((m) => m.id === mid).state).toBe('discarded');
+  // undo on Replies
+  const a1 = await inbound('rueck@mail.example'); await accept(a1);
+  const a2 = await inbound('gesendet@mail.example'); const c2 = await accept(a2);
+  expect((await call(request, 'POST', `/api/messages/${c2.ack_message_id}/approve`, {})).json.sent).toBe(true);
+  await go(page, 'replies');
+  const acc = page.locator('#apps-acc');
+  await expect(acc.locator('summary')).toHaveText('Übernommen (2)'); await acc.locator('summary').click();
+  const blocked = acc.locator(`[data-a="bUndo"][data-id="${a2}"]`);
+  await expect(blocked).toHaveAttribute('aria-disabled', 'true'); await expect(blocked).toHaveAttribute('data-tip', /Nicht möglich: der Dank wurde gesendet/);
+  await blocked.focus(); await expect(page.locator('#tipbox')).toContainText('der Dank wurde gesendet');                    // focusable, says why
+  await blocked.click({ force: true }); await expect(page.locator('[data-undo-ask]')).toHaveCount(0);                                   // does nothing
+  const undo = acc.locator(`[data-a="bUndo"][data-id="${a1}"]`);
+  await expect(undo).toHaveText(/Übernahme rückgängig/); await undo.click();
+  const uask = page.locator(`[data-undo-ask="${a1}"]`);
+  await expect(uask).toContainText('Übernahme rückgängig machen?'); await expect(uask).toContainText('Es wird nichts gesendet');
+  await page.keyboard.press('Escape'); await expect(uask).toHaveCount(0); await expect(undo).toBeFocused();
+  await undo.click(); await page.locator(`[data-undo-ask="${a1}"] [data-a="bUndoSure"]`).click();
+  await expect(acc.locator('summary')).toHaveText('Übernommen (1)');
+  expect(((await call(request, 'GET', '/api/applications')).json as any[]).map((x) => x.id)).toContain(a1);              // undecided again
+  // undo on the person's row
+  const a3 = await inbound('person@mail.example'); const c3 = await accept(a3);
+  await page.goto('/app/#/contact/people'); await page.reload(); await expect(page.locator('#people')).toBeVisible();
+  const pu = page.locator(`#people [data-a="bUndo"][data-id="${a3}"]`);
+  await expect(pu).toBeVisible(); await pu.click(); await page.locator(`[data-undo-ask="${a3}"] [data-a="bUndoSure"]`).click();
+  await expect(page.locator(`#people [data-a="bUndo"][data-id="${a3}"]`)).toHaveCount(0);
+  expect((await call(request, 'GET', `/api/candidates/${c3.candidate_id}`)).status).toBe(404);
+  // English
+  await open(page, undefined, 'en'); await go(page, 'replies');
+  await expect(page.locator('#apps-acc summary')).toHaveText('Accepted (1)'); await page.locator('#apps-acc summary').click();
+  await expect(page.locator(`#apps-acc [data-a="bUndo"][data-id="${a2}"]`)).toHaveText(/Undo accept/);
+  await expect(page.locator(`#apps-acc [data-a="bUndo"][data-id="${a2}"]`)).toHaveAttribute('data-tip', /Not possible: the thank-you was sent/);
+});

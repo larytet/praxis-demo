@@ -221,3 +221,13 @@ The page is redrawn as a whole (innerHTML) on every change and every background 
 ### The AI (Claude) (AI-1..AI-6)
 
 `backend/llm.go` is the only place that talks to the Messages API. One request: reserve the highest possible cost under `reserveMu` (the same lock as the limit check), send with the key in `x-api-key` only, read every text block, map every stop reason and error answer to a code, then settle the cost from the answer's usage in `usage_settle` (insert-only; `usage` itself stays append-only, so the reservation row is never changed). Sums of spending read the settled cost where there is one (`usageCents`). Tasks call `llmComplete`, which wraps applicant text in `<data>` markers apart from the instructions; any error makes the caller use the rules. Prices live in one dated table (`aiModels`).
+
+### Discard and undo (HIL-12, INB-17)
+
+Approve, discard and undo decide about a draft under one mutex in the process; an approval claims its draft for the time of the send,
+so a discard or an undo meanwhile is refused (409) and a second approval too. The discard itself is one conditional UPDATE
+(`WHERE state='draft'`). The undo of an accept checks what blocks it, then runs its deletes and updates in one transaction and
+finally counts every row that still points at the candidate in any table with a candidate column (read from `sqlite_master`): a
+table nobody named rolls it back. Message rows of an undone accept stay as a record with `candidate_id=0` and no text, because
+candidate ids can be given again. New columns `message.discarded_by` and `discarded_at` are additive (OPS-2a): no new schema
+version, and older builds still open the file.

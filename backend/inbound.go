@@ -265,6 +265,13 @@ func (a *App) inboundView(r Row) Row {
 	out["missing"] = ms
 	// INB-11: the number for the WhatsApp button, from the corrected contact; none for a landline, an unclear number or anyone on the
 	// do-not-contact list. lang: the language of the message, for the button's text.
+	if str(out, "state") == "accepted" { // INB-17: what stands in the way of undoing the accept (empty: it can be undone)
+		bl := a.undoBlockers(r)
+		if bl == nil {
+			bl = []string{}
+		}
+		out["undo_block"] = bl
+	}
 	out["wa_number"] = ""
 	if n := waNumber(str(out, "from_mobile")); n != "" && !a.suppressed(str(out, "from_email"), str(out, "from_mobile")) {
 		out["wa_number"] = n

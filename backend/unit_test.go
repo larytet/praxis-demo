@@ -577,3 +577,59 @@ func TestAICostAndErrors(t *testing.T) {
 		t.Fatalf("data part: %q", data)
 	}
 }
+
+// INB-17: the undo of an accept is driven by the schema: every table with a candidate column is either named as something the accept
+// made, or a row in it blocks the undo. A table added later is caught here until someone decides which it is.
+func TestUndoAcceptSchema(t *testing.T) {
+	a := testApp(t)
+	known := map[string]bool{"inbound": true, "message": true}
+	for k := range undoAllowed {
+		known[k] = true
+	}
+	blocking := map[string]bool{"appointment": true, "contract": true, "scorecard": true, "offer": true, "aftercare": true, "onboarding": true,
+		"talent_pool": true, "task": true, "dnc": true, "merge_log": true}
+	for _, tc := range a.candRefs() {
+		if !known[tc[0]] && !blocking[tc[0]] {
+			t.Errorf("table %s.%s points at a candidate: name it in undoAllowed (made by an accept) or here as blocking", tc[0], tc[1])
+		}
+	}
+	// a candidate as an accept leaves it, then one row in each blocking table: each must block
+	a.run("INSERT INTO inbound(id,channel,state,candidate_id,created_at) VALUES (1,'email','accepted',7,'2026-01-01T00:00:00Z')")
+	a.run("INSERT INTO candidate(id,name,prof,source,state,optout_token,created_at) VALUES (7,'Test Person','mfa','inbound:email','applied','tok','2026-01-01T00:00:00Z')")
+	a.run("INSERT INTO message(candidate_id,kind,body,state,created_at) VALUES (7,'ack','x','draft','2026-01-01T00:00:00Z')")
+	in := a.one("SELECT * FROM inbound WHERE id=1")
+	if bl := a.undoBlockers(in); len(bl) != 0 {
+		t.Fatalf("fresh accept blocked by %v", bl)
+	}
+	for _, tc := range a.candRefs() {
+		if !blocking[tc[0]] {
+			continue
+		}
+		var cols []string
+		var vals []any
+		for _, c := range a.all("SELECT name, \"notnull\" AS nn, dflt_value AS d, pk FROM pragma_table_info(?)", tc[0]) {
+			n := str(c, "name")
+			switch {
+			case n == tc[1]:
+				cols, vals = append(cols, n), append(vals, 7)
+			case n != "id" && c["d"] == nil && (num(c, "nn") == 1 || num(c, "pk") > 0):
+				cols, vals = append(cols, n), append(vals, "x")
+			}
+		}
+		if tc[0] == "merge_log" && tc[1] == "dropped_id" {
+			continue // keep_id covers the table
+		}
+		q := "INSERT INTO " + tc[0] + "(" + strings.Join(cols, ",") + ") VALUES (" + strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",") + ")"
+		if _, err := a.db.Exec(q, vals...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		if bl := a.undoBlockers(in); len(bl) != 1 || bl[0] != tc[0] {
+			t.Errorf("a row in %s: blockers %v", tc[0], bl)
+		}
+		a.run("DELETE FROM "+tc[0]+" WHERE "+tc[1]+"=7")
+	}
+	a.run("UPDATE message SET state='sent' WHERE candidate_id=7")
+	if bl := a.undoBlockers(in); len(bl) != 1 || bl[0] != "message_sent" {
+		t.Errorf("sent thank-you: blockers %v", bl)
+	}
+}

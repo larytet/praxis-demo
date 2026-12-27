@@ -68,7 +68,7 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 .btn.pri:hover{filter:brightness(1.08)}
 .btn.sm{padding:3px 8px;font-size:12px}
 .btn.danger{color:var(--bad)}
-.btn[disabled]{opacity:.5;cursor:default}
+.btn[disabled],.btn[aria-disabled="true"]{opacity:.5;cursor:default}
 .icon{width:34px;height:34px;padding:0;justify-content:center;position:relative}
 .badge{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;border-radius:9px;background:var(--bad);color:#fff;font-size:10.5px;display:grid;place-items:center;padding:0 4px;font-weight:600}
 input[type=text],input[type=password],input[type=search],input[type=number],input[type=date],select,textarea{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 9px;width:100%}

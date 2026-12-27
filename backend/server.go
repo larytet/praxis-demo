@@ -294,9 +294,10 @@ func (a *App) routes() []route {
 		if m == nil {
 			bad(404, "message")
 		}
-		if str(m, "state") != "draft" {
-			bad(409, "message is "+str(m, "state"))
+		if !a.claimDraft(num(m, "id")) { // MSG-8: not twice, and not while it is being discarded
+			bad(409, "message is "+str(a.one("SELECT state FROM message WHERE id=?", num(m, "id")), "state"))
 		}
+		defer a.releaseDraft(num(m, "id"))
 		return deliverJSON(a.approveMessage(r.Ctx, num(m, "id"), uid(r), bs(r.Body, "body")))
 	})
 	add("POST", "/api/messages/:id/undo", ANY, func(r *Req) any {
@@ -658,6 +659,7 @@ func (a *App) routes() []route {
 	rs = append(rs, a.routesIntegrations()...)
 	rs = append(rs, a.routesWebSearch()...)
 	rs = append(rs, a.routesAI()...)
+	rs = append(rs, a.routesUndo()...)
 	rs = append(rs, a.routesPool()...)
 	rs = append(rs, a.routesDup()...)
 	rs = append(rs, a.routesProfile()...)

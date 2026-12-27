@@ -1129,6 +1129,21 @@ more frequent than outbound search. It is not confirmed with the owner.
   message"). Its tooltip and screen-reader description: "Für Bewerbungen per
   E-Mail, WhatsApp, Post oder Website: Text einfügen, die App liest die Angaben
   heraus. Es wird nichts gesendet." The behaviour is unchanged (INB-1..6).
+- INB-17 **Undo an accept.** [added, 27 Dec 2026] "Übernahme rückgängig" /
+  "Undo accept" in a collapsed list "Übernommen" / "Accepted" on Replies (like
+  the dismissed list) and on the person's row under Contact, asked first. The
+  application goes back to new and undecided with its corrections; the
+  candidate made by the accept goes, with the copy of the text as a reply,
+  alerts, name tokens, the role link and open duplicate pairs; the drafted
+  thank-you is discarded (kept as a record, detached, without text). Allowed
+  only while nothing was sent, approved or scheduled and nothing else was done
+  with the person (appointment, offer, scorecard, task, talent pool,
+  do-not-contact, merge or decided duplicate, edits or other recorded actions,
+  further replies or roles, a status change); otherwise it is refused, and the
+  button's tooltip says what stands in the way. The check reads the schema: a
+  table with a candidate column that is not named as made by the accept blocks
+  the undo. One transaction; audit entry inbound_accept_undone with ids only.
+  Accepting again afterwards works.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.
@@ -1264,6 +1279,14 @@ accuracy raises an alert and can be paused.
   counted as human decisions in the accuracy metrics (HIL-10), and an undo
   counts as an override. After three undos the system suggests switching it
   off. The overview shows a banner with today's count while it is on.
+- HIL-12 **Discard a draft.** [added, 27 Dec 2026] Beside "Approve and send"
+  under "Awaiting approval", "Verwerfen" / "Discard" asks first and says that
+  nothing will be sent. Only a draft that is not approved, scheduled or sent;
+  safe against a second click and against an approval at the same moment
+  (exactly one wins). The row is kept as discarded with who and when; it leaves
+  the list and the count and can never be sent, by the autopilot either, and
+  the autopilot does not draft a first message again for that person. Audit:
+  message id, candidate id and kind only.
 - HIL-10 **Every human input is memorised** and taken into account in future
   classifications and suggestions: confirmations, edits (with the size of the
   change), corrections of a class, rejections and postponements, with the
