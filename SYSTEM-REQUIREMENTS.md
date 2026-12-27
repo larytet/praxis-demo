@@ -1176,8 +1176,9 @@ more frequent than outbound search. It is not confirmed with the owner.
   Google "G" right beside the pencil: a link in a new tab without a referrer to
   a search for "name" OR "email" OR "phone", the phone both as +49… and 0…,
   with the corrected values where there are some, empty parts left out and
-  quotes removed. The coloured G for light themes and a light one for dark
-  themes, both inline SVG and switched by the theme's mode like the logo;
+  quotes removed. The coloured G for light themes; for dark themes the same
+  four colours a little brighter [changed, 27 Dec 2026], each at least 3:1
+  against the button background, also on hover and focus; both inline SVG and switched by the theme's mode like the logo;
   nothing is loaded from Google and no request goes there before the click.
   Tooltip "Bei Google suchen" / "Search in Google", plus that the name, email
   and phone go to Google. The link on the name keeps its own, narrower search.

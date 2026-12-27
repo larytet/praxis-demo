@@ -1538,6 +1538,16 @@ test('APP-62 the Google G beside the pencil (INB-21): name OR email OR phone (+4
     await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
     await expect(page.locator(`#applications tr[data-app="${id}"] a.gsearch svg:visible`)).toHaveCount(1);
     await expect(page.locator(`#applications tr[data-app="${id}"] a.gsearch svg.${mode === 'dark' ? 'g-d' : 'g-l'}`)).toBeVisible();
+    // fix 35: the visible G has four different colours, never white, each at least 3:1 against the button, plain and on hover
+    const fills: string[] = await g.locator('svg:visible path').evaluateAll((ps) => ps.map((p) => p.getAttribute('fill')!.toLowerCase()));
+    expect(new Set(fills).size, t).toBe(4);
+    for (const f of fills) expect(f, t).not.toMatch(/^#f[0-9a-f]f[0-9a-f]f[0-9a-f]$|^#fff(fff)?$/);
+    if (mode === 'dark') expect(fills, t).toEqual(['#ff7369', '#7baaf7', '#fdd663', '#5bb974']);
+    else expect(fills, t).toEqual(['#ea4335', '#4285f4', '#fbbc05', '#34a853']);
+    const bgs: string[] = await g.evaluate((el) => { const cs = getComputedStyle(document.documentElement); return [cs.getPropertyValue('--panel'), cs.getPropertyValue('--panel2')].map((x) => x.trim()); });
+    const lum = (hx: string) => { const c = [1, 3, 5].map((i) => parseInt(hx.replace('#', '').padEnd(6, '0').slice(i - 1, i + 1), 16) / 255).map((x) => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const cr = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    if (mode === 'dark') for (const f of fills) for (const b of bgs) expect(cr(f, b), `${t} ${f} on ${b}`).toBeGreaterThanOrEqual(3);
   }
   expect(google).toEqual([]);
   await page.locator(`#applications tr[data-app="${id}"] a.gsearch`).hover(); await expect(page.locator('#tipbox')).toContainText('gehen an Google');

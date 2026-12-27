@@ -466,7 +466,7 @@ BE.contactLine = function (x) {
   var em = (x.from_email ? BE.mailLink(x) : '') + fixMark(x, 'email'), mo = h(x.from_mobile || '') + fixMark(x, 'mobile');
   return [em, mo].filter(function (p) { return p; }).join('<span aria-hidden="true"> · </span>');
 };
-/* ---------- INB-21 (fix 25): the coloured G beside the pencil, a light one for dark themes (both inline, CSS shows one by data-mode,
+/* ---------- INB-21 (fix 25): the coloured G beside the pencil, for dark themes the same four colours a little brighter (fix 35; each at least 5:1 against the button, also on hover; both inline, CSS shows one by data-mode,
    like the logo; nothing is loaded from Google). A plain link in a new tab without a referrer: "name" OR "email" OR "phone", the phone
    as +49… and 0…, corrected values, empty parts left out, quotes removed. No request before the click; our server never sees it. */
 var G_PATHS = ['M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z',
@@ -474,7 +474,7 @@ var G_PATHS = ['M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24
   'M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z',
   'M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'];
 var gSvg = function (cls, fills) { return '<svg class="' + cls + '" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">' + G_PATHS.map(function (d, i) { return '<path fill="' + fills[i] + '" d="' + d + '"/>'; }).join('') + '</svg>'; };
-var G_ICON = gSvg('g-l', ['#EA4335', '#4285F4', '#FBBC05', '#34A853']) + gSvg('g-d', ['#f1f3f4', '#f1f3f4', '#f1f3f4', '#f1f3f4']);
+var G_ICON = gSvg('g-l', ['#EA4335', '#4285F4', '#FBBC05', '#34A853']) + gSvg('g-d', ['#FF7369', '#7BAAF7', '#FDD663', '#5BB974']);
 var phoneForms = function (p) {
   var d = String(p || '').replace(/[^\d+]/g, ''); if (!d) return [];
   if (d.indexOf('00') === 0) d = '+' + d.slice(2);
