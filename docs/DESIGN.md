@@ -231,3 +231,19 @@ finally counts every row that still points at the candidate in any table with a 
 table nobody named rolls it back. Message rows of an undone accept stay as a record with `candidate_id=0` and no text, because
 candidate ids can be given again. New columns `message.discarded_by` and `discarded_at` are additive (OPS-2a): no new schema
 version, and older builds still open the file.
+
+### Smart Google search (INB-22)
+- `backend/smart.go`: `POST /api/applications/:id/smart-search` and `PUT /api/applications/:id/comment`. The search builds its own
+  request (the web search tool, `allowed_callers: ["direct"]` so the answer holds plain result blocks) and sends it through `aiOnce`,
+  so each request is reserved against the monthly limit first and settled with the provider's usage, searches included. `aiOnce` now
+  returns the raw content blocks and the search count; a `pause_turn` leg is settled as "paused" and the caller sends the blocks back
+  unchanged (at most three requests). A per-application flag under `smartMu` refuses a second search while one runs.
+- Checks on our side, after the answer: the JSON is taken from the final text; a point stays only when its address is among the
+  `web_search_result` addresses or `web_search_result_location` citations of this search, is http(s), not a blocked site, and names
+  none of the topics that are never shown (whole words, so compounds like "Kinderärztin" stay). `town_seen` and `prof_seen` are
+  computed here, not taken from the model, for the name-sharing note.
+- The comment is three additive columns on `inbound` (`comment`, `comment_by`, `comment_at`): the application row survives accept and
+  undo accept, `SELECT *` puts it in the export, erasing a person deletes the row, and the retention purge clears it. Its audit
+  detail uses the key "application", so it never counts as work on the person that would block an undo.
+- The simulator answers `TASK:smartsearch` in the documented block shapes with fault modes for each test case.
+

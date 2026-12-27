@@ -18,6 +18,8 @@ type App struct {
 	reserveMu sync.Mutex     // the budget and daily-limit checks and the reservation row are one step: concurrent calls must not all pass the check
 	msgMu     sync.Mutex     // MSG-8: approving, discarding and undoing an accept decide about a draft one at a time
 	msgBusy   map[int64]bool // drafts being sent right now (claimed by an approval): no discard, no undo meanwhile
+	smartMu   sync.Mutex     // INB-22: one smart search per application at a time (a double click makes one request)
+	smartBusy map[int64]bool
 	db        *sql.DB
 	clock     *Clock
 	adapters  *Adapters
@@ -269,7 +271,7 @@ func (a *App) metered(ctx context.Context, integration, ref string, qty float64,
 
 // After a crash: reserved rows without a done/failed event are marked unknown (USE-6).
 func (a *App) reconcile() int {
-	rows := a.all("SELECT u.id FROM usage u WHERE NOT EXISTS (SELECT 1 FROM usage_event e WHERE e.usage_id=u.id AND e.state IN ('done','failed','unknown'))")
+	rows := a.all("SELECT u.id FROM usage u WHERE NOT EXISTS (SELECT 1 FROM usage_event e WHERE e.usage_id=u.id AND e.state IN ('done','failed','unknown','paused'))")
 	for _, r := range rows {
 		a.run("INSERT INTO usage_event(usage_id,state,detail,created_at) VALUES (?,?,?,?)", num(r, "id"), "unknown", "reconciled after restart", a.clock.ISO())
 	}

@@ -219,6 +219,9 @@ var additive = []struct{ table, column, decl string }{
 	{"message", "discarded_at", "TEXT"},
 	{"inbound", "mail_opened_at", "TEXT"}, // INB-20: when a person last opened Gmail (or the mail program) for this applicant; nothing was sent
 	{"inbound", "mail_opened_how", "TEXT"},
+	{"inbound", "comment", "TEXT"}, // INB-22: a comment a person wrote or saved from the smart search; kept with the application through accept and undo
+	{"inbound", "comment_by", "TEXT"},
+	{"inbound", "comment_at", "TEXT"},
 }
 
 // indexes on additive columns, made after the columns exist

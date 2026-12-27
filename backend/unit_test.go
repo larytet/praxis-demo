@@ -633,3 +633,34 @@ func TestUndoAcceptSchema(t *testing.T) {
 		t.Errorf("sent thank-you: blockers %v", bl)
 	}
 }
+
+// INB-22: what the smart search never shows, which links it keeps, and how it finds the JSON in the answer
+func TestSmartFilters(t *testing.T) {
+	for _, s := range []string{"Ist verheiratet.", "Hat zwei Kinder", "Sie ist 45 Jahre alt", "born in 1980", "Mitglied einer Partei", "Foto auf der Seite", "is 40 years old"} {
+		if !smartTouchy(s) {
+			t.Errorf("not caught: %q", s)
+		}
+	}
+	for _, s := range []string{"Kinderärztin in Neuss", "Arbeitet im Krankenhaus Nord", "Fachärztin für Allgemeinmedizin", "Publikation zur Versorgung", "Gesundheitszentrum Süd"} {
+		if smartTouchy(s) {
+			t.Errorf("wrongly dropped: %q", s)
+		}
+	}
+	for in, want := range map[string]string{"https://praxis.example/team": "https://praxis.example/team", "http://a.example/x?y=1": "http://a.example/x?y=1",
+		"javascript:alert(1)": "", "data:text/html,x": "", "https://www.facebook.com/p": "", "https://m.instagram.com/x": "", "ftp://a.example/": "",
+		"https://user:pw@a.example/": "", "/relative": "", "https://x.com/a": "", "https://linkedin.com/in/a": "https://linkedin.com/in/a"} {
+		if got := smartURL(in); got != want {
+			t.Errorf("smartURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+	pts, note, ask, ok := smartParse(`Ich suche zuerst. {"points":[{"text":"A","url":"https://a.example/"}],"note":"n","ask":["q"]} Ende`)
+	if !ok || len(pts) != 1 || pts[0].URL != "https://a.example/" || note != "n" || len(ask) != 1 {
+		t.Errorf("smartParse: %v %q %v %v", pts, note, ask, ok)
+	}
+	if _, _, _, ok := smartParse("kein JSON"); ok {
+		t.Error("smartParse accepted text without JSON")
+	}
+	if got := smartClean("a\nb\t\u0007c  d", 100); got != "a b c d" {
+		t.Errorf("smartClean: %q", got)
+	}
+}

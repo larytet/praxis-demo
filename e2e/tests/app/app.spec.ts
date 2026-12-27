@@ -1,7 +1,7 @@
 // Phase C: the backend-connected UI (app/) against the real backend, simulators and GreenMail.
 import { test, expect, Page } from '@playwright/test';
 import { LOGO_WIDE, LOGO_SQUARE } from '../backend/logos';
-import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog, simBase, aiOn, AI_KEY } from '../backend/helpers';
+import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog, simBase, aiOn, AI_KEY, simFault } from '../backend/helpers';
 
 const URL = '/app/';
 const go = async (page: Page, v: string) => { await page.locator(`nav [data-v="${v}"]`).click(); await page.waitForLoadState('networkidle'); };   // wait for the refresh a page change starts, so it cannot redraw under a click
@@ -1611,4 +1611,102 @@ test('APP-63 the address opens Gmail with a draft (INB-20): to, subject, text wi
   await open(page, OWNER, 'en'); await go(page, 'replies');
   await expect(page.locator(`#applications tr[data-app="${id}"] .nomail`)).toHaveAttribute('data-tip', 'On the do-not-contact list: no link to write.');
   await expect(page.locator(`[data-mailmark="${id}"]`)).toContainText('Gmail opened on');
+});
+
+test('APP-64 Smart Google search on Replies (INB-22): beside the G with its own name, an honest tooltip with the cost, focusable but inert when the AI is off; one click, escaped points with links and "not confirmed", the name-sharing note, remove a point, Esc and focus, nothing saved without Save @p1', async ({ page, request }) => {
+  const id = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Smart', from_email: 'smartui@mail.example', from_mobile: '0171 5550170' })).json.id;
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  const btn = page.locator(`#applications tr[data-app="${id}"] [data-a="bSmartGo"]`);
+  await expect(btn).toHaveAttribute('aria-label', 'Smart-Google-Suche');
+  await expect(page.locator(`#applications tr[data-app="${id}"] a.gsearch + [data-a="bSmartGo"]`)).toHaveCount(1);   // right beside the plain G
+  await expect(btn).toHaveAttribute('aria-disabled', 'true');                                                      // the AI is off
+  await expect(btn).toHaveAttribute('aria-description', /Claude sucht im Web und schlägt einen Kommentar vor.*Name, Beruf und Ort gehen an Claude.*Etwa \d+,\d\d \$ je Klick.*KI ist ausgeschaltet/);
+  await btn.focus(); await expect(btn).toBeFocused();
+  await btn.click({ force: true }); await expect(page.locator('tr[data-smart]')).toHaveCount(0);
+  expect((await simLog(request, 'llm')).length).toBe(0);
+  await aiOn(request); await page.reload(); await page.waitForLoadState('networkidle'); await go(page, 'replies');
+  await expect(btn).not.toHaveAttribute('aria-disabled', 'true');
+  // script text from a web page stays text
+  await simFault(request, 'llm', 'smart_script');
+  await btn.dblclick();
+  const panel = page.locator(`tr[data-smart="${id}"]`);
+  await expect(panel.locator('input.smartpt')).toHaveCount(3);
+  expect((await simLog(request, 'llm')).filter((r: any) => /TASK:smartsearch/.test(r.body.system)).length).toBe(1);   // a double click: one request
+  expect(await page.evaluate(() => (window as any).__xss)).toBeUndefined();
+  await expect(panel.locator('script, img')).toHaveCount(0);
+  await expect(panel.locator('input.smartpt').first()).toHaveValue(/<script>window.__xss=2<\/script> Teamseite/);
+  await expect(panel.locator('input.smartpt').first()).toBeFocused();
+  await expect(panel).toContainText('Gleicher Name heißt nicht gleiche Person.');
+  await expect(panel).toContainText('Dafür spricht: Beruf in');
+  await expect(panel.locator('.tag', { hasText: 'nicht bestätigt' })).toHaveCount(3);
+  const links = panel.locator('a[href]');
+  await expect(links).toHaveCount(3);
+  for (let i = 0; i < 3; i++) {
+    await expect(links.nth(i)).toHaveAttribute('href', /^https:\/\//); await expect(links.nth(i)).toHaveAttribute('target', '_blank');
+    await expect(links.nth(i)).toHaveAttribute('rel', 'noopener noreferrer'); await expect(links.nth(i)).toHaveAttribute('referrerpolicy', 'no-referrer');
+  }
+  await expect(panel.locator('[data-smart-cost]')).toContainText(/Kosten: \d+,\d+ \$ · 2 Suchen/);
+  // remove a point; Esc from a point closes without saving and puts focus back on the button
+  await panel.locator('[data-a="bSmartDel"][data-i="1"]').click();
+  await expect(panel.locator('input.smartpt')).toHaveCount(2);
+  await panel.locator('input.smartpt').first().focus(); await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0); await expect(btn).toBeFocused();
+  expect(((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === id).comment).toBeNull();
+  // again, edit a point and save: the comment holds the edited points, marked not confirmed
+  await simFault(request, 'llm', 'off');
+  await btn.click();
+  await expect(panel.locator('input.smartpt')).toHaveCount(3);
+  await panel.locator('input.smartpt').nth(2).fill('Eigene Notiz zum dritten Punkt');
+  await panel.locator('[data-a="bSmartSave"]').click();
+  await expect(panel).toHaveCount(0);
+  const c = ((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === id).comment;
+  expect(c).toMatch(/^Smart-Google-Suche, .* \(nicht bestätigt\):\n- Arbeitet laut Teamseite/);
+  expect(c).toContain('- Eigene Notiz zum dritten Punkt (https://publikationen-beispiel.example/');
+  await expect(page.locator(`tr[data-app="${id}"] .appcmt`)).toContainText('Eigene Notiz zum dritten Punkt');
+  expect(((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === id).state).toBe('new');   // nothing else changed
+});
+
+test('APP-65 Smart Google search: only a name gives "Not enough information" with questions and no request; the comment field saves only on Save and Esc cancels @p1', async ({ page, request }) => {
+  await aiOn(request);
+  const id = (await call(request, 'POST', '/api/applications/inbound', { text: 'Hello, I am interested.', from_name: 'Only Name', from_email: 'onlyname@mail.example', from_mobile: '0171 5550171' })).json.id;
+  const n0 = (await simLog(request, 'llm')).length;
+  await open(page, OWNER, 'en'); await go(page, 'replies');
+  await page.locator(`#applications tr[data-app="${id}"] [data-a="bSmartGo"]`).click();
+  const panel = page.locator(`tr[data-smart="${id}"]`);
+  await expect(panel).toContainText('Not enough information');
+  await expect(panel.locator('li')).toContainText([/profession/, /town/, /CV/]);
+  await expect(panel.locator('[data-a="bSmartSave"]')).toHaveCount(0);
+  expect((await simLog(request, 'llm')).length).toBe(n0);
+  await panel.locator('[data-a="bSmartNo"]').click(); await expect(panel).toHaveCount(0);
+  // the comment form
+  const edit = page.locator(`#applications tr[data-app="${id}"] [data-a="bCmtEdit"]`);
+  await edit.click();
+  const ta = page.locator(`#cmt-${id}`); await expect(ta).toBeFocused();
+  await ta.fill('Not saved'); await page.keyboard.press('Escape');
+  await expect(ta).toHaveCount(0); await expect(edit).toBeFocused();
+  await edit.click(); await ta.fill('Not saved either'); await page.locator('[data-a="bCmtNo"]').click();
+  await expect(ta).toHaveCount(0); await expect(edit).toBeFocused();
+  expect(((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === id).comment).toBeNull();
+  await edit.click(); await ta.fill('Call back on Monday'); await page.locator('[data-a="bCmtSave"]').click();
+  await expect(page.locator(`tr[data-app="${id}"] .appcmt`)).toContainText('Call back on Monday');
+  expect(((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === id).comment).toBe('Call back on Monday');
+});
+
+test('APP-66 every action name is registered once: a second RM.ACT or RM.CHG of the same name would replace the first (the bUndo bug), except the deliberate overrides of the mock @p1', async ({ request }) => {
+  // the scripts the app really serves, in the order of its page
+  const html = await (await request.get(URL)).text();
+  const files = [...html.matchAll(/<script[^>]+src="([^"]+\.js)[^"]*"/g)].map((m) => m[1]);
+  expect(files.length).toBeGreaterThan(5);
+  const seen: Record<string, string[]> = {};
+  for (const f of files) {
+    const res = await request.get(new globalThis.URL(f, 'http://x' + URL).pathname); expect(res.status(), f).toBe(200);
+    const src = await res.text();
+    for (const m of src.matchAll(/RM\.(ACT|CHG)\.([A-Za-z0-9_]+)\s*=(?!=)/g)) (seen[m[1] + '.' + m[2]] = seen[m[1] + '.' + m[2]] || []).push(f);
+  }
+  // the app replaces these three mock actions on purpose (backend.js wraps nav; the side panel and the kill switch behave differently)
+  const ALLOWED = ['ACT.apToggle', 'ACT.nav', 'ACT.toggleSide'];
+  const twice = Object.keys(seen).filter((k) => seen[k].length > 1 && !ALLOWED.includes(k)).map((k) => k + ' in ' + seen[k].join(', '));
+  expect(twice).toEqual([]);
+  for (const k of ALLOWED) expect(seen[k], k).toHaveLength(2);                                // the allowed ones stay exactly two
+  expect(Object.keys(seen).length).toBeGreaterThan(200);                                       // the scan found the actions
 });

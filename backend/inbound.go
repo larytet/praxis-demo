@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -278,6 +279,8 @@ func (a *App) inboundView(r Row) Row {
 		out["wa_number"] = n
 	}
 	out["lang"] = detectLang(str(out, "text"))
+	// INB-22: whether the smart search can act for this row, why not, and its rough cost before the click
+	out["smart_why"], out["smart_est_cents"] = a.smartWhy(out), math.Round(a.smartEst()*100)/100
 	return out
 }
 
@@ -465,7 +468,7 @@ func (a *App) inboundTimers() {
 func (a *App) inboundRetention() int {
 	cut := iso(a.clock.Now().AddDate(0, -a.retentionMonths(), 0))
 	a.run("DELETE FROM inbound_fix WHERE inbound_id IN (SELECT id FROM inbound WHERE state='dismissed' AND decided_at<=?)", cut)
-	n := int(a.changes("UPDATE inbound SET state='purged', text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='', rki_status=NULL, rki_status_type=NULL, rki_status_at=NULL WHERE state='dismissed' AND decided_at<=?", cut))
+	n := int(a.changes("UPDATE inbound SET state='purged', text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='', comment=NULL, comment_by=NULL, comment_at=NULL, rki_status=NULL, rki_status_type=NULL, rki_status_at=NULL WHERE state='dismissed' AND decided_at<=?", cut))
 	if n > 0 {
 		a.audit("system:retention", "inbound_purged", Row{"count": n})
 	}

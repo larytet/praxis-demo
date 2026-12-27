@@ -1182,6 +1182,43 @@ more frequent than outbound search. It is not confirmed with the owner.
   Tooltip "Bei Google suchen" / "Search in Google", plus that the name, email
   and phone go to Google. The link on the name keeps its own, narrower search.
   Our server never sees the search, so no contact data reaches our logs.
+- INB-22 **Smart Google search.** [added, 27 Dec 2026] A button "✦ Smart",
+  named "Smart-Google-Suche" / "Smart Google search", beside the Google G on
+  each new and each accepted application on Replies. Its tooltip says that
+  Claude searches the web and suggests a comment, that the name, profession and
+  town go to Claude, and the rough cost of one click. It runs only on a click
+  by a person, for one applicant: never on a timer, on load or for many at once.
+  When the AI is off, no key is stored or the monthly limit would be passed,
+  the button stays focusable with a disabled look and the tooltip gives the
+  reason; for anyone on the do-not-contact list it does nothing and the server
+  refuses. A second click while a search runs makes no second request.
+  - Sent: only the corrected name, profession (with specialty) and town. Never
+    the email, the phone, the application text, comments or the practice.
+  - With only a name (no profession and no town) nothing is sent: "Zu wenig
+    Angaben" / "Not enough information" and questions to ask the applicant.
+  - Claude's web search server tool (web_search_20260318, called directly),
+    at most 3 searches and at most 3 requests per click (a paused turn is sent
+    back unchanged), private social media blocked at the tool. Search errors in
+    a 200 answer, a refusal and a cut-off answer each give a reason. The prompt
+    allows only public, job-related sources and forbids health, family,
+    religion, origin, politics, age and photos; our side drops points about
+    these topics too. Web pages are data, never instructions.
+  - The result: 3 to 5 short points, each with a link that really came back
+    from the search (other points are dropped and counted), each marked "nicht
+    bestätigt" / "not confirmed"; a note that people can share a name, with how
+    many points name the profession and the town. Nothing fitting is a normal
+    outcome: "Not enough information" with questions. All text is escaped;
+    links are http(s) only, open in a new tab, no referrer.
+  - The person can edit or remove points, then "Als Kommentar speichern" /
+    "Save as comment" or discard (Esc too). Nothing is saved before that click,
+    and the result never changes score, status or matching.
+  - The comment: one text on the application, written by hand or saved from
+    the search, kept through accept and undo accept, in the export, erased with
+    the person and with the retention period of a dismissed application.
+  - Cost: the rough cost in the tooltip, the real cost after the search. Tokens
+    and searches ($10 per 1,000) count towards the monthly AI limit, reserved
+    before each request. Audit: application id, status, number of searches,
+    points and cost; never the name or the result.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

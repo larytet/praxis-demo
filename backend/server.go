@@ -660,6 +660,7 @@ func (a *App) routes() []route {
 	rs = append(rs, a.routesWebSearch()...)
 	rs = append(rs, a.routesAI()...)
 	rs = append(rs, a.routesUndo()...)
+	rs = append(rs, a.routesSmart()...)
 	rs = append(rs, a.routesPool()...)
 	rs = append(rs, a.routesDup()...)
 	rs = append(rs, a.routesProfile()...)

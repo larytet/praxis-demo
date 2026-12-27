@@ -307,3 +307,10 @@ html[data-mode=dark] a.brandlink img.lg-both{background:#f6f7f9;border-radius:6p
 .btn.gsearch{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:2px 4px;vertical-align:middle}
 html[data-mode=dark] .gsearch svg.g-l{display:none}
 html:not([data-mode=dark]) .gsearch svg.g-d{display:none}
+/* INB-22: the Smart Google search button, its panel and the comment */
+.btn.smartbtn{min-height:24px;padding:2px 6px;vertical-align:middle;font-weight:600}
+.btn.smartbtn[aria-busy="true"]{cursor:progress}
+.smartpts{margin:6px 0 6px 18px;padding:0}
+.smartpts li{margin:4px 0}
+.smartpts input.smartpt{width:min(42em,100%)}
+.appcmt .cmttext{white-space:pre-wrap;overflow-wrap:anywhere}

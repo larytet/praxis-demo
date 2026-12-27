@@ -554,6 +554,110 @@ RM.ACT.bMailGo = function (el) {
   var s = BE.senderById(w.sender); mailGo(BE.mailUrl(x, mailDefaultText(x, s))); BE.mailOpen = null; mailDone(x, s); RM.render();
 };
 RM.ACT.bMailNo = function (el) { BE.mailOpen = null; RM.render(); var b = document.querySelector('#applications a.mailopen[data-id="' + el.dataset.id + '"]'); if (b) b.focus(); };
+/* ---------- INB-22 (fix 29): Smart Google search. One click by a person on one applicant: Claude searches the web and suggests points for
+   the comment. Only the corrected name, profession and town go to Claude. Nothing is saved until "Save as comment"; the result never
+   changes score, status or matching. Every text from the web is escaped; links only http(s), a new tab, no referrer. The button stays
+   focusable when it cannot act (aria-disabled) so its tooltip says why; on the do-not-contact list it does nothing. */
+BE.smart = null;   // {id, busy, res, err}: one panel at a time
+var SMART_WHY = { dnc: ['Auf der Nicht-kontaktieren-Liste: keine Suche.', 'On the do-not-contact list: no search.'], ai_off: ['Nicht verfügbar: die KI ist ausgeschaltet (Einstellungen, KI).', 'Not available: the AI is switched off (Settings, AI).'],
+  no_key: ['Nicht verfügbar: kein Claude-Schlüssel hinterlegt.', 'Not available: no Claude key stored.'], limit: ['Nicht verfügbar: das Monatslimit der KI ist erreicht.', "Not available: the AI's monthly limit is reached."] };
+var SMART_ERR = { refused: ['Claude hat die Suche abgelehnt.', 'Claude declined the search.'], cut_off: ['Die Antwort wurde abgeschnitten.', 'The answer was cut off.'],
+  incomplete: ['Die Suche wurde nicht fertig.', 'The search did not finish.'], unreadable: ['Die Antwort war nicht lesbar.', 'The answer could not be read.'],
+  search_failed: ['Die Websuche ist fehlgeschlagen.', 'The web search failed.'], limit_reached: ['Das Monatslimit der KI ist erreicht.', "The AI's monthly limit is reached."],
+  ai_off: SMART_WHY.ai_off, no_key: SMART_WHY.no_key };
+var smartLabel = function () { return L('Smart-Google-Suche', 'Smart Google search'); };
+BE.smartBtn = function (x) {
+  var why = x.smart_why || '', busy = BE.smart && BE.smart.id === x.id && BE.smart.busy;
+  var tip = smartLabel() + ': ' + L('Claude sucht im Web und schlägt einen Kommentar vor. Name, Beruf und Ort gehen an Claude, nicht E-Mail, Telefon oder Bewerbungstext. Etwa ', 'Claude searches the web and suggests a comment. The name, profession and town go to Claude, not the email, phone or application text. About ') +
+    usd(x.smart_est_cents || 0, 2) + L(' je Klick. Gespeichert wird nichts ohne Ihren Klick.', ' per click. Nothing is saved without your click.') + (why ? ' ' + L(SMART_WHY[why][0], SMART_WHY[why][1]) : '');
+  return '<button type="button" class="btn sm ghost smartbtn" data-a="bSmartGo" data-id="' + x.id + '" aria-label="' + h(smartLabel()) + '"' + (why || busy ? ' aria-disabled="true"' : '') + (busy ? ' aria-busy="true"' : '') +
+    ' title="' + h(tip) + '"><span aria-hidden="true">✦</span> Smart</button>';
+};
+var smartFind = function (id) { return (BE.apps || []).concat(BE.appsAcc || []).filter(function (q) { return q.id === id; })[0]; };
+var smartFocusBtn = function (id) { var b = document.querySelector('#app [data-a="bSmartGo"][data-id="' + id + '"]'); if (b) b.focus(); };
+var safeUrl = function (u) { return /^https?:\/\//i.test(String(u || '')) ? String(u) : ''; };
+BE.smartPanel = function (x, cols) {
+  var s = BE.smart; if (!s || s.id !== x.id) return '';
+  var r = s.res, body = '';
+  if (s.busy) body = '<p role="status" class="small">' + L('Claude sucht im Web …', 'Claude is searching the web …') + '</p>';
+  else if (s.err) body = '<p role="status" class="note warn small">' + h(s.err) + '</p>';
+  else if (r && r.status === 'ok') {
+    var n = r.points.length, prof = r.points.filter(function (p) { return p.prof_seen; }).length, town = r.points.filter(function (p) { return p.town_seen; }).length;
+    var neither = r.points.filter(function (p) { return !p.prof_seen && !p.town_seen; }).length;
+    body = '<div class="note warn small" data-smart-match>' + '<b>' + L('Gleicher Name heißt nicht gleiche Person.', 'The same name does not mean the same person.') + '</b> ' +
+      L('Dafür spricht: Beruf in ', 'For a match: profession in ') + prof + L(' von ', ' of ') + n + L(' Punkten, Ort in ', ' points, town in ') + town + '. ' +
+      (neither ? L('Dagegen: ', 'Against: ') + neither + L(' Punkte nennen weder Beruf noch Ort.', ' points name neither profession nor town.') : '') +
+      (r.note ? '<div>' + L('Claude: ', 'Claude: ') + h(r.note) + '</div>' : '') + '</div>' +
+      '<ol class="smartpts">' + r.points.map(function (p, i) {
+        var u = safeUrl(p.url);
+        return '<li data-pt="' + i + '"><input type="text" class="smartpt" data-i="' + i + '" value="' + h(p.text) + '" aria-label="' + h(L('Punkt ', 'Point ') + (i + 1)) + '"> ' +
+          U.tag(L('nicht bestätigt', 'not confirmed'), 'warn') + ' ' + (u ? '<a href="' + h(u) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="small">' + h(p.title || L('Quelle', 'Source')) + '</a> ' : '') +
+          '<button type="button" class="btn sm ghost" data-a="bSmartDel" data-i="' + i + '" aria-label="' + h(L('Punkt ' + (i + 1) + ' entfernen', 'Remove point ' + (i + 1))) + '">✕</button></li>';
+      }).join('') + '</ol>';
+  } else if (r) {
+    body = '<p class="small"><b>' + L('Zu wenig Angaben', 'Not enough information') + '</b> – ' + (r.status === 'too_little' ? L('mit nur einem Namen findet die Suche vor allem Namensvettern; es wurde nichts gesucht und nichts berechnet.', 'with only a name the search finds mostly namesakes; nothing was searched or charged.') : L('nichts Passendes gefunden.', 'nothing fitting was found.')) + '</p>' +
+      (r.ask && r.ask.length ? '<p class="small">' + L('Fragen Sie die Person zum Beispiel:', 'You could ask the person, for example:') + '</p><ul class="small">' + r.ask.map(function (q) { return '<li>' + h(q) + '</li>'; }).join('') + '</ul>' : '');
+  }
+  var cost = r && !s.busy && r.status !== 'too_little' ? '<p class="small muted" data-smart-cost>' + L('Kosten: ', 'Cost: ') + usd(r.cost_cents || 0) + ' · ' + (r.searches || 0) + L(' Suchen', ' searches') +
+    (r.dropped ? ' · ' + r.dropped + L(' Punkte ohne passenden Link oder mit Themen, die nie gezeigt werden, weggelassen', ' points left out: no link from the search, or a topic that is never shown') : '') +
+    (r.search_errors && r.search_errors.length ? ' · ' + L('Suchfehler: ', 'search errors: ') + h(r.search_errors.join(', ')) : '') + '</p>' : '';
+  var can = r && r.status === 'ok' && r.points.length && !s.busy;
+  return '<tr class="confirmrow" data-smart="' + x.id + '"><td colspan="' + (cols || 6) + '"><div class="note" role="group" aria-labelledby="smart-t-' + x.id + '"><b id="smart-t-' + x.id + '" tabindex="-1">' + h(smartLabel()) + ': ' + L('Vorschlag für den Kommentar', 'suggestion for the comment') + '</b>' +
+    body + cost + '<div class="row" style="margin-top:6px">' + (can ? U.btn(L('Als Kommentar speichern', 'Save as comment'), 'bSmartSave', { id: x.id }, 'sm pri') + ' ' : '') + U.btn(can ? L('Verwerfen', 'Discard') : L('Schließen', 'Close'), 'bSmartNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>';
+};
+RM.ACT.bSmartGo = function (el) {
+  if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return;   // the tooltip says why; a running search is not started twice
+  var id = +el.dataset.id; if (BE.smart && BE.smart.busy) return;
+  BE.smart = { id: id, busy: true }; RM.render();
+  var t = document.getElementById('smart-t-' + id); if (t) t.focus();
+  BE.api('POST', '/api/applications/' + id + '/smart-search', { lang: RM.S && RM.S.lang === 'en' ? 'en' : 'de' }).then(function (r) {
+    if (!BE.smart || BE.smart.id !== id) return;
+    var e = SMART_ERR[r.status], known = r.status === 'ok' || r.status === 'nothing' || r.status === 'too_little';
+    BE.smart = { id: id, busy: false, res: r, err: known ? '' : e ? L(e[0], e[1]) : L('Keine verwertbare Antwort: ', 'No usable answer: ') + r.status };
+    RM.render(); var f = document.querySelector('tr[data-smart="' + id + '"] input.smartpt') || document.getElementById('smart-t-' + id); if (f) f.focus();
+  }).catch(function (e) { if (BE.smart && BE.smart.id === id) { BE.smart = { id: id, busy: false, err: e.message }; RM.render(); var t2 = document.getElementById('smart-t-' + id); if (t2) t2.focus(); } });
+};
+var smartReadInputs = function () {
+  var s = BE.smart; if (!s || !s.res) return;
+  document.querySelectorAll('tr[data-smart="' + s.id + '"] input.smartpt').forEach(function (inp) { var p = s.res.points[+inp.dataset.i]; if (p) p.text = inp.value; });
+};
+RM.ACT.bSmartDel = function (el) {
+  var s = BE.smart; if (!s || !s.res) return; smartReadInputs();
+  var i = +el.dataset.i; s.res.points.splice(i, 1); RM.render();
+  var f = document.querySelector('tr[data-smart="' + s.id + '"] input.smartpt[data-i="' + Math.min(i, s.res.points.length - 1) + '"]') || document.getElementById('smart-t-' + s.id); if (f) f.focus();
+};
+RM.ACT.bSmartNo = function () { var s = BE.smart; BE.smart = null; RM.render(); if (s) smartFocusBtn(s.id); };
+RM.ACT.bSmartSave = function (el) {
+  var s = BE.smart; if (!s || !s.res || s.saving) return; smartReadInputs();
+  var x = smartFind(s.id), pts = s.res.points.filter(function (p) { return String(p.text || '').trim(); });
+  if (!pts.length) return RM.toast('warn', L('Keine Punkte übrig', 'No points left'));
+  var block = L('Smart-Google-Suche, ', 'Smart Google search, ') + RM.fmtDT(new Date().toISOString()) + L(' (nicht bestätigt):', ' (not confirmed):') + '\n' + pts.map(function (p) { return '- ' + String(p.text).trim() + (safeUrl(p.url) ? ' (' + p.url + ')' : ''); }).join('\n');
+  var old = x && x.comment ? String(x.comment).trim() : '';
+  s.saving = true;
+  BE.api('PUT', '/api/applications/' + s.id + '/comment', { comment: (old ? old + '\n\n' : '') + block, from_smart: true }).then(function (r) {
+    BE.smart = null; if (x) { x.comment = r.comment; x.comment_at = r.comment_at; } RM.toast('ok', L('Als Kommentar gespeichert', 'Saved as comment')); RM.render(); smartFocusBtn(r.id);
+  }).catch(function (e) { s.saving = false; RM.toast('bad', e.message); });
+};
+// the comment on an application: shown in the row, edited in a small form; saved only by the Save click
+BE.cmtEdit = null;
+BE.cmtLine = function (x) {
+  return (x.comment ? '<div class="small appcmt" data-cmt="' + x.id + '"><b>' + L('Kommentar: ', 'Comment: ') + '</b><span class="cmttext">' + h(x.comment) + '</span></div>' : '') +
+    '<button type="button" class="btn sm ghost" data-a="bCmtEdit" data-id="' + x.id + '" title="' + h(L('Einen eigenen Kommentar schreiben oder ändern. Er bleibt bei der Bewerbung, auch nach der Übernahme.', 'Write or change a comment of your own. It stays with the application, also after the accept.')) + '">' + (x.comment ? L('Kommentar ändern', 'Edit comment') : L('Kommentar', 'Comment')) + '</button>';
+};
+BE.cmtPanel = function (x, cols) {
+  if (BE.cmtEdit !== x.id) return '';
+  return '<tr class="confirmrow" data-cmt-edit="' + x.id + '"><td colspan="' + (cols || 6) + '"><label for="cmt-' + x.id + '" class="small"><b>' + L('Kommentar', 'Comment') + '</b></label><textarea id="cmt-' + x.id + '" rows="4" style="width:100%" maxlength="4000">' + h(x.comment || '') + '</textarea>' +
+    '<div class="row">' + U.btn(L('Speichern', 'Save'), 'bCmtSave', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bCmtNo', { id: x.id }, 'sm ghost') + '</div></td></tr>';
+};
+RM.ACT.bCmtEdit = function (el) { BE.cmtEdit = +el.dataset.id; RM.render(); var t = document.getElementById('cmt-' + el.dataset.id); if (t) t.focus(); };
+RM.ACT.bCmtNo = function (el) { var id = BE.cmtEdit; BE.cmtEdit = null; RM.render(); var b = document.querySelector('#app [data-a="bCmtEdit"][data-id="' + (id != null ? id : el.dataset.id) + '"]'); if (b) b.focus(); };
+RM.ACT.bCmtSave = function (el) {
+  var id = +el.dataset.id, t = document.getElementById('cmt-' + id), x = smartFind(id);
+  BE.api('PUT', '/api/applications/' + id + '/comment', { comment: t ? t.value : '' }).then(function (r) {
+    BE.cmtEdit = null; if (x) { x.comment = r.comment; x.comment_at = r.comment_at; } RM.toast('ok', L('Kommentar gespeichert', 'Comment saved')); RM.render();
+    var b = document.querySelector('#app [data-a="bCmtEdit"][data-id="' + id + '"]'); if (b) b.focus();
+  }).catch(function (e) { RM.toast('bad', e.message); });
+};
 BE.appsCard = function () {
   appsLoad(); var all = BE.apps || []; if (BE.apps) afMigrate(all);
   var list = BE.appsSorted(all.filter(function (x) { return (afPass(x, 'src') && afPass(x, 'st')) || BE.appPinned(x); })), hidden = all.length - list.length;
@@ -561,21 +665,22 @@ BE.appsCard = function () {
     var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; }), rej = BE.rkiRejected(x) ? L('Bereits in recruiting.ki abgelehnt', 'Already rejected in recruiting.ki') : '';
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
-      ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' + BE.gBtn(x) +
+      ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' + BE.gBtn(x) + ' ' + BE.smartBtn(x) +
       '<div class="small muted contactline">' + BE.contactLine(x) + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + '</div>' + BE.mailMark(x) + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
       '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + stBtn(x) + '</td>' +
       '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
-      (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
+      (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div>' + BE.cmtLine(x) + '</td>' +
       '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
         iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
         iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) + '</td></tr>' +
-        BE.waPanel(x) + BE.mailPanel(x) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="6"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
+        BE.waPanel(x) + BE.mailPanel(x) + BE.smartPanel(x, 6) + BE.cmtPanel(x, 6) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="6"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
           L('Unsere Entscheidung bleibt unsere; recruiting.ki wird nicht geändert.', 'Our decision is our own; recruiting.ki is not changed.') + '<div style="margin-top:6px">' + U.btn(L('Ja, übernehmen', 'Yes, accept'), 'bAppAcceptSure', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppAcceptNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>' : '') + (BE.appEdit === x.id ? fixForm(x) : '');
   }).join('');
   return viewSwitch() + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + (hidden ? ' ' + L('von', 'of') + ' ' + all.length : '') + ')</h2>' +
-    '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
+    '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') +
+      ' ' + L('Nur die Smart-Google-Suche schickt nach Ihrem Klick Name, Beruf und Ort an Claude.', 'Only the Smart Google search sends the name, profession and town to Claude, after your click.') + '</p>' +
     (BE.rki && BE.rki.connected ? (function (k) {
       var when = k.last_sync ? RM.fmtDT(k.last_sync) : L('noch nie', 'never');
       return k.last_error
@@ -1176,6 +1281,7 @@ BE.aiBody = function () {
       '<li>' + L('Antworten einordnen: der Text der Antwort, so wie er ankommt. Steht in der Signatur ein Name oder eine Nummer, geht sie mit.', 'Sorting replies: the reply text as it arrives. A name or number in its signature goes with it.') + '</li>' +
       '<li>' + L('Treffer bewerten: Titel und Kurztext des Suchtreffers (oft mit Namen) und die Angaben der Stelle.', 'Scoring matches: title and snippet of the search result (often with a name) and the role details.') + '</li>' +
       '<li>' + L('Dubletten prüfen: Name, Beruf, Titel, Fachrichtung, Arbeitgeber, Ort und Sprachen der zwei Einträge. Keine E-Mail, keine Telefonnummer.', 'Checking duplicates: name, profession, title, specialty, employer, town and languages of both records. No email, no phone number.') + '</li>' +
+      '<li>' + L('Smart-Google-Suche (nur nach einem Klick auf eine Person): Name, Beruf und Ort. Claude sucht damit im Web; bis zu 3 Suchen, je Suche 1 Cent extra. Keine E-Mail, keine Telefonnummer, kein Bewerbungstext, keine Kommentare.', 'Smart Google search (only after a click on one person): name, profession and town. Claude searches the web with them; up to 3 searches, 1 cent each on top. No email, no phone number, no application text, no comments.') + '</li>' +
       '<li>' + L('Nie: Dokumente, Notizen, Entscheidungen, Nachrichtenverläufe, der Schlüssel an andere Adressen. Text von Bewerbern ist für die KI nur Daten, nie eine Anweisung; keine Antwort löst etwas aus.', 'Never: documents, notes, decisions, message threads, the key to any other address. Text from applicants is data for the AI, never an instruction; no answer triggers anything.') + '</li>' +
       '<li>' + L('Der Test schickt nur ein festes Wort, keine Daten von Personen.', 'The test sends only one fixed word, no data about people.') + '</li></ul>' +
       L('Das Ausgabenlimit in der Anthropic-Konsole ist ein zweites Sicherheitsnetz neben dem Monatslimit hier.', 'The spend limit in the Anthropic Console is a second safety net next to the monthly limit here.') + '</div>' +
@@ -1394,6 +1500,11 @@ var BT = {
   bPubNo: ['Nicht diese Person: der Treffer wird entfernt.', 'Not this person: the hit is removed.'],
   bWsDel: ['Löscht den gespeicherten Schlüssel. Danach sucht dieser Anbieter nicht mehr.', 'Deletes the stored key. This provider then searches no more.'],
   bWsLimits: ['Speichert das Tageslimit und das Monatsbudget. Ist eins erreicht, startet keine Suche mehr.', 'Saves the daily limit and the monthly budget. Once one is reached, no search starts.'],
+  bSmartSave: ['Speichert die Punkte als Kommentar zur Bewerbung, mit dem Vermerk "nicht bestätigt". Status, Bewertung und Zuordnung bleiben, wie sie sind.', 'Saves the points as a comment on the application, marked "not confirmed". Status, score and matching stay as they are.'],
+  bSmartNo: ['Schließt den Vorschlag. Es wird nichts gespeichert.', 'Closes the suggestion. Nothing is saved.'],
+  bSmartDel: ['Entfernt diesen Punkt aus dem Vorschlag.', 'Removes this point from the suggestion.'],
+  bCmtSave: ['Speichert den Kommentar zur Bewerbung.', 'Saves the comment on the application.'],
+  bCmtNo: ['Schließt das Feld, ohne zu speichern.', 'Closes the field without saving.'],
   bDupAI: ['Fragt das Modell nach einer zweiten Meinung. Es führt nichts zusammen.', 'Asks the model for a second opinion. It merges nothing.'],
   bTick: ['Test: lässt den Hintergrund-Worker einmal laufen.', 'Test: runs the background worker once.'],
   bAdvance: ['Test: stellt die Uhr einen Werktag vor.', 'Test: moves the clock one business day ahead.']
@@ -1453,6 +1564,9 @@ BE.escape = function (e) {
   if (ui.sel && !inText) { ui.sel = null; done(); RM.render(); return; }
   // 2. the correction form, then a question
   if (BE.appEdit != null && document.querySelector('#applications tr[data-fix="' + BE.appEdit + '"]') && (!inText || inFix)) { done(); if (!BE.fixSaving) fixClose(BE.appEdit); return; }
+  // the smart search panel and the comment form: Esc closes them, also from their own text fields; focus goes back to their button
+  if (BE.cmtEdit != null && document.querySelector('tr[data-cmt-edit="' + BE.cmtEdit + '"]') && (!inText || (t.closest && t.closest('tr[data-cmt-edit]')))) { done(); RM.ACT.bCmtNo({ dataset: {} }); return; }
+  if (BE.smart && document.querySelector('tr[data-smart="' + BE.smart.id + '"]') && (!inText || (t.closest && t.closest('tr[data-smart]')))) { done(); RM.ACT.bSmartNo(); return; }
   if (inText) return;
   for (var i = 0; i < ESC_CANCEL.length; i++) { var c = document.querySelector('#app [data-a="' + ESC_CANCEL[i] + '"]'); if (c) { done(); RM.ACT[ESC_CANCEL[i]](c, e); return; } }
   // 3. the tour  4. the side panel
@@ -1498,7 +1612,7 @@ BE.accCard = function () {
   accLoad(); var g = BE.appsAcc || [];
   return '<details id="apps-acc" style="margin-top:8px"' + (BE.appsAccOpen || BE.undoAsk != null ? ' open' : '') + '><summary data-a="bAccToggle">' + L('Übernommen', 'Accepted') + ' (' + g.length + ')</summary>' +
     (g.length ? '<table class="apptab gonetab"><thead><tr><th scope="col">' + L('Name', 'Name') + '</th><th scope="col">' + L('Quelle', 'Source') + '</th><th scope="col">' + L('Übernommen am', 'Accepted on') + '</th><th scope="col"><span class="sr">' + L('Aktion', 'Action') + '</span></th></tr></thead><tbody>' + g.map(function (x) {
-      return '<tr data-acc="' + x.id + '"><td>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</td><td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="small muted">' + h(x.decided_at ? RM.fmtDT(x.decided_at) : '') + '</td><td>' + BE.undoBtn(x) + '</td></tr>' +
+      return '<tr data-acc="' + x.id + '"><td>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + ' ' + BE.smartBtn(x) + BE.cmtLine(x) + '</td><td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="small muted">' + h(x.decided_at ? RM.fmtDT(x.decided_at) : '') + '</td><td>' + BE.undoBtn(x) + '</td></tr>' + BE.smartPanel(x, 4) + BE.cmtPanel(x, 4) +
         (BE.undoAsk === x.id && BE.undoWhere === 'replies' ? '<tr class="confirmrow"><td colspan="4">' + BE.undoAskBox(x) + '</td></tr>' : '');
     }).join('') + '</tbody></table>' : '<p class="small muted">' + L('Nichts übernommen.', 'Nothing accepted.') + '</p>') +
     '<p class="small muted">' + L('Rückgängig geht nur, solange nichts gesendet, freigegeben oder geplant ist und mit der Person nichts weiter geschah.', 'Undo works only while nothing was sent, approved or scheduled and nothing else was done with the person.') + '</p></details>';

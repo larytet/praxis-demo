@@ -56,7 +56,44 @@ const REGISTER = [
 ];
 const PUBS = { 'robert koch': [{ pmid: '1003', title: 'Beispielartikel über Tuberkulose', year: 1882, journal: 'Beispiel-Wochenschrift' }], 'aylin demir': [{ pmid: '1001', title: 'Strain-Echokardiographie in der Praxis', year: 2025, journal: 'Beispiel-Journal Kardiologie' }], 'jörg fehling': [{ pmid: '1002', title: 'Diabetes-Versorgung in Hausarztpraxen', year: 2023, journal: 'Beispiel-Journal Allgemeinmedizin' }] };
 
+// Smart search (INB-22): shaped like the web search tool's answer (platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool):
+// server_tool_use, web_search_tool_result (a list, or one error object), text with web_search_result_location citations, and
+// usage.server_tool_use.web_search_requests. Fault modes: smart_pause (pause_turn once, then the answer), pause (always paused),
+// smart_searcherr (the search fails inside a 200), smart_empty (no results), smart_fakelink (a point whose link never came back),
+// smart_script (markup in a point), smart_touchy (a point about family), refusal, cutoff.
+function smartRespond(b, mode) {
+  const sys = String(b.system || ''), first = (b.messages || [])[0] || {}, data = typeof first.content === 'string' ? first.content : '';
+  const f = (k) => ((new RegExp('^' + k + ': (.*)$', 'm').exec(data) || [])[1] || '').trim();
+  const name = f('name'), town = f('town'), prof = f('profession'), de = /in German/.test(sys);
+  const slug = name.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') || 'person';
+  const results = [
+    { type: 'web_search_result', url: 'https://praxis-beispiel.example/team/' + slug, title: name + ' – Team der Praxis Beispiel', encrypted_content: 'enc-sim-1', page_age: 'March 3, 2026' },
+    { type: 'web_search_result', url: 'https://register-beispiel.example/suche?n=' + slug, title: 'Arztsuche Beispiel: ' + name, encrypted_content: 'enc-sim-2', page_age: null },
+    { type: 'web_search_result', url: 'https://publikationen-beispiel.example/autor/' + slug, title: 'Publikationen von ' + name, encrypted_content: 'enc-sim-3', page_age: null }];
+  const call = (id, q) => ({ type: 'server_tool_use', id, name: 'web_search', input: { query: q } });
+  const usage = (n) => ({ input_tokens: 9000, output_tokens: 700, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, server_tool_use: { web_search_requests: n } });
+  const msg = (content, stop, n) => ({ id: 'msg_sim' + seq++, type: 'message', role: 'assistant', model: b.model || 'sim', content, usage: usage(n), stop_reason: stop, stop_sequence: null });
+  const resumed = (b.messages || []).length > 1;
+  if (mode === 'pause' || (mode === 'smart_pause' && !resumed)) return msg([call('srvtoolu_sim1', name + ' ' + town), { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_sim1', content: results.slice(0, 2) }], 'pause_turn', 1);
+  if (mode === 'refusal') return msg([], 'refusal', 0);
+  if (mode === 'smart_searcherr') return msg([call('srvtoolu_sim1', name), { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_sim1', content: { type: 'web_search_tool_result_error', error_code: 'too_many_requests' } },
+    { type: 'text', text: JSON.stringify({ points: [], note: '', ask: [] }) }], 'end_turn', 0);
+  const got = mode === 'smart_empty' ? [] : results;
+  const pts = mode === 'smart_empty' ? [] : [
+    { text: (de ? 'Arbeitet laut Teamseite als ' : 'Works, according to the team page, as ') + (prof || 'Fachkraft') + (town ? (de ? ' in ' : ' in ') + town : '') + '.', url: results[0].url },
+    { text: de ? 'Eintrag in einem Berufsregister mit passender Fachrichtung.' : 'Listed in a professional register with a fitting specialty.', url: results[1].url },
+    { text: de ? 'Zwei Fachartikel zur Versorgung in der Allgemeinmedizin.' : 'Two articles on care in GP practices.', url: results[2].url }];
+  if (mode === 'smart_fakelink') pts.push({ text: de ? 'Erfundene Quelle ohne Suchergebnis.' : 'An invented source without a search result.', url: 'https://erfunden.example/nie-gefunden' });
+  if (mode === 'smart_script') pts[0].text = '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script> Teamseite';
+  if (mode === 'smart_touchy') pts.push({ text: de ? 'Ist verheiratet und hat zwei Kinder.' : 'Is married and has two children.', url: results[0].url });
+  const out = { points: pts, note: de ? 'Beruf und Ort passen zu den Angaben; derselbe Name kann aber eine andere Person sein.' : 'Profession and town fit; the same name can still be another person.', ask: pts.length ? [] : [de ? 'Wo arbeiten Sie zurzeit?' : 'Where do you work now?'] };
+  const text = JSON.stringify(out);
+  const answer = mode === 'cutoff' ? [{ type: 'text', text: text.slice(0, 40) }] : [{ type: 'text', text, citations: got.length ? [{ type: 'web_search_result_location', url: got[0].url, title: got[0].title, encrypted_index: 'idx-sim', cited_text: 'Team' }] : null }];
+  return msg([{ type: 'thinking', thinking: '', signature: 'sim' }, call('srvtoolu_sim2', name + ' ' + prof), { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_sim2', content: got }].concat(answer), mode === 'cutoff' ? 'max_tokens' : 'end_turn', 2);
+}
+
 function llmRespond(b) { // deterministic stand-in for a model: keyword rules keyed by "TASK:" in the system prompt
+  if (/TASK:smartsearch/.test(String(b.system || ''))) return smartRespond(b, faults.llm || 'off');
   const sys = String(b.system || ''), user = (b.messages || []).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n').replace(/^<data>\n/, '').replace(/\n<\/data>$/, ''), t = user.toLowerCase();
   let out;
   if (/TASK:classify/.test(sys)) {

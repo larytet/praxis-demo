@@ -83,6 +83,8 @@ type aiResult struct {
 	In, Out           int
 	Cents             float64
 	MS                int64
+	Searches          int               // web searches the provider counted (usage.server_tool_use.web_search_requests)
+	Blocks            []json.RawMessage // the answer's content blocks as they came: sent back unchanged after pause_turn
 }
 
 var aiTimeout = func() time.Duration {
@@ -229,13 +231,10 @@ func (a *App) aiOnce(ctx context.Context, ref string, m aiModel, key string, bod
 		return aiResult{}, code, &AIErr{code}
 	}
 	var ans struct {
-		Model      string `json:"model"`
-		StopReason string `json:"stop_reason"`
-		Content    []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-		Usage struct {
+		Model      string            `json:"model"`
+		StopReason string            `json:"stop_reason"`
+		Content    []json.RawMessage `json:"content"`
+		Usage      struct {
 			In            int `json:"input_tokens"`
 			Out           int `json:"output_tokens"`
 			CacheWrite    int `json:"cache_creation_input_tokens"`
@@ -252,7 +251,12 @@ func (a *App) aiOnce(ctx context.Context, ref string, m aiModel, key string, bod
 	u := ans.Usage
 	cents := aiCost(m, u.In, u.CacheWrite, u.CacheRead, u.Out, u.ServerToolUse.Searches)
 	var sb strings.Builder
-	for _, c := range ans.Content {
+	for _, raw := range ans.Content {
+		var c struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		json.Unmarshal(raw, &c)
 		if c.Type == "text" {
 			sb.WriteString(c.Text)
 		}
@@ -277,8 +281,12 @@ func (a *App) aiOnce(ctx context.Context, ref string, m aiModel, key string, bod
 	if code != "" {
 		state = "failed"
 	}
+	if ans.StopReason == "pause_turn" {
+		state = "paused" // a server tool paused the turn: the caller may resume it (smart search); the leg is billed like any answer
+	}
 	a.aiSettle(id, state, strings.TrimSpace(ans.StopReason+" "+code), u.In+u.Out+u.CacheWrite+u.CacheRead, cents, ms) // billed: the answer came
-	res := aiResult{Text: text, Model: ans.Model, Stop: ans.StopReason, In: u.In + u.CacheWrite + u.CacheRead, Out: u.Out, Cents: math.Round(cents*1e6) / 1e6, MS: ms}
+	res := aiResult{Text: text, Model: ans.Model, Stop: ans.StopReason, In: u.In + u.CacheWrite + u.CacheRead, Out: u.Out, Cents: math.Round(cents*1e6) / 1e6, MS: ms,
+		Searches: u.ServerToolUse.Searches, Blocks: ans.Content}
 	if code != "" {
 		return res, code, &AIErr{code}
 	}
