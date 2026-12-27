@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"net/mail"
 	"net/textproto"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -491,5 +493,50 @@ func TestMailHostReal(t *testing.T) {
 		if got := mailHostReal(h); got != want {
 			t.Errorf("mailHostReal(%q) = %v, want %v", h, got, want)
 		}
+	}
+}
+
+// SET-21: light and dark slots, each at most one logo, one logo may hold both; removing a logo refills the light slot only
+func TestLogoSlots(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{db: db, clock: &Clock{}}
+	a.setSetting("practice_logo_seeded", true)
+	for i := 1; i <= 3; i++ {
+		a.run("INSERT INTO practice_logo(type,data,v,w,h,bytes,origin,created_at,active) VALUES ('image/png',x'00',?,1,1,1,'upload','t',0)", fmt.Sprint("v", i))
+	}
+	slot := func(col string) (id int64) {
+		a.db.QueryRow("SELECT id FROM practice_logo WHERE " + col + "=1").Scan(&id)
+		return
+	}
+	n := func(col string) (k int) {
+		a.db.QueryRow("SELECT COUNT(*) FROM practice_logo WHERE " + col + "=1").Scan(&k)
+		return
+	}
+	if err := a.setSlots(1, 1); err != nil || slot("active") != 1 || slot("active_dark") != 1 {
+		t.Fatal("one logo in both slots", err)
+	}
+	if err := a.setSlots(0, 2); err != nil || slot("active") != 1 || slot("active_dark") != 2 || n("active_dark") != 1 {
+		t.Fatal("dark slot moved, light kept")
+	}
+	if a.setSlots(9, -1) == nil || slot("active") != 1 {
+		t.Fatal("unknown logo accepted")
+	}
+	if a.slotLogo("active_dark", false).V != "v2" || a.slotLogo("x; DROP", false) != nil {
+		t.Fatal("slotLogo")
+	}
+	a.run("DELETE FROM practice_logo WHERE id=1") // the light one removed: the newest left takes the light slot, dark stays
+	a.setSlots(0, -1)
+	if slot("active") != 3 || slot("active_dark") != 2 {
+		t.Fatal("after removing the light logo", slot("active"), slot("active_dark"))
+	}
+	a.setSlots(0, 0)
+	if n("active_dark") != 0 || slot("active") != 3 {
+		t.Fatal("dark slot emptied")
+	}
+	if _, err := a.db.Exec("UPDATE practice_logo SET active_dark=1"); err == nil {
+		t.Fatal("two dark logos allowed")
 	}
 }

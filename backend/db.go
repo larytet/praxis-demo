@@ -206,6 +206,12 @@ var additive = []struct{ table, column, decl string }{
 	{"task", "sender_id", "INTEGER"}, // SET-20: picked for a follow-up draft before it becomes a message
 	{"task", "sender_name", "TEXT"},
 	{"task", "sender_signature", "TEXT"},
+	{"practice_logo", "active_dark", "INTEGER NOT NULL DEFAULT 0"}, // SET-21: the dark slot; "active" stays the light slot older builds show
+}
+
+// indexes on additive columns, made after the columns exist
+var additiveIndexes = []string{
+	`CREATE UNIQUE INDEX IF NOT EXISTS practice_logo_dark ON practice_logo(active_dark) WHERE active_dark=1`,
 }
 
 // Additive tables (OPS-2a): new tables that older code never reads, created when missing, also without a new schema version.
@@ -235,6 +241,11 @@ func addColumns(db *sql.DB) error {
 			if _, err := db.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " " + c.decl); err != nil {
 				return err
 			}
+		}
+	}
+	for _, q := range additiveIndexes {
+		if _, err := db.Exec(q); err != nil {
+			return err
 		}
 	}
 	return nil

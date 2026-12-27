@@ -122,7 +122,9 @@ CREATE ... IF NOT EXISTS) is created at start without a new schema version.
 
 The practice's name (SET-19) lives in the settings table (practice_name); a later list of names will move it
 to a table of its own. The logos are rows of the additive table practice_logo (bytes as BLOB, type, content
-hash, pixels, origin, who and when, active), with a unique partial index so at most one row is active. The
+hash, pixels, origin, who and when, active), with a unique partial index so at most one row is active. SET-21
+adds the additive column active_dark (the dark slot, its own unique partial index made after the column);
+active stays the light slot that older builds read. The
 setting practice_logo_seeded remembers that the server's default logo was put in once.
 
 Senders (SET-20): the additive table sender (name, signature, is_default with a unique partial index). Messages

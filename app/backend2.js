@@ -836,11 +836,12 @@ RM.ACT.bRetCancel = function () { BE.ret = null; RM.render(); };
    app's own name as before. Read without signing in (GET /api/practice gives only these two). */
 BE.practice = null;
 BE.loadPractice = function () {
-  return fetch(BE.base + '/api/practice').then(function (r) { return r.ok ? r.json() : {}; }).then(function (p) { BE.practice = { name: p.name || '', logo: p.logo || '' }; RM.render(); }).catch(function () {});
+  return fetch(BE.base + '/api/practice').then(function (r) { return r.ok ? r.json() : {}; }).then(function (p) { BE.practice = { name: p.name || '', logo: p.logo || '', logo_dark: p.logo_dark || '' }; RM.render(); }).catch(function () {});
 };
 RM.brand = function () {
   var p = BE.practice || {}, name = p.name || '';
-  var inner = p.logo ? '<img src="' + h(BE.base + p.logo) + '" alt="">' : name ? '<span class="pname">' + h(name) + '</span>' :
+  // SET-21: both logos are in the page and CSS shows the one for the theme's mode (html[data-mode]); no dark logo: the light one on a light chip
+  var inner = p.logo ? (p.logo_dark ? '<img class="lg-l" src="' + h(BE.base + p.logo) + '" alt=""><img class="lg-d" src="' + h(BE.base + p.logo_dark) + '" alt="">' : '<img class="lg-l lg-both" src="' + h(BE.base + p.logo) + '" alt="">') : name ? '<span class="pname">' + h(name) + '</span>' :
     L('Recruiting-Engine', 'Recruiting engine') + '<small>' + (BE.token ? L('Mit Backend verbunden', 'Connected to the backend') : '') + '</small>';
   var label = (name || L('Recruiting-Engine', 'Recruiting engine')) + ' – ' + L('zur Startseite', 'to the home page');
   return '<a class="brand brandlink" id="brand" href="#/overview" aria-label="' + h(label) + '" title="' + h(name || L('Startseite', 'Home page')) + '">' + inner + '</a>';
@@ -875,31 +876,46 @@ var prBlob = function (id) {
 };
 BE.prAsk = null; // the id whose removal waits for a yes
 var prNext = function (logos, id) { var rest = logos.filter(function (x) { return x.id !== id; }); return rest.length ? rest[0] : null; };
+var prName = function (x) { return L('Logo ', 'Logo ') + x.id + ' (' + RM.fmtDT(x.created_at) + ')'; };
+// what each slot shows once logo x is removed (as the server does it: the newest left takes the light slot; a removed dark one leaves it empty)
+BE.prAfter = function (logos, x) {
+  var light = logos.filter(function (y) { return y.active === 1; })[0] || null, dark = logos.filter(function (y) { return y.active_dark === 1; })[0] || null;
+  var nl = light && light.id === x.id ? prNext(logos, x.id) : light, nd = dark && dark.id === x.id ? null : dark;
+  if (nd && nl && nd.id === nl.id) nd = nl;
+  return { light: nl ? (nl.id === (light || {}).id ? L('bleibt ', 'stays ') + prName(nl) : prName(nl)) : L('der Name als Text', 'the name as text'),
+    dark: nd ? (nd.id === (dark || {}).id ? L('bleibt ', 'stays ') + prName(nd) : prName(nd)) : nl ? L('das helle Logo (', 'the light logo (') + prName(nl) + L(') auf heller Fläche', ') on a light chip') : L('der Name als Text', 'the name as text') };
+};
 var kb = function (n) { return n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', L(',', '.')) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
 BE.prCard = function () {
   prLoad(); var p = BE.prSet || {}, own = isOwner(BE.data), dis = own ? '' : ' disabled', logos = p.logos || [];
   var rows = logos.map(function (x) {
-    var src = prBlob(x.id), act = x.active === 1, nx = act ? prNext(logos, x.id) : null;
-    return '<div class="prrow' + (act ? ' on' : '') + '" data-logo="' + x.id + '"><div class="prprev">' + (src ? '<img src="' + h(src) + '" alt="' + h(L('Logo ', 'Logo ') + x.id) + '">' : '') + '</div>' +
-      '<div class="small">' + (act ? U.tag(L('aktiv', 'active'), 'ok') + ' ' : '') + (x.origin === 'default' ? U.tag(L('aus der Server-Konfiguration', 'from the server configuration'), 'info') + ' ' : '') +
+    var src = prBlob(x.id), act = x.active === 1, actD = x.active_dark === 1, af = BE.prAsk === x.id ? BE.prAfter(logos, x) : null;
+    var img = src ? '<img src="' + h(src) + '" alt="">' : '';
+    return '<div class="prrow' + (act || actD ? ' on' : '') + '" data-logo="' + x.id + '"><div class="prprevs" role="group" aria-label="' + h(prName(x) + L(': Vorschau auf hell und dunkel', ': preview on light and dark')) + '"><div class="prprev prlight" title="' + h(L('Vorschau auf hellem Hintergrund', 'Preview on a light background')) + '">' + img + '</div><div class="prprev prdark" title="' + h(L('Vorschau auf dunklem Hintergrund', 'Preview on a dark background')) + '">' + img + '</div></div>' +
+      '<div class="small">' + (act ? U.tag(L('aktiv für hell', 'active for light'), 'ok') + ' ' : '') + (actD ? U.tag(L('aktiv für dunkel', 'active for dark'), 'ok') + ' ' : '') + (x.origin === 'default' ? U.tag(L('aus der Server-Konfiguration', 'from the server configuration'), 'info') + ' ' : '') +
       h(String(x.type).replace('image/', '').toUpperCase()) + ' · ' + x.w + '×' + x.h + ' · ' + kb(x.bytes) + ' · ' + L('hochgeladen ', 'uploaded ') + h(RM.fmtDT(x.created_at)) + '</div>' +
-      (own ? '<div class="row" style="gap:6px">' + (act ? '' : U.btn(L('Dieses verwenden', 'Use this one'), 'bPrUse', { id: x.id }, 'sm')) + ' ' + U.btn(L('Entfernen', 'Remove'), 'bPrDel', { id: x.id }, 'sm danger') + '</div>' : '') +
-      (BE.prAsk === x.id ? '<div class="note warn small" role="alertdialog" aria-labelledby="pr-ask-t" id="pr-ask"><b id="pr-ask-t">' + L('Dieses Logo entfernen?', 'Remove this logo?') + '</b> ' +
-        (act ? (nx ? L('Danach wird das Logo vom ', 'Then the logo uploaded ') + h(RM.fmtDT(nx.created_at)) + L(' gezeigt.', ' is shown.') : L('Danach wird der Name als Text gezeigt.', 'Then the name is shown as text.')) : L('Das aktive Logo bleibt.', 'The active logo stays.')) +
+      '<div class="row prslots" style="gap:14px;align-items:center">' +
+        '<label class="row small" style="gap:4px"><input type="checkbox" data-c="bPrSlot" data-slot="light" data-id="' + x.id + '"' + (act ? ' checked' : '') + (own && !act ? '' : ' disabled') + (act && own ? ' aria-describedby="pr-l-hint-' + x.id + '"' : '') + '>' + L('Für hell verwenden', 'Use for light') + '</label>' +
+        '<label class="row small" style="gap:4px"><input type="checkbox" data-c="bPrSlot" data-slot="dark" data-id="' + x.id + '"' + (actD ? ' checked' : '') + (own ? '' : ' disabled') + '>' + L('Für dunkel verwenden', 'Use for dark') + '</label>' +
+        (own ? U.btn(L('Entfernen', 'Remove'), 'bPrDel', { id: x.id }, 'sm danger') : '') + '</div>' +
+      (act && own ? '<div class="small muted" id="pr-l-hint-' + x.id + '">' + L('Für hell ist immer ein Logo gewählt: zum Wechseln bei einem anderen Logo „Für hell verwenden“ anhaken.', 'One logo is always chosen for light: to change it, tick "Use for light" on another logo.') + '</div>' : '') +
+      (af ? '<div class="note warn small" role="alertdialog" aria-labelledby="pr-ask-t" aria-describedby="pr-ask-d" id="pr-ask"><b id="pr-ask-t">' + L('Dieses Logo entfernen?', 'Remove this logo?') + '</b> ' +
+        '<span id="pr-ask-d">' + L('Danach zeigt helles Farbschema: ', 'Then light themes show: ') + '<span id="pr-ask-light">' + h(af.light) + '</span>. ' + L('Dunkles Farbschema: ', 'Dark themes: ') + '<span id="pr-ask-dark">' + h(af.dark) + '</span>.</span>' +
         ' ' + L('Das kann nicht rückgängig gemacht werden.', 'This cannot be undone.') + '<div style="margin-top:6px">' + U.btn(L('Ja, entfernen', 'Yes, remove'), 'bPrDelSure', { id: x.id }, 'sm danger') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bPrDelNo', { id: x.id }, 'sm ghost') + '</div></div>' : '') + '</div>';
   }).join('');
   return '<div class="card" id="set-practice"><h2>' + L('Praxis', 'Practice') + '</h2>' +
-    '<p class="small muted">' + L('Name und aktives Logo erscheinen oben links auf jeder Seite und auf der Anmeldeseite, auch ohne Anmeldung. Der Name steht auch im WhatsApp-Text an Bewerber.',
-      'Name and active logo appear top left on every page and on the sign-in page, also without signing in. The name is also used in the WhatsApp text to applicants.') + '</p>' +
+    '<p class="small muted">' + L('Name und aktive Logos erscheinen oben links auf jeder Seite und auf der Anmeldeseite, auch ohne Anmeldung: ein Logo für helle, eines für dunkle Farbschemata (es kann dasselbe sein). Ist für dunkel keines gewählt, steht das helle auf einer hellen Fläche. Der Name steht auch im WhatsApp-Text an Bewerber.',
+      'Name and active logos appear top left on every page and on the sign-in page, also without signing in: one logo for light themes, one for dark themes (it may be the same). With none chosen for dark, the light one stands on a light chip. The name is also used in the WhatsApp text to applicants.') + '</p>' +
     '<label class="small" for="pr-name">' + L('Name der Praxis', 'Name of the practice') + '</label>' +
     '<div class="row" style="align-items:center;gap:8px"><input id="pr-name" maxlength="80" autocomplete="off" style="max-width:24em" value="' + h(p.name_saved ? p.name : '') + '" placeholder="' + h(p.name_default || '') + '"' + dis + '>' +
     (own ? U.btn(L('Speichern', 'Save'), 'bPrName', {}, 'sm pri') : '') + '</div>' +
     (p.name_default ? '<p class="small muted" id="pr-name-def">' + L('Leer lassen = Standard des Servers: ', 'Leave empty = the server\'s default: ') + h(p.name_default) + '</p>' : '') +
     '<h3 style="margin-top:12px">' + L('Logos', 'Logos') + '</h3>' +
     (logos.length ? '<div id="pr-logos">' + rows + '</div>' : '<p class="small muted" id="pr-nologo">' + L('Kein Logo – der Name wird als Text gezeigt.', 'No logo – the name is shown as text.') + '</p>') +
-    (own ? '<div class="row" style="align-items:center;gap:8px;margin-top:6px"><input type="file" id="pr-file" accept="image/png,image/jpeg,image/webp" aria-label="' + h(L('Logo-Datei', 'Logo file')) + '">' +
+    (own ? '<div class="row" style="align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap"><input type="file" id="pr-file" accept="image/png,image/jpeg,image/webp" aria-label="' + h(L('Logo-Datei', 'Logo file')) + '">' +
+      '<label class="small" for="pr-slots">' + L('Verwenden für', 'Use for') + '</label><select id="pr-slots"><option value="both" selected>' + L('hell und dunkel', 'light and dark') + '</option><option value="light">' + L('nur hell', 'light only') + '</option><option value="dark">' + L('nur dunkel', 'dark only') + '</option></select>' +
       U.btn(L('Hochladen und verwenden', 'Upload and use'), 'bPrLogo', {}, 'sm') + '</div>' +
-      '<p class="small muted">' + L('PNG, JPEG oder WebP, höchstens 2 MB, 16 bis 2048 Pixel je Seite. Kein SVG. Ein neues Logo kommt dazu und wird aktiv; die anderen bleiben.', 'PNG, JPEG or WebP, at most 2 MB, 16 to 2048 pixels a side. No SVG. A new logo is added and becomes active; the others stay.') + '</p>'
+      '<p class="small muted">' + L('PNG, JPEG oder WebP, höchstens 2 MB, 16 bis 2048 Pixel je Seite. Kein SVG. Ein neues Logo kommt dazu und wird für die gewählten Farbschemata aktiv; die anderen bleiben.', 'PNG, JPEG or WebP, at most 2 MB, 16 to 2048 pixels a side. No SVG. A new logo is added and becomes active for the chosen themes; the others stay.') + '</p>'
       : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + BE.sndCard() + '</div>';
 };
 /* the list of clinic names and signatures to send as (SET-20); the header keeps the practice name above */
@@ -942,10 +958,18 @@ RM.ACT.bPrLogo = function () {
   if (!f) return RM.toast('warn', L('Bitte zuerst eine Datei wählen', 'Please choose a file first'));
   if (f.size > 2 * 1024 * 1024) return RM.toast('bad', BE.prErr('logo: too large: at most 2 MB'));
   var rd = new FileReader();
-  rd.onload = function () { prDone(BE.api('POST', '/api/practice/logos', { data: String(rd.result) }), L('Logo hinzugefügt und aktiv', 'Logo added and active')); };
+  var sl = (document.getElementById('pr-slots') || {}).value || 'both';
+  rd.onload = function () { prDone(BE.api('POST', '/api/practice/logos', { data: String(rd.result), slots: sl }), L('Logo hinzugefügt und aktiv', 'Logo added and active')); };
   rd.readAsDataURL(f);
 };
 RM.ACT.bPrUse = function (el) { prDone(BE.api('POST', '/api/practice/logos/' + el.dataset.id + '/activate', {}), L('Logo aktiv', 'Logo active')); };
+// SET-21: tick a slot to put this logo in it; untick dark to empty the dark slot (light themes' logo then shows in dark too)
+RM.CHG.bPrSlot = function (el) {
+  var id = el.dataset.id, s = el.dataset.slot, back = function () { var b = document.querySelector('[data-c="bPrSlot"][data-slot="' + s + '"][data-id="' + id + '"]'); if (b) b.focus(); };
+  var pr = el.checked ? BE.api('POST', '/api/practice/logos/' + id + '/activate', { slot: s }) : s === 'dark' ? BE.api('DELETE', '/api/practice/logo-slots/dark') : null;
+  if (!pr) { el.checked = true; return; }
+  prDone(pr, el.checked ? (s === 'dark' ? L('Logo für dunkel aktiv', 'Logo active for dark') : L('Logo für hell aktiv', 'Logo active for light')) : L('Kein eigenes Logo für dunkel: das helle wird gezeigt', 'No logo of its own for dark: the light one is shown')).then(back);
+};
 RM.ACT.bPrDel = function (el) { BE.prAsk = +el.dataset.id; RM.render(); var y = document.querySelector('#pr-ask [data-a="bPrDelSure"]'); if (y) y.focus(); };
 RM.ACT.bPrDelNo = function (el) { BE.prAsk = null; RM.render(); var b = document.querySelector('[data-logo="' + el.dataset.id + '"] [data-a="bPrDel"]'); if (b) b.focus(); };
 RM.ACT.bPrDelSure = function (el) { BE.prAsk = null; delete BE.prBlobs[el.dataset.id]; prDone(BE.api('DELETE', '/api/practice/logos/' + el.dataset.id), L('Logo entfernt', 'Logo removed')); };

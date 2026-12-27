@@ -26,6 +26,10 @@ import (
 // one; exactly one is active while there are any. The server's default logo becomes the first row when the table is empty, once: a
 // restart never adds it again (setting practice_logo_seeded). It passes the same checks as an upload; if it is missing or broken the app
 // still starts and shows the name as text. The table is additive (DESIGN 3): older builds never read it and still open the file.
+//
+// Two slots (spec SET-21): light (column active, the one older builds show) and dark (column active_dark, additive). Each holds at most
+// one logo, one logo may hold both. The light slot is filled while there are logos; the dark one may be empty, and then dark themes show
+// the light logo. Slots change in one transaction.
 
 const (
 	logoMaxBytes = 2 << 20 // 2 MB, before decoding
@@ -146,12 +150,18 @@ func (a *App) practice() (string, *logoImg) {
 	return n, a.activeLogo(false)
 }
 
-// activeLogo: the active row (with its bytes if data); the default is seeded first when it is due
-func (a *App) activeLogo(data bool) *logoImg {
+// activeLogo: the light slot's row (with its bytes if data); the default is seeded first when it is due
+func (a *App) activeLogo(data bool) *logoImg { return a.slotLogo("active", data) }
+
+// slotLogo: the row in a slot ("active" = light, "active_dark" = dark), or nil when the slot is empty
+func (a *App) slotLogo(col string, data bool) *logoImg {
+	if col != "active" && col != "active_dark" {
+		return nil
+	}
 	a.seedDefaultLogo()
 	var l logoImg
 	var b []byte
-	if err := a.db.QueryRow("SELECT type, v, w, h, data FROM practice_logo WHERE active=1").Scan(&l.Type, &l.V, &l.W, &l.H, &b); err != nil {
+	if err := a.db.QueryRow("SELECT type, v, w, h, data FROM practice_logo WHERE "+col+"=1").Scan(&l.Type, &l.V, &l.W, &l.H, &b); err != nil {
 		return nil
 	}
 	if data {
@@ -206,6 +216,58 @@ func (a *App) setActiveLogo(id int64) error {
 	return tx.Commit()
 }
 
+// setSlots puts logos into the light and dark slots in one transaction. light 0: keep the light slot as it is (or the newest when it is
+// empty); dark 0: the dark slot is emptied, -1: kept. A dark logo never stays without a light one.
+func (a *App) setSlots(light, dark int64) error {
+	tx, err := a.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	exists := func(id int64) bool {
+		var x int
+		return tx.QueryRow("SELECT 1 FROM practice_logo WHERE id=?", id).Scan(&x) == nil
+	}
+	if light > 0 && !exists(light) || dark > 0 && !exists(dark) {
+		return errors.New("no such logo")
+	}
+	if light == 0 {
+		if tx.QueryRow("SELECT id FROM practice_logo WHERE active=1").Scan(&light) != nil && tx.QueryRow("SELECT id FROM practice_logo ORDER BY id DESC LIMIT 1").Scan(&light) != nil {
+			return tx.Commit() // no logo at all
+		}
+	}
+	if _, err := tx.Exec("UPDATE practice_logo SET active=0 WHERE active=1 AND id<>?", light); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE practice_logo SET active=1 WHERE id=?", light); err != nil {
+		return err
+	}
+	if dark >= 0 {
+		if _, err := tx.Exec("UPDATE practice_logo SET active_dark=0 WHERE active_dark=1 AND id<>?", dark); err != nil {
+			return err
+		}
+		if dark > 0 {
+			if _, err := tx.Exec("UPDATE practice_logo SET active_dark=1 WHERE id=?", dark); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// the slots an upload goes into: light, dark or both (the default, as before: a new logo is the one shown)
+func uploadSlots(s string) (light, dark bool, ok bool) {
+	switch s {
+	case "", "both":
+		return true, true, true
+	case "light":
+		return true, false, true
+	case "dark":
+		return false, true, true
+	}
+	return false, false, false
+}
+
 func (a *App) practiceRoutes(add func(string, string, opts, func(*Req) any)) {
 	logoURL := func(l *logoImg) string {
 		if l == nil {
@@ -213,12 +275,26 @@ func (a *App) practiceRoutes(add func(string, string, opts, func(*Req) any)) {
 		}
 		return "/api/practice/logo?v=" + l.V
 	}
-	add("GET", "/api/practice", PUBLIC, func(r *Req) any { // only the name and the active logo's address: the sign-in page needs both
+	darkURL := func(l *logoImg) string {
+		if l == nil {
+			return ""
+		}
+		return "/api/practice/logo?slot=dark&v=" + l.V
+	}
+	add("GET", "/api/practice", PUBLIC, func(r *Req) any { // only the name and the addresses of the two active logos: the sign-in page needs them
 		n, l := a.practice()
-		return Row{"name": n, "logo": logoURL(l)}
+		return Row{"name": n, "logo": logoURL(l), "logo_dark": darkURL(a.slotLogo("active_dark", false))}
 	})
-	add("GET", "/api/practice/logo", PUBLIC, func(r *Req) any { // the active logo only; the others need a sign-in
-		l := a.activeLogo(true)
+	add("GET", "/api/practice/logo", PUBLIC, func(r *Req) any { // the two active logos only; the others need a sign-in
+		col := "active"
+		switch r.Q.Get("slot") {
+		case "", "light":
+		case "dark":
+			col = "active_dark"
+		default:
+			bad(404, "no logo")
+		}
+		l := a.slotLogo(col, true)
 		if l == nil {
 			bad(404, "no logo")
 		}
@@ -227,8 +303,8 @@ func (a *App) practiceRoutes(add func(string, string, opts, func(*Req) any)) {
 	})
 	add("GET", "/api/practice/settings", ANY, func(r *Req) any { // what the Settings tab needs
 		n, l := a.practice()
-		return Row{"name": n, "logo": logoURL(l), "name_saved": a.savedName() != "", "name_default": practiceDefaultName(), "logo_default": practiceDefaultLogo() != nil,
-			"logos": a.all("SELECT id, type, v, w, h, bytes, origin, created_at, created_by, active FROM practice_logo ORDER BY id DESC")}
+		return Row{"name": n, "logo": logoURL(l), "logo_dark": darkURL(a.slotLogo("active_dark", false)), "name_saved": a.savedName() != "", "name_default": practiceDefaultName(), "logo_default": practiceDefaultLogo() != nil,
+			"logos": a.all("SELECT id, type, v, w, h, bytes, origin, created_at, created_by, active, active_dark FROM practice_logo ORDER BY id DESC")}
 	})
 	add("GET", "/api/practice/logos/:id", ANY, func(r *Req) any {
 		var typ string
@@ -238,7 +314,11 @@ func (a *App) practiceRoutes(add func(string, string, opts, func(*Req) any)) {
 		}
 		return &Raw{Type: typ, Body: string(b), Inline: true, Private: true}
 	})
-	add("POST", "/api/practice/logos", OWNER, func(r *Req) any { // a new row, made the active one; earlier logos stay
+	add("POST", "/api/practice/logos", OWNER, func(r *Req) any { // a new row in the slots asked for (light, dark or both, the default); earlier logos stay
+		useL, useD, okS := uploadSlots(bs(r.Body, "slots"))
+		if !okS {
+			bad(400, "slots: light, dark or both")
+		}
 		s := bs(r.Body, "data")
 		if i := strings.Index(s, ","); strings.HasPrefix(s, "data:") && i > 0 {
 			s = s[i+1:] // a data URL: the declared type is ignored, the content decides
@@ -252,33 +332,62 @@ func (a *App) practiceRoutes(add func(string, string, opts, func(*Req) any)) {
 			bad(400, "logo: "+cerr.Error())
 		}
 		a.seedDefaultLogo() // the default (when due) comes first, so it stays an earlier row
+		hadLight := a.activeLogo(false) != nil
 		id := a.run("INSERT INTO practice_logo(type,data,v,w,h,bytes,origin,created_at,created_by,active) VALUES (?,?,?,?,?,?,'upload',?,?,0)", img.Type, b, img.V, img.W, img.H, len(b), a.clock.ISO(), actor(r))
-		if err := a.setActiveLogo(id); err != nil {
+		if !hadLight {
+			useL = true // the first logo always fills the light slot
+		}
+		light, dark := int64(0), int64(-1)
+		if useL {
+			light = id
+		}
+		if useD {
+			dark = id
+		}
+		if err := a.setSlots(light, dark); err != nil {
 			panic(err)
 		}
-		a.audit(actor(r), "practice_logo_added", Row{"id": id, "type": img.Type, "bytes": len(b), "w": img.W, "h": img.H})
+		a.audit(actor(r), "practice_logo_added", Row{"id": id, "type": img.Type, "bytes": len(b), "w": img.W, "h": img.H, "light": useL, "dark": useD})
 		return Row{"id": id, "logo": "/api/practice/logo?v=" + img.V}
 	})
-	add("POST", "/api/practice/logos/:id/activate", OWNER, func(r *Req) any {
+	add("POST", "/api/practice/logos/:id/activate", OWNER, func(r *Req) any { // into the light slot (the older call), or the slot named
 		id := int64(numP(r, "id"))
-		if err := a.setActiveLogo(id); err != nil {
+		var err error
+		switch bs(r.Body, "slot") {
+		case "", "light":
+			err = a.setSlots(id, -1)
+		case "dark":
+			err = a.setSlots(0, id)
+		case "both":
+			err = a.setSlots(id, id)
+		default:
+			bad(400, "slot: light, dark or both")
+		}
+		if err != nil {
 			bad(404, "no such logo")
 		}
-		a.audit(actor(r), "practice_logo_activated", Row{"id": id})
+		a.audit(actor(r), "practice_logo_activated", Row{"id": id, "slot": bs(r.Body, "slot")})
+		return Row{"ok": true}
+	})
+	add("DELETE", "/api/practice/logo-slots/dark", OWNER, func(r *Req) any { // empty the dark slot: dark themes show the light logo
+		if err := a.setSlots(0, 0); err != nil {
+			panic(err)
+		}
+		a.audit(actor(r), "practice_logo_dark_cleared", Row{})
 		return Row{"ok": true}
 	})
 	add("DELETE", "/api/practice/logos/:id", OWNER, func(r *Req) any { // the active one removed: the newest left becomes active
 		id := int64(numP(r, "id"))
-		var act int
-		if a.db.QueryRow("SELECT active FROM practice_logo WHERE id=?", id).Scan(&act) != nil {
+		var act, actD int
+		if a.db.QueryRow("SELECT active, active_dark FROM practice_logo WHERE id=?", id).Scan(&act, &actD) != nil {
 			bad(404, "no such logo")
 		}
 		a.seedDefaultLogo()
 		a.run("DELETE FROM practice_logo WHERE id=?", id)
 		if act == 1 {
-			a.setActiveLogo(0)
+			a.setSlots(0, -1) // the newest left takes the light slot; a removed dark logo leaves the dark slot empty
 		}
-		a.audit(actor(r), "practice_logo_removed", Row{"id": id, "was_active": act == 1})
+		a.audit(actor(r), "practice_logo_removed", Row{"id": id, "was_active": act == 1, "was_dark": actD == 1})
 		return Row{"ok": true}
 	})
 }

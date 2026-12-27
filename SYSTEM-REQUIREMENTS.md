@@ -354,6 +354,36 @@ the engine suggests switching that rule off.
     "Hier schreibt Ihnen <Name>." / "This is <name>.". No other text uses it.
   - Unsaved input: the app has no guard for unsaved forms (the menu buttons
     have none either). The logo link behaves like a menu button.
+- SET-21 **A logo for light and one for dark themes.** [added, 27 Dec 2026]
+  - Two slots, light and dark; each holds at most one logo, one logo may
+    hold both. The light slot is filled while there are logos; the dark one
+    may be empty. Slots change in one transaction. Additive in the database
+    (column `active_dark`): `active` stays the light slot, so an older build
+    still opens the file and shows its one active logo.
+  - Settings → "Praxis": each logo has "Für hell verwenden" and "Für dunkel
+    verwenden" (labelled checkboxes, keyboard), tags saying where it is in
+    use, and a preview on a light and on a dark background. The light one in
+    use cannot be unticked (a hint says to tick another). Unticking dark
+    empties the dark slot. A new upload asks "Verwenden für": light and dark
+    (the default, as before), light only or dark only; the first logo always
+    fills the light slot.
+  - No dark logo chosen: dark themes show the light logo on a small light
+    chip, so it stays readable whether its background is transparent or
+    opaque white.
+  - Removing: the question says what light themes and dark themes show next
+    (another logo, the light logo on a chip, or the name as text).
+  - The header follows the theme's mode at once, in all light and all dark
+    themes, whatever switched it: both logos are in the page and CSS shows
+    one by `html[data-mode]`, set together with the theme (also on the
+    sign-in page), so nothing flashes on load.
+  - Public: `GET /api/practice` gives the name and the addresses of the two
+    active logos (`logo`, `logo_dark`; empty when none), each with a content
+    hash; `GET /api/practice/logo?slot=dark` serves the dark one. Others
+    need a sign-in. Owner: `POST /api/practice/logos/:id/activate` with
+    `slot` light (default), dark or both; `DELETE /api/practice/logo-slots/dark`.
+  - The dark version of a logo is a separate picture (same shapes, brighter
+    colours). The lettering has at least 4.5:1 against the header of every
+    dark theme. Pictures and the practice's name stay out of the repository.
 - SET-20 **Clinic names and signatures to send as.** Settings → "Praxis"
   holds a list of entries, each with a clinic name (one line, at most 80
   characters) and a signature (at most 8 lines, 400 characters, for example

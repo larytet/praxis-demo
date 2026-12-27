@@ -319,6 +319,7 @@ RM.ACT.theme = function () { RM.S.theme = RM.themeMode(RM.S.theme) === 'dark' ? 
 RM.THEME_VARS = [['bg', 'Seitenhintergrund', 'Page background'], ['panel', 'Karten', 'Cards'], ['panel2', 'Zweitflächen', 'Secondary areas'], ['text', 'Text', 'Text'], ['muted', 'Zweittext', 'Secondary text'], ['line', 'Linien', 'Borders'], ['accent', 'Akzent (Tasten)', 'Accent (buttons)']];
 RM.applyTheme = function () {
   var r = document.documentElement, S = RM.S, c = (S.themeCustom || {})[S.theme] || {};
+  r.dataset.mode = RM.themeMode(S.theme);   // SET-21: light or dark; the header logo follows it by CSS
   RM.THEME_VARS.concat([['accent-soft'], ['accent-ink']]).forEach(function (v) { r.style.removeProperty('--' + v[0]); });
   Object.keys(c).forEach(function (k) { r.style.setProperty('--' + k, c[k]); });
   if (c.accent) {

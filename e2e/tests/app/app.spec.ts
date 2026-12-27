@@ -942,8 +942,8 @@ test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, 
   // upload a wide logo: preview, header, the same place on several pages
   await page.locator('#pr-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(LOGO_WIDE, 'base64') });
   await page.locator('[data-a="bPrLogo"]').click();
-  await expect(page.locator('#pr-logos .prrow img')).toBeVisible();
-  const img = brand.locator('img'); await expect(img).toBeVisible();
+  await expect(page.locator('#pr-logos .prrow .prlight img')).toBeVisible();
+  const img = brand.locator('img:visible'); await expect(img).toBeVisible();
   expect(await img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(120);
   const pos: any[] = [];
   for (const v of ['overview', 'replies', 'settings']) { await go(page, v); const b = await brand.boundingBox(); pos.push([Math.round(b!.x), Math.round(b!.y)]); expect(b!.height).toBeLessThanOrEqual(44); }
@@ -964,7 +964,7 @@ test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, 
   const ctx = await browser.newContext(); const anon = await ctx.newPage();
   await anon.goto(URL); await expect(anon.locator('#btoken')).toBeVisible();
   const ab = anon.locator('header.top a.brandlink');
-  await expect(ab.locator('img')).toBeVisible(); await expect(ab).toHaveAttribute('data-tip', 'Praxis <b>Muster</b> & Co');
+  await expect(ab.locator('img:visible')).toHaveCount(1); await expect(ab).toHaveAttribute('data-tip', 'Praxis <b>Muster</b> & Co');
   await ctx.close();
   // a second logo (square JPEG): added and active, the first stays; shown without a hard reload
   await page.goto(URL + '#/settings/set-practice');
@@ -975,10 +975,12 @@ test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, 
   await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(64);
   const rows = page.locator('#pr-logos .prrow'); await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('aktiv'); await expect(rows.nth(1)).not.toContainText('aktiv');
-  await expect.poll(() => rows.nth(1).locator('img').evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(120);   // the passive one's preview, with the token
-  // switch back to the first
-  await rows.nth(1).locator('[data-a="bPrUse"]').click();
-  await expect(rows.nth(1)).toContainText('aktiv');
+  await expect.poll(() => rows.nth(1).locator('.prlight img').evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(120);   // the passive one's preview, with the token
+  // switch back to the first, for light and dark (SET-21)
+  await rows.nth(1).locator('[data-c="bPrSlot"][data-slot="light"]').check();
+  await expect(rows.nth(1)).toContainText('aktiv für hell');
+  await rows.nth(1).locator('[data-c="bPrSlot"][data-slot="dark"]').check();
+  await expect(rows.nth(1)).toContainText('aktiv für dunkel'); await expect(rows.nth(0)).not.toContainText('aktiv');
   await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(120);
   // a file named .png that is not an image is refused with a message
   await page.locator('#pr-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('<!DOCTYPE html><p>x</p>') });
@@ -987,7 +989,7 @@ test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, 
   await expect(rows).toHaveCount(2);
   // remove the active one: asked in the page, saying what comes next; Cancel keeps it; Yes removes it and the other becomes active
   await rows.nth(1).locator('[data-a="bPrDel"]').click();
-  await expect(page.locator('#pr-ask')).toContainText('Danach wird das Logo vom');
+  await expect(page.locator('#pr-ask-light')).toHaveText(/^Logo \d+ \(/); await expect(page.locator('#pr-ask-dark')).toContainText('das helle Logo (Logo ');
   await expect(page.locator('#pr-ask [data-a="bPrDelSure"]')).toBeFocused();
   await page.locator('#pr-ask [data-a="bPrDelNo"]').click(); await expect(page.locator('#pr-ask')).toHaveCount(0); await expect(rows).toHaveCount(2);
   await rows.nth(1).locator('[data-a="bPrDel"]').click(); await page.locator('#pr-ask [data-a="bPrDelSure"]').click();
@@ -995,7 +997,7 @@ test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, 
   await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(64);
   // the last one: the name as text afterwards
   await rows.nth(0).locator('[data-a="bPrDel"]').click();
-  await expect(page.locator('#pr-ask')).toContainText('Danach wird der Name als Text gezeigt.');
+  await expect(page.locator('#pr-ask-light')).toHaveText('der Name als Text'); await expect(page.locator('#pr-ask-dark')).toHaveText('der Name als Text');
   await page.locator('#pr-ask [data-a="bPrDelSure"]').click();
   await expect(page.locator('#pr-nologo')).toBeVisible();
   await expect(img).toHaveCount(0); await expect(brand.locator('.pname')).toHaveText('Praxis <b>Muster</b> & Co');
@@ -1355,4 +1357,71 @@ test('APP-58 Guide me (UI-8): every step points to something that exists, on an 
   await page.reload(); await expect(page.locator('nav.nav')).toBeVisible(); await page.waitForLoadState('networkidle');
   const filled = await tourSteps(page, request);
   for (const s of ['#applications .pencil', '#applications [data-a="bAppAccept"]', '#applications [data-a="bAppWa"]']) expect(filled, 'filled database points at ' + s).toContain(s);
+});
+
+test('APP-59 logos for light and dark (SET-21): two slots in Settings with labels and keyboard, previews on light and dark, upload for light, dark or both; the header follows every theme at once with no flash on load; no dark logo: the light one on a light chip; the removal question names what comes next per slot @p1', async ({ page, browser }) => {
+  // record any moment the light-only logo is visible while the theme is dark (a flash), from the first paint on
+  await page.addInitScript(() => { (window as any).__flash = 0; new MutationObserver(() => { const R = (window as any).RM; const i = document.querySelector('a.brandlink img.lg-l:not(.lg-both)'); if (i && R && R.S && R.themeMode(R.S.theme) === 'dark' && getComputedStyle(i).display !== 'none') (window as any).__flash++; }).observe(document, { subtree: true, childList: true, attributes: true }); });
+  await open(page, OWNER, 'de');
+  await page.goto(URL + '#/settings/set-practice'); await expect(page.locator('#set-practice')).toBeVisible();
+  await expect(page.locator('#pr-slots')).toHaveValue('both');
+  await expect(page.locator('label[for="pr-slots"]')).toHaveText('Verwenden für');
+  await page.locator('#pr-file').setInputFiles({ name: 'wide.png', mimeType: 'image/png', buffer: Buffer.from(LOGO_WIDE, 'base64') });
+  await page.locator('[data-a="bPrLogo"]').click();
+  const rows = page.locator('#pr-logos .prrow'); await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0)).toContainText('aktiv für hell'); await expect(rows.nth(0)).toContainText('aktiv für dunkel');
+  await page.locator('#pr-file').setInputFiles({ name: 'square.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(LOGO_SQUARE, 'base64') });
+  await page.locator('#pr-slots').selectOption('dark'); await page.locator('[data-a="bPrLogo"]').click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('aktiv für dunkel'); await expect(rows.nth(0)).not.toContainText('aktiv für hell');
+  await expect(rows.nth(1)).toContainText('aktiv für hell'); await expect(rows.nth(1)).not.toContainText('aktiv für dunkel');
+  // previews on a light and on a dark background
+  for (const k of ['.prlight', '.prdark']) await expect.poll(() => rows.nth(0).locator(k + ' img').evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(64);
+  expect(await rows.nth(0).locator('.prdark').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(23, 27, 34)');
+  // labels: each checkbox has its name; the light one in use cannot be unticked and says why
+  await expect(rows.nth(1).getByLabel('Für hell verwenden')).toBeDisabled();
+  await expect(rows.nth(1).getByLabel('Für hell verwenden')).toHaveAttribute('aria-describedby', /pr-l-hint-/);
+  await expect(rows.nth(0).getByLabel('Für dunkel verwenden')).toBeChecked();
+  // the header follows every theme at once, without a reload, whatever switches it
+  const brand = page.locator('header.top a.brandlink'), vis = brand.locator('img:visible');
+  const themes = await page.evaluate(() => (window as any).RM.THEMES.map((t: any) => [t[0], t[1]]));
+  for (const [id, mode] of themes) {
+    await page.evaluate((t) => { const R = (window as any).RM; R.S.theme = t; R.render(); }, id);
+    await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
+    await expect(vis).toHaveCount(1);
+    await expect.poll(() => vis.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(mode === 'dark' ? 64 : 120);
+  }
+  // no flash on load in a dark theme, also on the sign-in page
+  await page.evaluate(() => { const R = (window as any).RM; R.S.theme = 'graphite'; R.render(); R.save(); });
+  await page.reload(); await expect(vis).toHaveCount(1); await expect.poll(() => vis.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(64);
+  expect(await page.evaluate(() => (window as any).__flash)).toBe(0);
+  const st = await page.evaluate(() => localStorage.getItem('rm.app.state.v1'));   // the saved theme, without the token
+  const ctx = await browser.newContext(); const anon = await ctx.newPage();
+  await anon.addInitScript((s) => { localStorage.setItem('rm.app.state.v1', s as string); }, st);
+  await anon.goto(URL); await expect(anon.locator('#btoken')).toBeVisible();
+  await expect(anon.locator('html')).toHaveAttribute('data-mode', 'dark');
+  await expect.poll(() => anon.locator('header.top a.brandlink img:visible').evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(64);
+  await ctx.close();
+  // keyboard: untick dark with Space → dark themes show the light logo on a light chip
+  const dk = rows.nth(0).getByLabel('Für dunkel verwenden');
+  await page.goto(URL + '#/settings/set-practice'); await dk.focus(); await page.keyboard.press(' ');
+  await expect(page.locator('#toasts')).toContainText('das helle wird gezeigt');
+  await expect(rows.nth(0)).not.toContainText('aktiv für');
+  await expect.poll(() => vis.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(120);
+  expect(await vis.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');   // readable on the dark header
+  // the removal question names what each slot shows next
+  await rows.nth(0).getByLabel('Für dunkel verwenden').check(); await expect(rows.nth(0)).toContainText('aktiv für dunkel');
+  await rows.nth(1).locator('[data-a="bPrDel"]').click();   // the light one
+  await expect(page.locator('#pr-ask-light')).toHaveText(/^Logo \d+ \(/);
+  await expect(page.locator('#pr-ask-dark')).toHaveText(/^bleibt Logo \d+ \(/);
+  await page.locator('#pr-ask [data-a="bPrDelNo"]').click();
+  await rows.nth(0).locator('[data-a="bPrDel"]').click();   // the dark one
+  await expect(page.locator('#pr-ask-light')).toHaveText(/^bleibt Logo/);
+  await expect(page.locator('#pr-ask-dark')).toHaveText(/^das helle Logo \(Logo \d+ .*\) auf heller Fläche$/);
+  await page.locator('#pr-ask [data-a="bPrDelSure"]').click(); await expect(rows).toHaveCount(1);
+  await expect.poll(() => vis.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(120);
+  // a manager sees the slots but cannot change them
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.reload();
+  await page.goto(URL + '#/settings/set-practice');
+  await expect(rows.nth(0).getByLabel('Für dunkel verwenden')).toBeDisabled(); await expect(page.locator('#pr-slots')).toHaveCount(0);
 });
