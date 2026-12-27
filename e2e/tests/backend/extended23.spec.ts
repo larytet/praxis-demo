@@ -84,7 +84,10 @@ test('E2E-PRAC-5 logos are rows: an upload adds one and makes it active, the oth
   let l = await list();
   expect(l.map((x) => [x.id, x.active])).toEqual([[b.id, 1], [a.id, 0]]);                                 // newest first, the first still there
   expect((await pub(request)).logo).toBe(b.logo);
-  expect((await request.get(API + `/api/practice/logos/${a.id}`, { headers: { authorization: 'Bearer owner-token' } })).headers()['content-type']).toBe('image/png');
+  const priv = await request.get(API + `/api/practice/logos/${a.id}`, { headers: { authorization: 'Bearer owner-token' } });
+  expect(priv.headers()['content-type']).toBe('image/png');
+  expect(priv.headers()['cache-control']).toBe('private, no-store');                                      // behind a sign-in: never in a shared cache
+  expect((await request.get(API + b.logo)).headers()['cache-control']).toBe('public, max-age=86400');
   expect((await call(request, 'POST', `/api/practice/logos/${a.id}/activate`, {})).status).toBe(200);    // switch back
   l = await list(); expect(l.filter((x) => x.active === 1).map((x) => x.id)).toEqual([a.id]);
   expect((await pub(request)).logo).toBe(a.logo);

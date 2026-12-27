@@ -46,6 +46,7 @@ func (r *Req) Hdr(k string) string {
 type Raw struct {
 	Type, Name, Body string
 	Inline           bool // shown in the page (an image), not downloaded
+	Private          bool // behind a sign-in: never kept by a shared cache
 }
 
 type opts struct{ public, owner, webhook, selfAuth bool } // selfAuth: a webhook that checks its own signature (not APP_SECRET or WEBHOOK_SECRET)
@@ -164,6 +165,7 @@ func (a *App) routes() []route {
 
 	add("GET", "/healthz", PUBLIC, func(r *Req) any { return Row{"ok": true} })
 	a.practiceRoutes(add)
+	a.sendersRoutes(add)
 	add("GET", "/readyz", PUBLIC, func(r *Req) any {
 		a.setSetting("_ready", 1)
 		return Row{"ok": true, "schema": schemaVersion}
@@ -800,7 +802,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if raw, isRaw := out.(*Raw); isRaw { // not JSON: for example a CSV download
 			w.Header().Set("content-type", raw.Type)
 			if raw.Inline {
-				w.Header().Set("cache-control", "public, max-age=86400") // the address carries the content hash
+				if raw.Private {
+					w.Header().Set("cache-control", "private, no-store")
+				} else {
+					w.Header().Set("cache-control", "public, max-age=86400") // the address carries the content hash
+				}
 				w.Header().Set("content-security-policy", "default-src 'none'; sandbox")
 			} else {
 				w.Header().Set("content-disposition", `attachment; filename="`+raw.Name+`"`)

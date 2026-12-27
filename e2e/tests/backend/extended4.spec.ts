@@ -6,7 +6,7 @@ test.beforeEach(async ({ request }) => reset(request));
 
 // ---------------------------------------------------------------- templates
 test('E2E-TPL-1 default texts are listed in both languages; only the owner can change them @p1', async ({ request }) => {
-  const l = (await call(request, 'GET', '/api/templates')).json; expect(l).toHaveLength(4);
+  const l = (await call(request, 'GET', '/api/templates')).json; expect(l).toHaveLength(6);   // first, follow, ack (SET-20) × de, en
   expect(l.every((t: any) => t.overridden === false && t.body.includes('{{name}}'))).toBe(true);
   expect((await call(request, 'PUT', '/api/templates/first/de', { body: 'Hallo {{name}}, wir suchen Verstärkung für unser Team.' }, MANAGER)).status).toBe(403);
 });
@@ -93,7 +93,7 @@ test.describe.serial('upgrade', () => {
   });
   test('E2E-UPG-2 the features added since work on the old data @p1', async ({ request }) => {
     await at(request, UPG, 'POST', '/test/clock', { now: '2026-12-14T09:00:00Z' });
-    expect((await at(request, UPG, 'GET', '/api/templates')).json).toHaveLength(4);
+    expect((await at(request, UPG, 'GET', '/api/templates')).json).toHaveLength(6);
     expect((await at(request, UPG, 'GET', '/api/appointments')).json).toEqual([]);
     expect((await at(request, UPG, 'GET', '/api/offers')).json).toEqual([]);
     expect((await at(request, UPG, 'PUT', '/api/secrets/GOOGLE_KEY', { value: 'upgrade-key-1234' })).status).toBe(200);

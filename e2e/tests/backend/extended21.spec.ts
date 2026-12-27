@@ -38,7 +38,7 @@ test('E2E-WA-3 language of the message: English text gives lang en, German or un
   expect((await app(request, await inbound(request, '0171 1234567'))).lang).toBe('de');
 });
 
-test('E2E-WA-4 "WhatsApp opened" is audited with the application id only; state, clocks and messages stay as they are @p1', async ({ request }) => {
+test('E2E-WA-4 "WhatsApp opened" is audited with the application id and the sender entry only; state, clocks and messages stay as they are @p1', async ({ request }) => {
   const id = await inbound(request, '+49 171 1234567');
   const before = await app(request, id);
   const msgs0 = (await call(request, 'GET', '/api/messages')).json.length;
@@ -48,7 +48,7 @@ test('E2E-WA-4 "WhatsApp opened" is audited with the application id only; state,
   expect((await call(request, 'GET', '/api/messages')).json.length).toBe(msgs0);
   const aud = (await call(request, 'GET', '/api/audit')).json.filter((x: any) => x.action === 'whatsapp_opened');
   expect(aud).toHaveLength(1);
-  expect(JSON.parse(aud[0].detail)).toEqual({ application: id });
+  expect(JSON.parse(aud[0].detail)).toEqual({ application: id, sender_id: expect.any(Number), sender_name: '' });   // SET-20: the sender entry (no practice name in tests)
   expect(JSON.stringify(aud)).not.toMatch(/1711234567|171 1234567|Hallo|Bewerbung/);
   expect((await call(request, 'POST', '/api/applications/99999/whatsapp-opened', {})).status).toBe(404);
 });

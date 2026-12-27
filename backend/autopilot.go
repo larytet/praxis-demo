@@ -63,7 +63,7 @@ func (a *App) autopilotFirst() int {
 // approveTask sends the drafted follow-up of a task as a person's approval.
 func (a *App) approveTask(ctx context.Context, t Row, userID int64, edited string) DeliverResult {
 	c := a.one("SELECT * FROM candidate WHERE id=?", num(t, "candidate_id"))
-	mid := a.run("INSERT INTO message(candidate_id,kind,channel,body,state,created_at) VALUES (?,?,?,?,?,?)", num(c, "id"), "follow", channelOf(c), str(t, "draft"), "draft", a.clock.ISO())
+	mid := a.run("INSERT INTO message(candidate_id,kind,channel,body,state,created_at,sender_id,sender_name,sender_signature) VALUES (?,?,?,?,?,?,?,?,?)", num(c, "id"), "follow", channelOf(c), str(t, "draft"), "draft", a.clock.ISO(), t["sender_id"], t["sender_name"], t["sender_signature"])
 	res := a.approveMessage(ctx, mid, userID, edited)
 	a.run("UPDATE task SET state='done' WHERE id=?", num(t, "id"))
 	return res

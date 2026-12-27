@@ -418,3 +418,26 @@ func TestSeedDefaultLogoOnce(t *testing.T) {
 	}
 	a.db.Close()
 }
+
+// SET-20: placeholders are filled from the copy; an empty value leaves the placeholder open, so the message is held back
+func TestFillSender(t *testing.T) {
+	b, open := fillSender("Hallo {{name}}\n{{signature}}\n{{ clinic }}", "Praxis Test", "Praxis Test\nMusterweg 1")
+	if b != "Hallo {{name}}\nPraxis Test\nMusterweg 1\nPraxis Test" || len(open) != 1 || open[0] != "name" {
+		t.Errorf("got %q %v", b, open)
+	}
+	if _, open := fillSender("Gruß\n{{signature}}", "Praxis Test", ""); len(open) != 1 {
+		t.Error("an empty signature must leave the placeholder open")
+	}
+	if b, open := fillSender("Ohne Platzhalter.", "", ""); b != "Ohne Platzhalter." || len(open) != 0 {
+		t.Error("a text without placeholders reads as before")
+	}
+	if s, ok := cleanSignature("A\r\nB\r\nC"); !ok || s != "A\nB\nC" {
+		t.Errorf("cleanSignature: %q", s)
+	}
+	if _, ok := cleanSignature("1\n2\n3\n4\n5\n6\n7\n8\n9"); ok {
+		t.Error("nine lines accepted")
+	}
+	if _, ok := cleanSignature("a\x00b"); ok {
+		t.Error("control character accepted")
+	}
+}

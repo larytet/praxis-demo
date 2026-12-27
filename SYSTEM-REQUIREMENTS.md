@@ -323,8 +323,10 @@ the engine suggests switching that rule off.
     to the browser. Tooltip: the name.
   - Without a logo the name is shown as text; without a name either, the
     app's own name as before. The name is escaped wherever it is shown.
-  - The logo sits on a light chip, at most 36 px high (30 px on a phone),
-    so wide and square logos fit and read in light and dark mode.
+  - The logo is shown as it is, with no chip behind it, so a transparent
+    background stays transparent. At most 36 px high (30 px on a phone), so
+    wide and square logos fit. A logo for dark mode needs colours that read
+    on both.
   - The sign-in page needs both without signing in: GET /api/practice gives
     the name and the logo's address, nothing else.
   - The logo: PNG, JPEG or WebP, decided by the content, never by the file
@@ -352,6 +354,45 @@ the engine suggests switching that rule off.
     "Hier schreibt Ihnen <Name>." / "This is <name>.". No other text uses it.
   - Unsaved input: the app has no guard for unsaved forms (the menu buttons
     have none either). The logo link behaves like a menu button.
+- SET-20 **Clinic names and signatures to send as.** Settings → "Praxis"
+  holds a list of entries, each with a clinic name (one line, at most 80
+  characters) and a signature (at most 8 lines, 400 characters, for example
+  name, address, phone). The owner adds, edits and removes entries and marks
+  one as the default; the server refuses this to anyone else (403). Exactly
+  one entry is the default while there are any. Rows of the additive table
+  `sender` (DESIGN 3).
+  - The first entry is put in once, with an empty name: an empty name means
+    the practice name (SET-19: saved in Settings, else the server's
+    PRACTICE_NAME), so that name stays the source until a name is saved in
+    the entry. No signature is invented; the owner fills it in. The header
+    always shows the practice name (SET-19), whatever entry a message uses.
+  - Where a person prepares a message there is a picker "Senden als": every
+    draft for approval (first message, the thank-you after Accept), every
+    follow-up draft, and the WhatsApp button (INB-11). Below a draft, the
+    text as it will go out is shown and follows the typing at once. With
+    only one entry, the WhatsApp button opens WhatsApp at once, as before;
+    with several, it opens a small panel in the page with the picker, the
+    editable text and "In WhatsApp öffnen".
+  - The pick is stored with the message: the entry's id and a copy of its
+    name and signature. Editing or removing the entry later changes no
+    message already drafted with a pick or sent. The WhatsApp click records
+    the entry and a copy of its name in the audit.
+  - Templates may use {{clinic}} and {{signature}} next to {{name}}; the
+    thank-you after Accept now has a template too. These placeholders stay
+    in the draft and are filled when the message is sent. A template
+    without them reads exactly as before. A message with a placeholder
+    still open after filling (for example {{signature}} while the entry has
+    no signature) is held back as blocked (`unfilled_placeholder`) and never
+    goes out. Unknown placeholders are refused when the template is saved.
+  - Automatic messages, and drafts nobody picked for, use the default entry
+    at the moment they are sent.
+  - Switching the entry never loses the person's text: an email draft keeps
+    its text (only the filled preview changes). In the WhatsApp panel only
+    the old name and signature are swapped for the new ones.
+  - Names and signatures are shown escaped everywhere. Neither reaches an
+    email header: the subject is fixed and the sender address comes from the
+    server configuration. A name is one line, and a signature only goes into
+    the body.
 - SET-10 Business-day calendar and quiet hours (state, time zone).
 - SET-11 Defaults for all timers (4.3).
 - SET-12 **Publication sources:** a list like the registers (SET-1), each with
@@ -666,6 +707,46 @@ the engine suggests switching that rule off.
   Business API for sending, status and replies.
 
 ### 5.5 Reply handling [P1]
+- CON-13 **WhatsApp for several businesses (requirements only, not built
+  yet).** The product must allow several businesses (for example several
+  practices of one owner), each with one or more WhatsApp Business accounts
+  and phone numbers.
+  - Each account has its own access key, stored encrypted like the other
+    keys and never shown again, its own approved message templates, and its
+    own limits and budget. A business, its accounts and its numbers are
+    rows of their own, owner only.
+  - A reply always goes out from the number the person wrote to. The first
+    message goes out from the number of the business the role or the
+    application belongs to; a person can change it before approving.
+  - Incoming messages and status updates are matched to the business by the
+    number they were sent to (the phone number id in the webhook). An
+    unknown number is refused and recorded, never guessed.
+  - Clinic entries (SET-20): each entry may name the business it belongs
+    to. A WhatsApp message offers only the entries of the sending number's
+    business; an email offers all of them. The practice name in the header
+    stays one.
+  - **Open, for the owner to decide:** do-not-contact and consent across
+    businesses. Suggestion: a do-not-contact request applies to all
+    businesses; consent counts only for the business it was given to.
+  - WhatsApp's own rules, as read on 27 Dec 2026 (to be checked again
+    before building):
+    - Checked: a free-form message is allowed only within 24 hours after the
+      person's last message; outside that, only an approved template. Source:
+      Meta, "About the WhatsApp Business Platform",
+      https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform
+    - Checked: messages to a person need their opt-in first. The opt-in must
+      name the business and say that it agrees to messages from it; the
+      business chooses the method. Source: Meta, "Get opt-in for WhatsApp",
+      https://developers.facebook.com/documentation/business-messaging/whatsapp/getting-opt-in
+    - Checked: since 7 October 2025, messaging limits outside the 24-hour
+      window are set per business portfolio, and all numbers of a portfolio
+      share them; a new portfolio starts at 250 people a day. Source: Meta,
+      "Messaging Limits",
+      https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits
+    - To be checked: whether several practices may share one business
+      portfolio, or need one each; how templates are shared between
+      accounts of one portfolio; limits on numbers per account; current
+      prices for Germany.
 - RSP-1 **An LLM infers the intent of each reply.** Replies are free text in
   any wording, length or language, often indirect, polite or mixed ("not now,
   but maybe in spring", "call my colleague", "interesting, what is the
@@ -808,7 +889,8 @@ more frequent than outbound search. It is not confirmed with the owner.
     - English: "Hello <name>, thank you for your application! [This is
       <practice>.] Is WhatsApp fine for you, or would you prefer email?"
   - The click is audited as "WhatsApp opened" (`whatsapp_opened`), never as
-    sent, with the application id only: no number and no text. It changes
+    sent, with the application id and the sender entry (SET-20: its id and
+    a copy of its name) only: no number and no text. It changes
     neither the application's state nor any follow-up clock.
   - Every wa.me link in the app comes from one builder (`RM.waLink`). The
     candidate drawer's existing link (without a number) keeps its behaviour.

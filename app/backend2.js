@@ -30,9 +30,9 @@ RM.ACT.bBatch = function () {
 
 /* ---------- templates */
 BE.tplCard = function (D) {
-  return '<div class="card" id="templates"><h2>' + L('Vorlagen', 'Templates') + '</h2><p class="small muted">' + L('Platzhalter: {{name}}. Keine Links: den Abmelde-Link fügt die Engine immer selbst an. Neue Entwürfe nutzen den neuen Text, bestehende bleiben.', 'Placeholder: {{name}}. No links: the engine always adds the opt-out link itself. New drafts use the new text, existing ones stay.') + '</p>' +
+  return '<div class="card" id="templates"><h2>' + L('Vorlagen', 'Templates') + '</h2><p class="small muted">' + L('Platzhalter: {{name}} (Person), {{clinic}} (Praxisname) und {{signature}} (Signatur) – Praxis und Signatur wählt man beim Senden. Keine Links: den Abmelde-Link fügt die Engine immer selbst an. Neue Entwürfe nutzen den neuen Text, bestehende bleiben.', 'Placeholders: {{name}} (person), {{clinic}} (practice name) and {{signature}} (signature) – the practice and signature are picked when sending. No links: the engine always adds the opt-out link itself. New drafts use the new text, existing ones stay.') + '</p>' +
     D.templates.map(function (t) {
-      return '<div class="card" style="background:var(--panel2)"><div class="row" style="justify-content:space-between"><b>' + (t.kind === 'first' ? L('Erste Nachricht', 'First message') : L('Nachfassen', 'Follow-up')) + ' · ' + t.lang.toUpperCase() + '</b>' + (t.overridden ? U.tag(L('angepasst', 'customised'), 'info') : U.tag(L('Standard', 'default'), '')) + '</div>' +
+      return '<div class="card" style="background:var(--panel2)"><div class="row" style="justify-content:space-between"><b>' + (t.kind === 'first' ? L('Erste Nachricht', 'First message') : t.kind === 'ack' ? L('Dank nach Übernahme', 'Thank-you after accepting') : L('Nachfassen', 'Follow-up')) + ' · ' + t.lang.toUpperCase() + '</b>' + (t.overridden ? U.tag(L('angepasst', 'customised'), 'info') : U.tag(L('Standard', 'default'), '')) + '</div>' +
         '<textarea id="bt-' + t.kind + '-' + t.lang + '" rows="3"' + ownerOnly(D) + '>' + h(t.body) + '</textarea><div class="row" style="margin-top:6px"><button class="btn pri sm" data-a="bTplSave" data-k="' + t.kind + '" data-l="' + t.lang + '"' + ownerOnly(D) + '>' + L('Speichern', 'Save') + '</button>' +
         (t.overridden ? '<button class="btn sm" data-a="bTplReset" data-k="' + t.kind + '" data-l="' + t.lang + '"' + ownerOnly(D) + '>' + L('Standard wiederherstellen', 'Restore default') + '</button>' : '') + '</div></div>';
     }).join('') + '</div>';
@@ -378,7 +378,7 @@ BE.appsCard = function () {
       '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
         iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
         iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) + '</td></tr>' +
-        (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="3"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
+        BE.waPanel(x) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="3"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
           L('Unsere Entscheidung bleibt unsere; recruiting.ki wird nicht geändert.', 'Our decision is our own; recruiting.ki is not changed.') + '<div style="margin-top:6px">' + U.btn(L('Ja, übernehmen', 'Yes, accept'), 'bAppAcceptSure', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppAcceptNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>' : '') + (BE.appEdit === x.id ? fixForm(x) : '');
   }).join('');
   return viewSwitch() + rkiFilter(all, hidden) + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
@@ -449,16 +449,107 @@ RM.ACT.bAppDismiss = function (el) { appsRefresh(BE.api('POST', '/api/applicatio
 /* WhatsApp from an application (spec INB-11): the server says which number may get a button (mobile, corrected contact, not on the
    do-not-contact list). The text is short: greeting, thanks, who writes (only if the practice name is set), WhatsApp or email.
    No health questions, no details of the application. The click is audited as "WhatsApp opened"; nothing is sent by the app. */
-BE.waText = function (x, practice) {
+BE.waText = function (x, practice, sig) {
   var en = x.lang === 'en', n = (x.from_name || '').trim();
-  return en ? 'Hello' + (n ? ' ' + n : '') + ', thank you for your application!' + (practice ? ' This is ' + practice + '.' : '') + ' Is WhatsApp fine for you, or would you prefer email?'
-    : 'Hallo' + (n ? ' ' + n : '') + ', vielen Dank für Ihre Bewerbung!' + (practice ? ' Hier schreibt Ihnen ' + practice + '.' : '') + ' Ist WhatsApp für Sie in Ordnung, oder schreiben wir Ihnen lieber per E-Mail?';
+  return (en ? 'Hello' + (n ? ' ' + n : '') + ', thank you for your application!' + (practice ? ' This is ' + practice + '.' : '') + ' Is WhatsApp fine for you, or would you prefer email?'
+    : 'Hallo' + (n ? ' ' + n : '') + ', vielen Dank für Ihre Bewerbung!' + (practice ? ' Hier schreibt Ihnen ' + practice + '.' : '') + ' Ist WhatsApp für Sie in Ordnung, oder schreiben wir Ihnen lieber per E-Mail?') +
+    (sig ? '\n\n' + sig : '');
+};
+/* WhatsApp (INB-11) with the sender (SET-20): one entry, one click as before; several entries, a small panel in the page to pick the
+   entry, check or edit the text, then open WhatsApp. Switching the entry keeps the person's own edits: only the old name and signature
+   are swapped for the new ones. */
+BE.waOpen = null; // {id, sender, text, gen}
+var waOpenWith = function (x, s, text) {
+  window.open(RM.waLink(x.wa_number, text), '_blank', 'noopener,noreferrer');
+  BE.api('POST', '/api/applications/' + x.id + '/whatsapp-opened', { sender_id: s ? s.id : 0 }).catch(function () {});
 };
 RM.ACT.bAppWa = function (el) {
   var x = (BE.apps || []).filter(function (a) { return a.id === +el.dataset.id; })[0]; if (!x || !x.wa_number) return;
-  window.open(RM.waLink(x.wa_number, BE.waText(x, ((BE.practice || {}).name || '').trim())), '_blank', 'noopener,noreferrer');
-  BE.api('POST', '/api/applications/' + x.id + '/whatsapp-opened', {}).catch(function () {});
+  var list = BE.senders || [], s = BE.senderDefault();
+  if (list.length <= 1) return waOpenWith(x, s, BE.waText(x, s ? s.effective_name : ((BE.practice || {}).name || '').trim(), s ? s.signature : ''));
+  var t = BE.waText(x, s ? s.effective_name : '', s ? s.signature : '');
+  BE.waOpen = { id: x.id, sender: s ? s.id : 0, text: t, gen: t }; RM.render();
+  var ta = document.getElementById('wa-text-' + x.id); if (ta) ta.focus();
 };
+BE.waPanel = function (x) {
+  var w = BE.waOpen; if (!w || w.id !== x.id) return '';
+  return '<tr class="confirmrow" data-wa="' + x.id + '"><td colspan="3"><div class="note" role="group" aria-label="' + h(L('WhatsApp-Nachricht', 'WhatsApp message')) + '">' +
+    BE.senderSelect('bWaSender', x.id, w.sender) + '<textarea id="wa-text-' + x.id + '" data-c="bWaText" data-id="' + x.id + '" rows="5" style="width:100%;margin-top:6px">' + h(w.text) + '</textarea>' +
+    '<div class="row" style="margin-top:6px">' + U.btn(L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bWaGo', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bWaNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>';
+};
+var swapSender = function (text, from, to) {          // keep the person's edits: replace the old name and signature, nothing else
+  if (from.name && to.name && from.name !== to.name) text = text.split(from.name).join(to.name);
+  if (from.sig && text.indexOf(from.sig) >= 0) return text.split(from.sig).join(to.sig || '').replace(/\n+$/, '');
+  return to.sig ? text.replace(/\s+$/, '') + '\n\n' + to.sig : text;
+};
+RM.CHG.bWaText = function (el) { if (BE.waOpen) BE.waOpen.text = el.value; };
+RM.CHG.bWaSender = function (el) {
+  var w = BE.waOpen; if (!w) return;
+  var ta = document.getElementById('wa-text-' + w.id); if (ta) w.text = ta.value;
+  var a = BE.senderById(w.sender), b = BE.senderById(+el.value), x = (BE.apps || []).filter(function (q) { return q.id === w.id; })[0];
+  var nt = BE.waText(x, b ? b.effective_name : '', b ? b.signature : '');
+  w.text = w.text === w.gen ? nt : swapSender(w.text, { name: a ? a.effective_name : '', sig: a ? a.signature : '' }, { name: b ? b.effective_name : '', sig: b ? b.signature : '' });
+  w.gen = nt; w.sender = +el.value; RM.render();
+};
+RM.ACT.bWaGo = function (el) {
+  var w = BE.waOpen, x = (BE.apps || []).filter(function (q) { return q.id === +el.dataset.id; })[0]; if (!w || !x) return;
+  var ta = document.getElementById('wa-text-' + w.id); if (ta) w.text = ta.value;
+  waOpenWith(x, BE.senderById(w.sender), w.text); BE.waOpen = null; RM.render();
+};
+RM.ACT.bWaNo = function (el) { BE.waOpen = null; RM.render(); var b = document.querySelector('#applications [data-a="bAppWa"][data-id="' + el.dataset.id + '"]'); if (b) b.focus(); };
+/* ---------- senders (SET-20): the list, a picker, and the preview of a draft */
+BE.senders = null;
+BE.sndLoad = function (force) {
+  if (!BE.token || (BE.senders && !force) || BE.sndLoading) return; BE.sndLoading = true;
+  BE.api('GET', '/api/senders').then(function (l) { BE.senders = l; BE.sndLoading = false; RM.render(); }).catch(function () { BE.sndLoading = false; BE.senders = []; });
+};
+BE.senderDefault = function () { return (BE.senders || []).filter(function (s) { return s.is_default === 1; })[0] || null; };
+BE.senderById = function (id) { return (BE.senders || []).filter(function (s) { return s.id === id; })[0] || null; };
+BE.senderLabel = function (s) { return (s.effective_name || L('(ohne Namen)', '(no name)')) + (s.is_default === 1 ? L(' – Standard', ' – default') : ''); };
+BE.senderSelect = function (act, id, cur) {
+  BE.sndLoad(); var list = BE.senders || [];
+  return '<label class="small sndpick">' + L('Senden als ', 'Send as ') + '<select data-c="' + act + '" data-id="' + id + '" style="width:auto">' +
+    list.map(function (s) { return '<option value="' + s.id + '"' + (s.id === cur ? ' selected' : '') + '>' + h(BE.senderLabel(s)) + '</option>'; }).join('') + '</select></label>';
+};
+var fillSnd = function (body, name, sig) {
+  var t = String(body || '');
+  if (name) t = t.replace(/\{\{\s*clinic\s*\}\}/g, function () { return name; });
+  if (sig) t = t.replace(/\{\{\s*signature\s*\}\}/g, function () { return sig; });
+  return t;
+};
+var hasSndTok = function (t) { return /\{\{\s*(clinic|signature)\s*\}\}/.test(String(t || '')); };
+// below a draft: the picker and what goes out; k 'm' message, 't' follow-up task
+BE.senderBox = function (k, o) {
+  BE.sndLoad();
+  var key = (k === 't' ? 't' : 'm') + o.id, body = BE.drafts[key] != null ? BE.drafts[key] : (k === 't' ? o.draft : o.body);
+  var d = BE.senderDefault(), cur = o.sender_id || (d ? d.id : 0);
+  var name = o.sender_name != null ? o.sender_name : d ? d.effective_name : '', sig = o.sender_signature != null ? o.sender_signature : d ? d.signature : '';
+  return '<div class="sndbox" data-snd="' + key + '">' + BE.senderSelect('bSender', k + o.id, cur) + BE.sndPreview(body, name, sig) + '</div>';
+};
+BE.sndPreview = function (body, name, sig) {
+  if (!hasSndTok(body)) return '<div class="small muted sndprev">' + L('Der Text hat keine Platzhalter {{clinic}} oder {{signature}}: er geht so hinaus, wie er dasteht. Die Auswahl wird mit der Nachricht gespeichert.',
+    'The text has no {{clinic}} or {{signature}} placeholder: it goes out as it stands. The choice is stored with the message.') + '</div>';
+  var t = fillSnd(body, name, sig), open = /\{\{[^}]*\}\}/.test(t);
+  return '<div class="small sndprev"><b>' + L('So geht es hinaus:', 'What goes out:') + '</b><pre class="sndtext">' + h(t) + '</pre>' +
+    (open ? U.tag(L('Ein Platzhalter bleibt offen (Name oder Signatur leer): so wird nicht gesendet.', 'A placeholder stays open (name or signature empty): this is not sent.'), 'warn') : '') + '</div>';
+};
+RM.CHG.bSender = function (el) {
+  var k = el.dataset.id.charAt(0), id = el.dataset.id.slice(1), D = BE.data;
+  var o = (k === 't' ? D.tasks : D.msgs).filter(function (x) { return String(x.id) === id; })[0];
+  BE.api('PUT', '/api/' + (k === 't' ? 'tasks' : 'messages') + '/' + id + '/sender', { sender_id: +el.value }).then(function (s) {
+    if (o) { o.sender_id = s.id; o.sender_name = s.name; o.sender_signature = s.signature; }
+    RM.render(); RM.toast('ok', L('Senden als: ', 'Send as: ') + (s.name || '–'));
+  }).catch(function (e) { RM.toast('bad', e.message); });
+};
+document.addEventListener('input', function (e) {   // the preview follows the typing at once
+  var ta = e.target; if (!ta || ta.dataset == null || ta.dataset.c !== 'bdraft') return;
+  var box = ta.parentNode && ta.parentNode.querySelector('.sndbox'); if (!box) return;
+  var key = (ta.dataset.id.charAt(0) === 't' ? '' : 'm') + ta.dataset.id; BE.drafts[key] = ta.value;
+  var k = key.charAt(0), id = key.slice(1), D = BE.data, o = (k === 't' ? D.tasks : D.msgs).filter(function (x) { return String(x.id) === id; })[0] || {}, d = BE.senderDefault();
+  var pv = box.querySelector('.sndprev'); if (!pv) return;
+  var tmp = document.createElement('div'); tmp.innerHTML = BE.sndPreview(ta.value, o.sender_name != null ? o.sender_name : d ? d.effective_name : '', o.sender_signature != null ? o.sender_signature : d ? d.signature : '');
+  pv.replaceWith(tmp.firstChild);
+});
 RM.ACT.bAppRestore = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/restore', {}), L('Zurückgeholt: wieder unter den offenen Bewerbungen.', 'Put back: undecided again.')); };
 RM.ACT.bGoneToggle = function (el, ev) { if (ev) ev.preventDefault(); BE.appsGoneOpen = !BE.appsGoneOpen; RM.render(); };
 
@@ -608,7 +699,7 @@ var prLoad = function () {
   if (!BE.token || BE.prSet || BE.prLoading) return; BE.prLoading = true;
   BE.api('GET', '/api/practice/settings').then(function (p) { BE.prSet = p; BE.prLoading = false; RM.render(); }).catch(function () { BE.prLoading = false; BE.prSet = {}; });
 };
-var prDone = function (pr, msg) { return pr.then(function () { RM.toast('ok', msg); BE.prSet = null; return BE.loadPractice(); }).catch(function (e) { RM.toast('bad', BE.prErr(e.message)); }); };
+var prDone = function (pr, msg) { return pr.then(function () { RM.toast('ok', msg); BE.prSet = null; BE.sndLoad(true); return BE.loadPractice(); }).catch(function (e) { RM.toast('bad', BE.prErr(e.message)); }); };
 BE.prErr = function (m) {
   var t = { 'logo: not a PNG, JPEG or WebP image': L('Nur PNG, JPEG oder WebP.', 'PNG, JPEG or WebP only.'), 'logo: too large: at most 2 MB': L('Zu groß: höchstens 2 MB.', 'Too large: at most 2 MB.'),
     'logo: width and height must be 16 to 2048 pixels': L('Breite und Höhe: 16 bis 2048 Pixel.', 'Width and height: 16 to 2048 pixels.'), 'logo: the image is damaged': L('Das Bild ist beschädigt.', 'The image is damaged.'),
@@ -650,8 +741,39 @@ BE.prCard = function () {
     (own ? '<div class="row" style="align-items:center;gap:8px;margin-top:6px"><input type="file" id="pr-file" accept="image/png,image/jpeg,image/webp" aria-label="' + h(L('Logo-Datei', 'Logo file')) + '">' +
       U.btn(L('Hochladen und verwenden', 'Upload and use'), 'bPrLogo', {}, 'sm') + '</div>' +
       '<p class="small muted">' + L('PNG, JPEG oder WebP, höchstens 2 MB, 16 bis 2048 Pixel je Seite. Kein SVG. Ein neues Logo kommt dazu und wird aktiv; die anderen bleiben.', 'PNG, JPEG or WebP, at most 2 MB, 16 to 2048 pixels a side. No SVG. A new logo is added and becomes active; the others stay.') + '</p>'
-      : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + '</div>';
+      : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + BE.sndCard() + '</div>';
 };
+/* the list of clinic names and signatures to send as (SET-20); the header keeps the practice name above */
+BE.sndAsk = null;
+BE.sndCard = function () {
+  BE.sndLoad(); var list = BE.senders || [], own = isOwner(BE.data), dis = own ? '' : ' disabled', pn = (BE.practice || {}).name || '';
+  var rows = list.map(function (s) {
+    var d = s.is_default === 1;
+    return '<div class="sndrow' + (d ? ' on' : '') + '" data-snd-entry="' + s.id + '">' + (d ? U.tag(L('Standard', 'default'), 'ok') + ' ' : '') +
+      '<label class="small" for="snd-name-' + s.id + '">' + L('Name', 'Name') + '</label><input id="snd-name-' + s.id + '" maxlength="80" value="' + h(s.name) + '" placeholder="' + h(pn ? L('leer = Name der Praxis: ', 'empty = practice name: ') + pn : L('leer = Name der Praxis', 'empty = practice name')) + '"' + dis + '>' +
+      '<label class="small" for="snd-sig-' + s.id + '">' + L('Signatur (mehrere Zeilen)', 'Signature (several lines)') + '</label><textarea id="snd-sig-' + s.id + '" rows="4" maxlength="400"' + dis + '>' + h(s.signature) + '</textarea>' +
+      (own ? '<div class="row" style="gap:6px;margin-top:4px">' + U.btn(L('Speichern', 'Save'), 'bSndSave', { id: s.id }, 'sm pri') + (d ? '' : ' ' + U.btn(L('Als Standard', 'Make default'), 'bSndDefault', { id: s.id }, 'sm')) + ' ' + U.btn(L('Entfernen', 'Remove'), 'bSndDel', { id: s.id }, 'sm danger') + '</div>' : '') +
+      (BE.sndAsk === s.id ? '<div class="note warn small" role="alertdialog" aria-labelledby="snd-ask-t" id="snd-ask"><b id="snd-ask-t">' + L('Diesen Eintrag entfernen?', 'Remove this entry?') + '</b> ' +
+        L('Gesendete und vorbereitete Nachrichten behalten ihren Namen und ihre Signatur.', 'Sent and drafted messages keep their name and signature.') + (d ? ' ' + L('Der erste verbleibende Eintrag wird Standard.', 'The first entry left becomes the default.') : '') +
+        '<div style="margin-top:6px">' + U.btn(L('Ja, entfernen', 'Yes, remove'), 'bSndDelSure', { id: s.id }, 'sm danger') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bSndDelNo', { id: s.id }, 'sm ghost') + '</div></div>' : '') + '</div>';
+  }).join('');
+  return '<h3 style="margin-top:14px" id="set-senders">' + L('Absender: Name und Signatur', 'Senders: name and signature') + '</h3>' +
+    '<p class="small muted">' + L('Beim Vorbereiten einer E-Mail oder WhatsApp-Nachricht wählt man, als wer sie hinausgeht. In Vorlagen: {{clinic}} und {{signature}}. Automatische Nachrichten nutzen den Standard. Der Name oben links bleibt der Name der Praxis.',
+      'When preparing an email or WhatsApp message you pick who it goes out as. In templates: {{clinic}} and {{signature}}. Automatic messages use the default. The name top left stays the practice name.') + '</p>' + rows +
+    (own ? '<details style="margin-top:8px"><summary>' + L('Neuer Eintrag', 'New entry') + '</summary><label class="small" for="snd-new-name">' + L('Name', 'Name') + '</label><input id="snd-new-name" maxlength="80" style="max-width:32em">' +
+      '<label class="small" for="snd-new-sig">' + L('Signatur', 'Signature') + '</label><textarea id="snd-new-sig" rows="4" maxlength="400" style="width:100%;max-width:32em"></textarea><div class="row" style="margin-top:4px">' + U.btn(L('Hinzufügen', 'Add'), 'bSndAdd', {}, 'sm') + '</div></details>' : '');
+};
+var sndDone = function (pr, msg) { return pr.then(function () { RM.toast('ok', msg); BE.sndLoad(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
+RM.ACT.bSndAdd = function () {
+  var n = val('snd-new-name'), sg = (document.getElementById('snd-new-sig') || {}).value || '';
+  if (!n) return RM.toast('warn', L('Bitte einen Namen eintragen', 'Please enter a name'));
+  sndDone(BE.api('POST', '/api/senders', { name: n, signature: sg }), L('Eintrag hinzugefügt', 'Entry added'));
+};
+RM.ACT.bSndSave = function (el) { var id = el.dataset.id; sndDone(BE.api('PUT', '/api/senders/' + id, { name: val('snd-name-' + id), signature: (document.getElementById('snd-sig-' + id) || {}).value || '' }), L('Gespeichert', 'Saved')); };
+RM.ACT.bSndDefault = function (el) { sndDone(BE.api('POST', '/api/senders/' + el.dataset.id + '/default', {}), L('Standard geändert', 'Default changed')); };
+RM.ACT.bSndDel = function (el) { BE.sndAsk = +el.dataset.id; RM.render(); var y = document.querySelector('#snd-ask [data-a="bSndDelSure"]'); if (y) y.focus(); };
+RM.ACT.bSndDelNo = function (el) { BE.sndAsk = null; RM.render(); var b = document.querySelector('[data-snd-entry="' + el.dataset.id + '"] [data-a="bSndDel"]'); if (b) b.focus(); };
+RM.ACT.bSndDelSure = function (el) { BE.sndAsk = null; sndDone(BE.api('DELETE', '/api/senders/' + el.dataset.id), L('Eintrag entfernt', 'Entry removed')); };
 RM.ACT.bPrName = function () {
   var v = val('pr-name'); if (v.length > 80) return RM.toast('warn', L('Höchstens 80 Zeichen', 'At most 80 characters'));
   prDone(BE.api('POST', '/api/settings', { practice_name: v }), v ? L('Name gespeichert', 'Name saved') : L('Name entfernt', 'Name removed'));
@@ -787,6 +909,14 @@ var BT = {
   bExtAdd: ['Übernimmt das Ergebnis in den Bestand. Die Informationspflicht beginnt.', 'Adds the result to the pool. The information duty starts.'],
   bPrName: ['Speichert den Namen der Praxis. Leer = Standard des Servers.', 'Saves the practice name. Empty = the server default.'],
   bPrLogo: ['Fügt das gewählte Bild als neues Logo hinzu und macht es aktiv (PNG, JPEG, WebP).', 'Adds the chosen picture as a new logo and makes it active (PNG, JPEG, WebP).'],
+  bSndAdd: ['Fügt einen Absender mit Name und Signatur hinzu.', 'Adds a sender with name and signature.'],
+  bSndSave: ['Speichert Name und Signatur. Vorbereitete und gesendete Nachrichten bleiben, wie sie sind.', 'Saves name and signature. Drafted and sent messages stay as they are.'],
+  bSndDefault: ['Macht diesen Eintrag zum Standard für neue und automatische Nachrichten.', 'Makes this entry the default for new and automatic messages.'],
+  bSndDel: ['Entfernt diesen Eintrag; fragt zuerst.', 'Removes this entry; asks first.'],
+  bSndDelSure: ['Entfernt den Eintrag. Nachrichten behalten ihre Kopie.', 'Removes the entry. Messages keep their copy.'],
+  bSndDelNo: ['Nicht entfernen.', 'Do not remove.'],
+  bWaGo: ['Öffnet WhatsApp mit diesem Text. Gesendet wird erst in WhatsApp.', 'Opens WhatsApp with this text. Sending happens in WhatsApp.'],
+  bWaNo: ['Schließt, ohne WhatsApp zu öffnen.', 'Closes without opening WhatsApp.'],
   bPrUse: ['Macht dieses Logo zum aktiven.', 'Makes this logo the active one.'],
   bPrDel: ['Entfernt dieses Logo; fragt zuerst.', 'Removes this logo; asks first.'],
   bPrDelSure: ['Entfernt das Logo endgültig.', 'Removes the logo for good.'],

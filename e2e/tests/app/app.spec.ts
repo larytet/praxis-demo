@@ -946,9 +946,9 @@ test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, 
   // keyboard: focus and Enter
   await go(page, 'replies'); await brand.focus(); await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/overview$/);
-  // dark mode: the logo sits on a light chip
+  // the logo is shown as it is: no chip behind it, so a transparent background stays transparent (also in dark mode)
   await page.locator('[data-a="theme"]').click();
-  expect(await img.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)');
+  expect(await img.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   // the sign-in page shows the same, without a token
   const ctx = await browser.newContext(); const anon = await ctx.newPage();
   await anon.goto(URL); await expect(anon.locator('#btoken')).toBeVisible();
@@ -999,4 +999,61 @@ test('APP-52 a manager sees the practice settings but cannot change them @p1', a
   await expect(page.locator('#pr-name')).toBeDisabled();
   await expect(page.locator('#pr-file')).toHaveCount(0); await expect(page.locator('[data-a="bPrName"]')).toHaveCount(0);
   await expect(page.locator('#set-practice')).toContainText('Nur der Inhaber kann das ändern.');
+});
+
+test('APP-53 senders (SET-20): entries in Settings; a draft picks who it goes out as with an instant preview, edits kept on a switch; WhatsApp with several entries opens a panel; escaped; English @p1', async ({ page, request }) => {
+  await page.addInitScript(() => { (window as any).__opened = []; window.open = ((u: string) => { (window as any).__opened.push(u); return null; }) as any; });
+  await page.route(/wa\.me/, (r) => r.abort());
+  await call(request, 'POST', '/api/settings', { practice_name: 'Praxis Musterstadt' });
+  await call(request, 'PUT', '/api/templates/first/de', { body: 'Guten Tag {{name}}, hier ist {{clinic}}. Dürfen wir Sie anrufen?\n\n{{signature}}' });
+  await open(page, OWNER, 'de');
+  // Settings: the first entry follows the practice name; add one with markup and several lines
+  await page.goto(URL + '#/settings/set-practice'); await expect(page.locator('#set-senders')).toBeVisible();
+  const first = page.locator('[data-snd-entry]').first();
+  await expect(first).toContainText('Standard'); await expect(first.locator('input')).toHaveAttribute('placeholder', 'leer = Name der Praxis: Praxis Musterstadt');
+  await first.locator('textarea').fill('Praxis Musterstadt\nMusterweg 1'); await first.locator('[data-a="bSndSave"]').click();
+  await expect(page.locator('.toast.ok').last()).toContainText('Gespeichert');
+  await page.locator('#set-practice details summary').filter({ hasText: 'Neuer Eintrag' }).click();
+  await page.locator('#snd-new-name').fill('Zweig <b>Nord</b>'); await page.locator('#snd-new-sig').fill('Zweig Nord\nNordweg 2');
+  await page.locator('[data-a="bSndAdd"]').click();
+  await expect(page.locator('[data-snd-entry]')).toHaveCount(2);
+  await expect(page.locator('[data-snd-entry]').nth(1).locator('input')).toHaveValue('Zweig <b>Nord</b>');
+  // a draft: the picker, the preview, edits kept on a switch
+  const c = await mkCandidate(request, { name: 'Testperson Picker' });
+  const mid = (await call(request, 'POST', `/api/candidates/${c.id}/propose-first`, {})).json.message_id;
+  await page.goto(URL + '#/contact/approval'); await page.reload();
+  const card = page.locator('#approval .card').filter({ hasText: 'Testperson Picker' });
+  const pick = card.locator('select[data-c="bSender"]');
+  await expect(pick.locator('option')).toHaveText(['Praxis Musterstadt – Standard', 'Zweig <b>Nord</b>']);
+  await expect(card.locator('.sndtext')).toContainText('hier ist Praxis Musterstadt.');
+  await expect(card.locator('.sndtext')).toContainText('Musterweg 1');
+  const ta = card.locator('textarea[data-c="bdraft"]');
+  await ta.fill('Guten Tag, eigener Text von mir. {{clinic}}\n{{signature}}');
+  await expect(card.locator('.sndtext')).toContainText('eigener Text von mir. Praxis Musterstadt');   // at once, while typing
+  await ta.blur();
+  await pick.selectOption({ label: 'Zweig <b>Nord</b>' });
+  await expect(card.locator('.sndtext')).toContainText('eigener Text von mir. Zweig <b>Nord</b>');
+  await expect(card.locator('.sndtext b')).toHaveCount(0);
+  await expect(ta).toHaveValue('Guten Tag, eigener Text von mir. {{clinic}}\n{{signature}}');            // the person's edit stays
+  await card.locator('[data-a="bApprove"]').click();
+  await expect.poll(async () => ((await call(request, 'GET', '/api/messages')).json as any[]).find((x) => x.id === mid).state).toBe('sent');
+  expect(((await call(request, 'GET', '/api/messages')).json as any[]).find((x) => x.id === mid).body).toBe('Guten Tag, eigener Text von mir. Zweig <b>Nord</b>\nZweig Nord\nNordweg 2');
+  // WhatsApp with two entries: a panel; switching swaps name and signature but keeps an edit
+  const app = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Panel', from_email: 'panel@mail.example', from_mobile: '0171 1234567' })).json.id;
+  await go(page, 'replies');
+  await page.locator(`#applications [data-a="bAppWa"][data-id="${app}"]`).click();
+  const panel = page.locator(`tr[data-wa="${app}"]`); await expect(panel).toBeVisible();
+  const wt = panel.locator('textarea'); await expect(wt).toBeFocused();
+  await expect(wt).toHaveValue(/Hier schreibt Ihnen Praxis Musterstadt\. .*\n\nPraxis Musterstadt\nMusterweg 1$/s);
+  await wt.fill((await wt.inputValue()).replace('Hallo', 'Liebe')); await wt.blur();
+  await panel.locator('select').selectOption({ label: 'Zweig <b>Nord</b>' });
+  await expect(wt).toHaveValue(/^Liebe Testbewerberin Panel, .*Hier schreibt Ihnen Zweig <b>Nord<\/b>\. .*\n\nZweig Nord\nNordweg 2$/s);
+  await panel.locator('[data-a="bWaGo"]').click();
+  await expect(panel).toHaveCount(0);
+  const opened = await page.evaluate(() => (window as any).__opened);
+  expect(decodeURIComponent(opened[0].split('text=')[1])).toMatch(/^Liebe Testbewerberin Panel, .*Zweig <b>Nord<\/b>.*Nordweg 2$/s);
+  await expect.poll(async () => ((await call(request, 'GET', '/api/audit')).json as any[]).filter((x) => x.action === 'whatsapp_opened').map((x) => JSON.parse(x.detail).sender_name)).toEqual(['Zweig <b>Nord</b>']);
+  // English
+  await page.locator('[data-a="lang"][data-l="en"]').click(); await page.goto(URL + '#/settings/set-practice');
+  await expect(page.locator('#set-senders')).toHaveText('Senders: name and signature');
 });

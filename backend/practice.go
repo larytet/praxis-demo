@@ -236,7 +236,7 @@ func (a *App) practiceRoutes(add func(string, string, opts, func(*Req) any)) {
 		if a.db.QueryRow("SELECT type, data FROM practice_logo WHERE id=?", r.P["id"]).Scan(&typ, &b) != nil {
 			bad(404, "no such logo")
 		}
-		return &Raw{Type: typ, Body: string(b), Inline: true}
+		return &Raw{Type: typ, Body: string(b), Inline: true, Private: true}
 	})
 	add("POST", "/api/practice/logos", OWNER, func(r *Req) any { // a new row, made the active one; earlier logos stay
 		s := bs(r.Body, "data")

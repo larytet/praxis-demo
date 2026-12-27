@@ -28,7 +28,7 @@ func (a *App) routesExt3() []route {
 	// ---- message templates: the owner edits the text, the engine still appends the opt-out link (that is not part of the template)
 	add("GET", "/api/templates", ANY, func(r *Req) any {
 		var out []Row
-		for _, kind := range []string{"first", "follow"} {
+		for _, kind := range []string{"first", "follow", "ack"} {
 			for _, lang := range []string{"de", "en"} {
 				def := draftFor(Row{"name": "{{name}}", "lang": lang}, kind)
 				body, over := def, false
@@ -42,15 +42,15 @@ func (a *App) routesExt3() []route {
 	})
 	add("PUT", "/api/templates/:kind/:lang", OWNER, func(r *Req) any {
 		kind, lang, body := r.P["kind"], r.P["lang"], strings.TrimSpace(bs(r.Body, "body"))
-		if (kind != "first" && kind != "follow") || (lang != "de" && lang != "en") {
+		if (kind != "first" && kind != "follow" && kind != "ack") || (lang != "de" && lang != "en") {
 			bad(404, "unknown template")
 		}
 		if len(body) < 20 || len(body) > 2000 {
 			bad(400, "the text must have 20 to 2000 characters")
 		}
 		for _, m := range rePlaceholder.FindAllStringSubmatch(body, -1) {
-			if m[1] != "name" {
-				bad(400, "unknown placeholder {{"+m[1]+"}}; only {{name}} is allowed")
+			if m[1] != "name" && m[1] != "clinic" && m[1] != "signature" {
+				bad(400, "unknown placeholder {{"+m[1]+"}}; allowed are {{name}}, {{clinic}} and {{signature}}")
 			}
 		}
 		if lower := strings.ToLower(body); strings.Contains(lower, "http://") || strings.Contains(lower, "https://") {

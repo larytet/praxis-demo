@@ -301,7 +301,9 @@ func (a *App) routesInbound() []route {
 	// The audit holds the application id only: no number, no text.
 	add("POST", "/api/applications/:id/whatsapp-opened", ANY, func(r *Req) any {
 		in := a.inboundOr404(r.P["id"])
-		a.audit(actor(r), "whatsapp_opened", Row{"application": num(in, "id")})
+		sid, _ := r.Body["sender_id"].(float64) // SET-20: who it was written as, kept in the audit (a copy of the name)
+		snap, _ := a.senderSnapshot(int64(sid))
+		a.audit(actor(r), "whatsapp_opened", Row{"application": num(in, "id"), "sender_id": snap["id"], "sender_name": snap["name"]})
 		return Row{"ok": true}
 	})
 

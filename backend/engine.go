@@ -69,7 +69,8 @@ func (a *App) canSend(c Row, kind string, auto bool, positionID any) Guard {
 	return Guard{OK: true, Channel: ch}
 }
 
-// draft: the owner's template for this kind and language if there is one, else the built-in text. {{name}} is the only placeholder.
+// draft: the owner's template for this kind and language if there is one, else the built-in text. {{name}} is filled here; {{clinic}}
+// and {{signature}} stay until the message is sent (SET-20), so the entry can still be picked.
 func (a *App) draft(c Row, kind string) string {
 	lang := str(c, "lang")
 	if lang != "en" {
@@ -112,6 +113,10 @@ func (a *App) deliver(ctx context.Context, msgID int64, auto bool) DeliverResult
 	if !g.OK {
 		return block(g.Reason, "send_blocked")
 	}
+	if why := a.prepareSend(msgID); why != "" { // SET-20: the sender is fixed and the placeholders filled; an open one holds it back
+		return block(why, "send_blocked")
+	}
+	m = a.one("SELECT * FROM message WHERE id=?", msgID)
 	var err error
 	cid := fmt.Sprint(num(c, "id"))
 	if g.Channel == "email" {

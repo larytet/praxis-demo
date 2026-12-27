@@ -200,6 +200,12 @@ var additive = []struct{ table, column, decl string }{
 	{"inbound", "rki_status", "TEXT"},      // INB-13: the last pipeline_status read from recruiting.ki; our own state stays in inbound.state
 	{"inbound", "rki_status_at", "TEXT"},   // INB-13: when that status was read
 	{"inbound", "rki_status_type", "TEXT"}, // INB-13: the stage type there (default, hired, rejected), when known
+	{"message", "sender_id", "INTEGER"},    // SET-20: the entry a message goes out as, and the copy of its name and signature
+	{"message", "sender_name", "TEXT"},
+	{"message", "sender_signature", "TEXT"},
+	{"task", "sender_id", "INTEGER"}, // SET-20: picked for a follow-up draft before it becomes a message
+	{"task", "sender_name", "TEXT"},
+	{"task", "sender_signature", "TEXT"},
 }
 
 // Additive tables (OPS-2a): new tables that older code never reads, created when missing, also without a new schema version.
@@ -208,6 +214,10 @@ var additiveTables = []string{
 	`CREATE TABLE IF NOT EXISTS practice_logo (id INTEGER PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL, v TEXT NOT NULL, w INTEGER, h INTEGER,
 	  bytes INTEGER NOT NULL, origin TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT, active INTEGER NOT NULL DEFAULT 0)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS practice_logo_active ON practice_logo(active) WHERE active=1`,
+	// SET-20: clinic names and signatures to send as; exactly one default while there are any
+	`CREATE TABLE IF NOT EXISTS sender (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', signature TEXT NOT NULL DEFAULT '',
+	  is_default INTEGER NOT NULL DEFAULT 0, created_at TEXT, created_by TEXT, updated_at TEXT)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS sender_default ON sender(is_default) WHERE is_default=1`,
 }
 
 func addColumns(db *sql.DB) error {

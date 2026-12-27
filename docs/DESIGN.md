@@ -123,7 +123,13 @@ CREATE ... IF NOT EXISTS) is created at start without a new schema version.
 The practice's name (SET-19) lives in the settings table (practice_name); a later list of names will move it
 to a table of its own. The logos are rows of the additive table practice_logo (bytes as BLOB, type, content
 hash, pixels, origin, who and when, active), with a unique partial index so at most one row is active. The
-setting practice_logo_seeded remembers that the server's default logo was put in once. Server defaults come from PRACTICE_NAME and
+setting practice_logo_seeded remembers that the server's default logo was put in once.
+
+Senders (SET-20): the additive table sender (name, signature, is_default with a unique partial index). Messages
+get additive columns sender_id, sender_name, sender_signature (tasks the same), a copy taken when a person picks
+the entry, or when the message is sent for drafts nobody picked for. {{clinic}} and {{signature}} stay in the
+stored draft and are filled in deliver() (prepareSend); a placeholder still open blocks the message. Several
+WhatsApp businesses (CON-13) are requirements only. Server defaults come from PRACTICE_NAME and
 PRACTICE_LOGO_FILE (deploy/branding/, mounted read-only, ignored by git), never from the repository.
 GET /api/practice and GET /api/practice/logo are public: the sign-in page shows both. WebP is decoded with
 golang.org/x/image.

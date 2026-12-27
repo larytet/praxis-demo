@@ -223,12 +223,16 @@ a.rkilink img { display: block; background: #fff; border-radius: 5px; padding: 2
 .btn.ibtn.muted{opacity:.45}
 .btn.ibtn.muted:hover,.btn.ibtn.muted:focus-visible{opacity:.85}
 
-/* SET-19: the practice's name and logo, top left; a white chip so any logo reads in light and dark mode; wide and square both fit */
+/* SET-19: the practice's name and logo, top left, shown as it is (no chip: a transparent logo stays transparent); wide and square both fit */
 a.brandlink{display:inline-flex;align-items:center;gap:6px;min-height:40px;color:inherit;text-decoration:none;border-radius:8px;max-width:45vw}
 a.brandlink:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-a.brandlink img{display:block;height:auto;width:auto;max-height:36px;max-width:180px;background:#fff;border-radius:6px;padding:2px}
+a.brandlink img{display:block;height:auto;width:auto;max-height:36px;max-width:180px}   /* the logo as it is: a transparent background stays transparent */
 a.brandlink .pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.prprev{margin-top:6px}.prprev img{max-height:72px;max-width:240px;background:#fff;border-radius:6px;padding:4px;border:1px solid var(--line)}
+.prprev{margin-top:6px}.prprev img{max-height:72px;max-width:240px;border-radius:6px;padding:4px;border:1px solid var(--line)}
 @media (max-width:600px){a.brandlink img{max-height:30px;max-width:110px}}
 .prrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px;border:1px solid var(--line);border-radius:8px;margin-top:6px}
 .prrow.on{border-color:var(--accent)}.prrow .prprev{margin:0;min-width:60px}.prrow .note{flex-basis:100%}
+.sndbox{margin-top:6px}.sndpick select{max-width:100%}
+.sndtext{white-space:pre-wrap;word-break:break-word;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px;margin:4px 0;font:inherit}
+.sndrow{padding:6px;border:1px solid var(--line);border-radius:8px;margin-top:6px}.sndrow.on{border-color:var(--accent)}
+.sndrow textarea,.sndrow input{width:100%;max-width:32em}
