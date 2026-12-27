@@ -283,7 +283,9 @@ func TestAdditiveColumns(t *testing.T) {
 		}
 		var n int
 		db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('inbound') WHERE name IN ('rki_status','rki_status_at')").Scan(&n)
-		if n != 2 {
+		var tb int
+		db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('practice_logo','practice_logo_active')").Scan(&tb)
+		if n != 2 || tb != 2 {
 			t.Fatalf("open %d: %d columns", i, n)
 		}
 		db.QueryRow("SELECT MAX(v) FROM schema_version").Scan(&v)
@@ -339,7 +341,7 @@ func TestCheckLogo(t *testing.T) {
 	for name, b := range map[string][]byte{
 		"svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`), "html": []byte("<!DOCTYPE html><p>x"),
 		"damaged": append(append([]byte{}, p[:60]...), make([]byte, 200)...), "tiny": mk(8, 8, "png"), "huge": mk(3000, 20, "png"),
-		"too many bytes": append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 600<<10)...), "empty": {},
+		"too many bytes": append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 2<<20)...), "empty": {},
 	} {
 		if _, err := checkLogo(b); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -375,4 +377,44 @@ func TestPracticeDefaultLogo(t *testing.T) {
 	}
 	defaultLogo.once = sync.Once{}
 	defaultLogo.img = nil
+}
+
+// SET-19: the default logo becomes the first, active row of an empty table, once: a restart does not add it again, not after it was
+// removed either, and never changes which logo is active
+func TestSeedDefaultLogoOnce(t *testing.T) {
+	f := t.TempDir() + "/x.db"
+	lf := t.TempDir() + "/logo.webp"
+	b, _ := os.ReadFile("testdata/logo.webp")
+	os.WriteFile(lf, b, 0o644)
+	t.Setenv("PRACTICE_LOGO_FILE", lf)
+	defaultLogo.once = sync.Once{}
+	defaultLogo.img = nil
+	defer func() { defaultLogo.once = sync.Once{}; defaultLogo.img = nil }()
+	start := func() *App {
+		db, err := openDB(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &App{db: db, clock: &Clock{}}
+	}
+	count := func(a *App, q string) (n int) { a.db.QueryRow(q).Scan(&n); return }
+	a := start()
+	if l := a.activeLogo(false); l == nil || l.Type != "image/webp" {
+		t.Fatal("default not seeded")
+	}
+	a.run("INSERT INTO practice_logo(type,data,v,w,h,bytes,origin,created_at,active) VALUES ('image/png',x'00','v2',1,1,1,'upload','t',0)")
+	a.setActiveLogo(2)
+	a.db.Close()
+	a = start() // a restart
+	a.activeLogo(false)
+	if count(a, "SELECT COUNT(*) FROM practice_logo") != 2 || count(a, "SELECT id FROM practice_logo WHERE active=1") != 2 {
+		t.Fatal("restart changed the logos")
+	}
+	a.run("DELETE FROM practice_logo")
+	a.db.Close()
+	a = start()
+	if a.activeLogo(false) != nil || count(a, "SELECT COUNT(*) FROM practice_logo") != 0 {
+		t.Fatal("the removed default came back")
+	}
+	a.db.Close()
 }

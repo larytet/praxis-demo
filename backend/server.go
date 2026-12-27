@@ -733,8 +733,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 	}()
-	raw, err := io.ReadAll(io.LimitReader(req.Body, 1<<20+1))
-	if err != nil || len(raw) > 1<<20 {
+	limit := int64(1 << 20)
+	if req.Method == "POST" && req.URL.Path == "/api/practice/logos" { // a logo of up to 2 MB as base64 (SET-19); every other route keeps 1 MB
+		limit = 3 << 20
+	}
+	raw, err := io.ReadAll(io.LimitReader(req.Body, limit+1))
+	if err != nil || int64(len(raw)) > limit {
 		bad(413, "too large")
 	}
 	body := map[string]any{}

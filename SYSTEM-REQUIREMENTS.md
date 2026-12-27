@@ -305,10 +305,17 @@ the engine suggests switching that rule off.
   key, the old and the new value. A stored value out of range (from before the
   checks) counts as the default, so the clean-up never deletes early. The
   field is in the Settings tab "Timers", with the other periods.
-- SET-19 **The practice's name and logo.** Settings → "Praxis": the owner
-  sets the name (one line, at most 80 characters) and uploads, replaces or
-  removes a logo, with a preview. The server refuses changes from anyone
-  else (403).
+- SET-19 **The practice's name and logos.** Settings → "Praxis": the owner
+  sets the name (one line, at most 80 characters) and manages the logos.
+  The server refuses changes from anyone else (403).
+  - Logos are rows of their own table. An upload adds a row and makes it the
+    active one; earlier logos stay, an upload never overwrites or deletes
+    one. Exactly one logo is active while there are any; switching happens
+    in one transaction. Settings lists every logo with a preview, type,
+    size, pixels, upload time and which one is active, with "Dieses
+    verwenden" and "Entfernen". Removing asks in the page first and says
+    what is shown next: if the active one goes, the newest one left
+    becomes active, or the name is shown as text.
   - Shown top left in the header of every page and on the sign-in page. It
     is a real link to the home page (Übersicht), reachable by keyboard, with
     an accessible name. On the home page, or on the sign-in page, a click
@@ -322,17 +329,23 @@ the engine suggests switching that rule off.
     the name and the logo's address, nothing else.
   - The logo: PNG, JPEG or WebP, decided by the content, never by the file
     name or the sent type. No SVG, because it can carry script. At most
-    512 KB and 16 to 2048 pixels a side, checked before the image is
+    2 MB and 16 to 2048 pixels a side, checked before the image is
     decoded in full; a damaged image is refused. Served with its own
     type, nosniff and a CSP without script. Its address carries a content
-    hash, so a new logo shows without a hard reload.
-  - Stored in the settings table: the backup covers it, and older builds
-    still open the file.
+    hash, so a new logo shows without a hard reload. Only the active logo
+    is public; the others need a sign-in. The upload route alone accepts a
+    body of up to 3 MB (2 MB as base64); every other route keeps 1 MB.
+    Caddy sets no body limit.
+  - Stored in the database (table practice_logo, the name in the settings
+    table): the backup covers both. The table is additive (DESIGN 3), so
+    older builds still open the file.
   - A server may give defaults in its own configuration, outside the
     repository: PRACTICE_NAME and PRACTICE_LOGO_FILE (a file mounted
-    read-only from deploy/branding/). A value saved in Settings wins.
-    Removing it goes back to the default, and the page says so. The default
-    logo passes the same checks as an upload. If it is missing or broken,
+    read-only from deploy/branding/). A name saved in Settings wins;
+    removing it goes back to the default name, and the page says so. The
+    default logo becomes the first, active row when the table is empty,
+    once: a restart never adds it again or changes the active logo, also
+    not after it was removed. It passes the same checks as an upload. If it is missing or broken,
     the app still starts and shows the name as text. Without that
     configuration there is no default.
   - The name is also used in the WhatsApp text to applicants (INB-11):

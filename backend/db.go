@@ -202,7 +202,20 @@ var additive = []struct{ table, column, decl string }{
 	{"inbound", "rki_status_type", "TEXT"}, // INB-13: the stage type there (default, hired, rejected), when known
 }
 
+// Additive tables (OPS-2a): new tables that older code never reads, created when missing, also without a new schema version.
+var additiveTables = []string{
+	// SET-19: the practice's logos; one row each, exactly one active while there are any
+	`CREATE TABLE IF NOT EXISTS practice_logo (id INTEGER PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL, v TEXT NOT NULL, w INTEGER, h INTEGER,
+	  bytes INTEGER NOT NULL, origin TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT, active INTEGER NOT NULL DEFAULT 0)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS practice_logo_active ON practice_logo(active) WHERE active=1`,
+}
+
 func addColumns(db *sql.DB) error {
+	for _, q := range additiveTables {
+		if _, err := db.Exec(q); err != nil {
+			return err
+		}
+	}
 	for _, c := range additive {
 		var n int
 		if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?", c.table, c.column).Scan(&n); err != nil {

@@ -48,9 +48,9 @@ Contact waterfall (SET-9, CON-10): `POST /api/candidates/:id/find-contact` tries
 
 Web search provider (SRC-34): Settings → Web search. The owner picks Brave, Staan, Google or off, stores the key (encrypted, never shown again) and sets a daily limit and a monthly budget. `GET /api/websearch` shows the state without keys; `POST /api/websearch/test {provider}` (owner) runs one fixed query. Keys are kept as `BRAVE_API_KEY`, `STAAN_API_KEY` or `GOOGLE_KEY` + `GOOGLE_CX`. The source `google` in the outside search and in `POST /api/search` stands for the chosen provider. A fresh installation has web search off. Brave's terms forbid storing results, so with Brave or Staan, "Find candidates" shows people and saves nothing; a person adds the ones they choose.
 
-Practice name and logo (SET-19): Settings → Praxis (owner). A server can set defaults outside git:
+Practice name and logos (SET-19): Settings → Praxis (owner); several logos, one active, up to 2 MB each. A server can set defaults outside git:
 `PRACTICE_NAME=...` in `deploy/.env`, and `PRACTICE_LOGO_FILE=/branding/logo.png` with the file in
-`deploy/branding/logo.png` (mounted read-only). A value saved in Settings wins over the default.
+`deploy/branding/logo.png` (mounted read-only). A name saved in Settings wins over the default; the default logo becomes the first logo once, when there is none.
 
 WhatsApp button (INB-11): an application carries `wa_number` (international digits of a mobile number from the corrected contact; empty for a landline, an unclear number or the do-not-contact list) and `lang`. The Replies page opens `wa.me` with a short suggested text; the app sends nothing. `POST /api/applications/:id/whatsapp-opened` records "WhatsApp opened" in the audit with the id only.
 

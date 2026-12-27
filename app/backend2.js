@@ -610,26 +610,46 @@ var prLoad = function () {
 };
 var prDone = function (pr, msg) { return pr.then(function () { RM.toast('ok', msg); BE.prSet = null; return BE.loadPractice(); }).catch(function (e) { RM.toast('bad', BE.prErr(e.message)); }); };
 BE.prErr = function (m) {
-  var t = { 'logo: not a PNG, JPEG or WebP image': L('Nur PNG, JPEG oder WebP.', 'PNG, JPEG or WebP only.'), 'logo: too large: at most 512 KB': L('Zu groß: höchstens 512 KB.', 'Too large: at most 512 KB.'),
+  var t = { 'logo: not a PNG, JPEG or WebP image': L('Nur PNG, JPEG oder WebP.', 'PNG, JPEG or WebP only.'), 'logo: too large: at most 2 MB': L('Zu groß: höchstens 2 MB.', 'Too large: at most 2 MB.'),
     'logo: width and height must be 16 to 2048 pixels': L('Breite und Höhe: 16 bis 2048 Pixel.', 'Width and height: 16 to 2048 pixels.'), 'logo: the image is damaged': L('Das Bild ist beschädigt.', 'The image is damaged.'),
-    'owner only': L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') };
+    'owner only': L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.'), 'too large': L('Zu groß: höchstens 2 MB.', 'Too large: at most 2 MB.') };
   return t[m] || m;
 };
+/* previews of every logo: only the active one is public, so the others come with the token, as blob addresses */
+BE.prBlobs = {};
+var prBlob = function (id) {
+  if (BE.prBlobs[id] !== undefined) return BE.prBlobs[id]; BE.prBlobs[id] = '';
+  fetch(BE.base + '/api/practice/logos/' + id, { headers: { authorization: 'Bearer ' + BE.token } }).then(function (r) { return r.ok ? r.blob() : null; })
+    .then(function (b) { if (b) { BE.prBlobs[id] = URL.createObjectURL(b); RM.render(); } }).catch(function () {});
+  return '';
+};
+BE.prAsk = null; // the id whose removal waits for a yes
+var prNext = function (logos, id) { var rest = logos.filter(function (x) { return x.id !== id; }); return rest.length ? rest[0] : null; };
+var kb = function (n) { return n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', L(',', '.')) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
 BE.prCard = function () {
-  prLoad(); var p = BE.prSet || {}, own = isOwner(BE.data), dis = own ? '' : ' disabled';
+  prLoad(); var p = BE.prSet || {}, own = isOwner(BE.data), dis = own ? '' : ' disabled', logos = p.logos || [];
+  var rows = logos.map(function (x) {
+    var src = prBlob(x.id), act = x.active === 1, nx = act ? prNext(logos, x.id) : null;
+    return '<div class="prrow' + (act ? ' on' : '') + '" data-logo="' + x.id + '"><div class="prprev">' + (src ? '<img src="' + h(src) + '" alt="' + h(L('Logo ', 'Logo ') + x.id) + '">' : '') + '</div>' +
+      '<div class="small">' + (act ? U.tag(L('aktiv', 'active'), 'ok') + ' ' : '') + (x.origin === 'default' ? U.tag(L('aus der Server-Konfiguration', 'from the server configuration'), 'info') + ' ' : '') +
+      h(String(x.type).replace('image/', '').toUpperCase()) + ' · ' + x.w + '×' + x.h + ' · ' + kb(x.bytes) + ' · ' + L('hochgeladen ', 'uploaded ') + h(RM.fmtDT(x.created_at)) + '</div>' +
+      (own ? '<div class="row" style="gap:6px">' + (act ? '' : U.btn(L('Dieses verwenden', 'Use this one'), 'bPrUse', { id: x.id }, 'sm')) + ' ' + U.btn(L('Entfernen', 'Remove'), 'bPrDel', { id: x.id }, 'sm danger') + '</div>' : '') +
+      (BE.prAsk === x.id ? '<div class="note warn small" role="alertdialog" aria-labelledby="pr-ask-t" id="pr-ask"><b id="pr-ask-t">' + L('Dieses Logo entfernen?', 'Remove this logo?') + '</b> ' +
+        (act ? (nx ? L('Danach wird das Logo vom ', 'Then the logo uploaded ') + h(RM.fmtDT(nx.created_at)) + L(' gezeigt.', ' is shown.') : L('Danach wird der Name als Text gezeigt.', 'Then the name is shown as text.')) : L('Das aktive Logo bleibt.', 'The active logo stays.')) +
+        ' ' + L('Das kann nicht rückgängig gemacht werden.', 'This cannot be undone.') + '<div style="margin-top:6px">' + U.btn(L('Ja, entfernen', 'Yes, remove'), 'bPrDelSure', { id: x.id }, 'sm danger') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bPrDelNo', { id: x.id }, 'sm ghost') + '</div></div>' : '') + '</div>';
+  }).join('');
   return '<div class="card" id="set-practice"><h2>' + L('Praxis', 'Practice') + '</h2>' +
-    '<p class="small muted">' + L('Name und Logo erscheinen oben links auf jeder Seite und auf der Anmeldeseite, auch ohne Anmeldung. Der Name steht auch im WhatsApp-Text an Bewerber.',
-      'Name and logo appear top left on every page and on the sign-in page, also without signing in. The name is also used in the WhatsApp text to applicants.') + '</p>' +
+    '<p class="small muted">' + L('Name und aktives Logo erscheinen oben links auf jeder Seite und auf der Anmeldeseite, auch ohne Anmeldung. Der Name steht auch im WhatsApp-Text an Bewerber.',
+      'Name and active logo appear top left on every page and on the sign-in page, also without signing in. The name is also used in the WhatsApp text to applicants.') + '</p>' +
     '<label class="small" for="pr-name">' + L('Name der Praxis', 'Name of the practice') + '</label>' +
     '<div class="row" style="align-items:center;gap:8px"><input id="pr-name" maxlength="80" autocomplete="off" style="max-width:24em" value="' + h(p.name_saved ? p.name : '') + '" placeholder="' + h(p.name_default || '') + '"' + dis + '>' +
     (own ? U.btn(L('Speichern', 'Save'), 'bPrName', {}, 'sm pri') : '') + '</div>' +
     (p.name_default ? '<p class="small muted" id="pr-name-def">' + L('Leer lassen = Standard des Servers: ', 'Leave empty = the server\'s default: ') + h(p.name_default) + '</p>' : '') +
-    '<div style="margin-top:10px"><span class="small">' + L('Logo', 'Logo') + '</span> ' + (p.logo ? (p.logo_saved ? U.tag(L('eigenes Logo', 'own logo'), 'ok') : U.tag(L('Standard des Servers', 'server default'), 'info')) : U.tag(L('kein Logo – der Name wird als Text gezeigt', 'no logo – the name is shown as text'), '')) + '</div>' +
-    (p.logo ? '<div class="prprev" id="pr-preview"><img src="' + h(BE.base + p.logo) + '" alt="' + h(L('Vorschau des Logos', 'Logo preview')) + '"></div>' : '') +
+    '<h3 style="margin-top:12px">' + L('Logos', 'Logos') + '</h3>' +
+    (logos.length ? '<div id="pr-logos">' + rows + '</div>' : '<p class="small muted" id="pr-nologo">' + L('Kein Logo – der Name wird als Text gezeigt.', 'No logo – the name is shown as text.') + '</p>') +
     (own ? '<div class="row" style="align-items:center;gap:8px;margin-top:6px"><input type="file" id="pr-file" accept="image/png,image/jpeg,image/webp" aria-label="' + h(L('Logo-Datei', 'Logo file')) + '">' +
-      U.btn(p.logo_saved ? L('Ersetzen', 'Replace') : L('Hochladen', 'Upload'), 'bPrLogo', {}, 'sm') + (p.logo_saved ? ' ' + U.btn(L('Entfernen', 'Remove'), 'bPrLogoDel', {}, 'sm danger') : '') + '</div>' +
-      '<p class="small muted">' + L('PNG, JPEG oder WebP, höchstens 512 KB, 16 bis 2048 Pixel je Seite. Kein SVG.', 'PNG, JPEG or WebP, at most 512 KB, 16 to 2048 pixels a side. No SVG.') +
-      (p.logo_saved ? ' ' + (p.logo_default ? L('„Entfernen“ zeigt wieder das Standard-Logo des Servers.', '"Remove" shows the server\'s default logo again.') : L('Nach „Entfernen“ wird der Name als Text gezeigt.', 'After "Remove" the name is shown as text.')) : '') + '</p>'
+      U.btn(L('Hochladen und verwenden', 'Upload and use'), 'bPrLogo', {}, 'sm') + '</div>' +
+      '<p class="small muted">' + L('PNG, JPEG oder WebP, höchstens 2 MB, 16 bis 2048 Pixel je Seite. Kein SVG. Ein neues Logo kommt dazu und wird aktiv; die anderen bleiben.', 'PNG, JPEG or WebP, at most 2 MB, 16 to 2048 pixels a side. No SVG. A new logo is added and becomes active; the others stay.') + '</p>'
       : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + '</div>';
 };
 RM.ACT.bPrName = function () {
@@ -639,12 +659,15 @@ RM.ACT.bPrName = function () {
 RM.ACT.bPrLogo = function () {
   var f = (document.getElementById('pr-file') || {}).files; f = f && f[0];
   if (!f) return RM.toast('warn', L('Bitte zuerst eine Datei wählen', 'Please choose a file first'));
-  if (f.size > 512 * 1024) return RM.toast('bad', BE.prErr('logo: too large: at most 512 KB'));
+  if (f.size > 2 * 1024 * 1024) return RM.toast('bad', BE.prErr('logo: too large: at most 2 MB'));
   var rd = new FileReader();
-  rd.onload = function () { prDone(BE.api('POST', '/api/practice/logo', { data: String(rd.result) }), L('Logo gespeichert', 'Logo saved')); };
+  rd.onload = function () { prDone(BE.api('POST', '/api/practice/logos', { data: String(rd.result) }), L('Logo hinzugefügt und aktiv', 'Logo added and active')); };
   rd.readAsDataURL(f);
 };
-RM.ACT.bPrLogoDel = function () { prDone(BE.api('DELETE', '/api/practice/logo'), L('Logo entfernt', 'Logo removed')); };
+RM.ACT.bPrUse = function (el) { prDone(BE.api('POST', '/api/practice/logos/' + el.dataset.id + '/activate', {}), L('Logo aktiv', 'Logo active')); };
+RM.ACT.bPrDel = function (el) { BE.prAsk = +el.dataset.id; RM.render(); var y = document.querySelector('#pr-ask [data-a="bPrDelSure"]'); if (y) y.focus(); };
+RM.ACT.bPrDelNo = function (el) { BE.prAsk = null; RM.render(); var b = document.querySelector('[data-logo="' + el.dataset.id + '"] [data-a="bPrDel"]'); if (b) b.focus(); };
+RM.ACT.bPrDelSure = function (el) { BE.prAsk = null; delete BE.prBlobs[el.dataset.id]; prDone(BE.api('DELETE', '/api/practice/logos/' + el.dataset.id), L('Logo entfernt', 'Logo removed')); };
 RM.TABS.settings.push(['set-practice', 'Praxis', 'Practice']);
 BE.loadPractice();
 /* Settings tabs: recruiting.ki is its own tab (after "Ads & Meta"); the retention card belongs to the "Timers" tab. Without a server
@@ -763,8 +786,11 @@ var BT = {
   bExtSearch: ['Sucht außerhalb des Bestands (Google, Publikationen, Register). Kann kosten.', 'Searches outside the pool (Google, publications, registers). May cost money.'],
   bExtAdd: ['Übernimmt das Ergebnis in den Bestand. Die Informationspflicht beginnt.', 'Adds the result to the pool. The information duty starts.'],
   bPrName: ['Speichert den Namen der Praxis. Leer = Standard des Servers.', 'Saves the practice name. Empty = the server default.'],
-  bPrLogo: ['Lädt das gewählte Bild als Logo hoch (PNG, JPEG, WebP).', 'Uploads the chosen picture as the logo (PNG, JPEG, WebP).'],
-  bPrLogoDel: ['Entfernt das eigene Logo; dann gilt der Standard des Servers oder der Name als Text.', 'Removes the own logo; then the server default or the name as text is shown.'],
+  bPrLogo: ['Fügt das gewählte Bild als neues Logo hinzu und macht es aktiv (PNG, JPEG, WebP).', 'Adds the chosen picture as a new logo and makes it active (PNG, JPEG, WebP).'],
+  bPrUse: ['Macht dieses Logo zum aktiven.', 'Makes this logo the active one.'],
+  bPrDel: ['Entfernt dieses Logo; fragt zuerst.', 'Removes this logo; asks first.'],
+  bPrDelSure: ['Entfernt das Logo endgültig.', 'Removes the logo for good.'],
+  bPrDelNo: ['Nicht entfernen.', 'Do not remove.'],
   bRkiHide: ['Zeigt alle Bewerbungen, oder blendet die in recruiting.ki abgelehnten aus. Unsere eigene Entscheidung ändert das nicht.', 'Shows all applications, or hides those rejected in recruiting.ki. Our own decision is not changed by this.'],
   bAppAcceptSure: ['Übernimmt die Person trotzdem. In recruiting.ki ändert sich nichts.', 'Accepts the person anyway. Nothing changes in recruiting.ki.'],
   bAppAcceptNo: ['Nicht übernehmen; nichts ändert sich.', 'Do not accept; nothing changes.'],

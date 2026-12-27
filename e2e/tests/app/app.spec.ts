@@ -917,7 +917,7 @@ test('APP-50 the status in recruiting.ki (INB-13): a label by the logo with the 
   await expect(row('Testbewerber Unbekannt').locator('.rkist')).toHaveText('<i>Warteliste</i>');
 });
 
-test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, top left on every page and on the sign-in page, tooltip the name, a link home that reloads at home, escaped, replace and remove @p1', async ({ page, browser }) => {
+test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, top left on every page and on the sign-in page, tooltip the name, a link home that reloads at home, escaped, several logos, one active, switch and remove @p1', async ({ page, browser }) => {
   await open(page, OWNER, 'de');
   const brand = page.locator('header.top a.brandlink');
   await expect(brand).toHaveAttribute('href', '#/overview');                                                 // nothing set: the app's name, as before
@@ -931,7 +931,7 @@ test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, 
   // upload a wide logo: preview, header, the same place on several pages
   await page.locator('#pr-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(LOGO_WIDE, 'base64') });
   await page.locator('[data-a="bPrLogo"]').click();
-  await expect(page.locator('#pr-preview img')).toBeVisible();
+  await expect(page.locator('#pr-logos .prrow img')).toBeVisible();
   const img = brand.locator('img'); await expect(img).toBeVisible();
   expect(await img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(120);
   const pos: any[] = [];
@@ -955,20 +955,38 @@ test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, 
   const ab = anon.locator('header.top a.brandlink');
   await expect(ab.locator('img')).toBeVisible(); await expect(ab).toHaveAttribute('data-tip', 'Praxis <b>Muster</b> & Co');
   await ctx.close();
-  // replace with a square JPEG: a new address, shown without a hard reload
+  // a second logo (square JPEG): added and active, the first stays; shown without a hard reload
   await page.goto(URL + '#/settings/set-practice');
   const old = await img.getAttribute('src');
   await page.locator('#pr-file').setInputFiles({ name: 'square.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(LOGO_SQUARE, 'base64') });
   await page.locator('[data-a="bPrLogo"]').click();
   await expect(img).not.toHaveAttribute('src', old!);
   await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(64);
+  const rows = page.locator('#pr-logos .prrow'); await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('aktiv'); await expect(rows.nth(1)).not.toContainText('aktiv');
+  await expect.poll(() => rows.nth(1).locator('img').evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(120);   // the passive one's preview, with the token
+  // switch back to the first
+  await rows.nth(1).locator('[data-a="bPrUse"]').click();
+  await expect(rows.nth(1)).toContainText('aktiv');
+  await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(120);
   // a file named .png that is not an image is refused with a message
   await page.locator('#pr-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('<!DOCTYPE html><p>x</p>') });
   await page.locator('[data-a="bPrLogo"]').click();
   await expect(page.locator('.toast.bad')).toContainText('Nur PNG, JPEG oder WebP.');
-  // remove: the name as text again; "Remove" explains what follows
-  await expect(page.locator('#set-practice')).toContainText('Nach „Entfernen“ wird der Name als Text gezeigt.');
-  await page.locator('[data-a="bPrLogoDel"]').click();
+  await expect(rows).toHaveCount(2);
+  // remove the active one: asked in the page, saying what comes next; Cancel keeps it; Yes removes it and the other becomes active
+  await rows.nth(1).locator('[data-a="bPrDel"]').click();
+  await expect(page.locator('#pr-ask')).toContainText('Danach wird das Logo vom');
+  await expect(page.locator('#pr-ask [data-a="bPrDelSure"]')).toBeFocused();
+  await page.locator('#pr-ask [data-a="bPrDelNo"]').click(); await expect(page.locator('#pr-ask')).toHaveCount(0); await expect(rows).toHaveCount(2);
+  await rows.nth(1).locator('[data-a="bPrDel"]').click(); await page.locator('#pr-ask [data-a="bPrDelSure"]').click();
+  await expect(rows).toHaveCount(1); await expect(rows.nth(0)).toContainText('aktiv');
+  await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(64);
+  // the last one: the name as text afterwards
+  await rows.nth(0).locator('[data-a="bPrDel"]').click();
+  await expect(page.locator('#pr-ask')).toContainText('Danach wird der Name als Text gezeigt.');
+  await page.locator('#pr-ask [data-a="bPrDelSure"]').click();
+  await expect(page.locator('#pr-nologo')).toBeVisible();
   await expect(img).toHaveCount(0); await expect(brand.locator('.pname')).toHaveText('Praxis <b>Muster</b> & Co');
   // English
   await page.locator('[data-a="lang"][data-l="en"]').click();

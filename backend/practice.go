@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -18,14 +19,16 @@ import (
 	"golang.org/x/image/webp"
 )
 
-// ---- the practice's name and logo (spec SET-19). Shown in the header of every page and on the login page, so both are readable without
+// ---- the practice's name and logos (spec SET-19). Shown in the header of every page and on the login page, so both are readable without
 // signing in (GET /api/practice gives these two things and nothing else). The owner sets them in Settings. A server may give defaults
 // in its own configuration, outside the repository: PRACTICE_NAME and PRACTICE_LOGO_FILE (a file mounted read-only). A saved value wins;
-// removing it goes back to the default. The default logo passes the same checks as an upload; if it is missing or broken the app still
-// starts and shows the name as text. Stored in the settings table, so the backup covers it and older builds still open the file.
+// removing it goes back to the default. Logos are rows of their own table (practice_logo): an upload adds a row and makes it the active
+// one; exactly one is active while there are any. The server's default logo becomes the first row when the table is empty, once: a
+// restart never adds it again (setting practice_logo_seeded). It passes the same checks as an upload; if it is missing or broken the app
+// still starts and shows the name as text. The table is additive (DESIGN 3): older builds never read it and still open the file.
 
 const (
-	logoMaxBytes = 512 << 10 // before decoding
+	logoMaxBytes = 2 << 20 // 2 MB, before decoding
 	logoMinSide  = 16
 	logoMaxSide  = 2048
 )
@@ -45,7 +48,7 @@ func checkLogo(b []byte) (*logoImg, error) {
 		return nil, errors.New("empty file")
 	}
 	if len(b) > logoMaxBytes {
-		return nil, errors.New("too large: at most 512 KB")
+		return nil, errors.New("too large: at most 2 MB")
 	}
 	var typ string
 	var cfg func([]byte) (image.Config, error)
@@ -128,18 +131,6 @@ func practiceDefaultName() string {
 	return n
 }
 
-func (a *App) savedLogo() *logoImg {
-	v, ok := a.setting("practice_logo")
-	if !ok {
-		return nil
-	}
-	m, _ := v.(map[string]any)
-	if m == nil || bs(m, "data") == "" {
-		return nil
-	}
-	return &logoImg{Type: bs(m, "type"), Data: bs(m, "data"), V: bs(m, "v")}
-}
-
 func (a *App) savedName() string {
 	v, _ := a.setting("practice_name")
 	s, _ := v.(string)
@@ -152,40 +143,102 @@ func (a *App) practice() (string, *logoImg) {
 	if n == "" {
 		n = practiceDefaultName()
 	}
-	l := a.savedLogo()
-	if l == nil {
-		l = practiceDefaultLogo()
+	return n, a.activeLogo(false)
+}
+
+// activeLogo: the active row (with its bytes if data); the default is seeded first when it is due
+func (a *App) activeLogo(data bool) *logoImg {
+	a.seedDefaultLogo()
+	var l logoImg
+	var b []byte
+	if err := a.db.QueryRow("SELECT type, v, w, h, data FROM practice_logo WHERE active=1").Scan(&l.Type, &l.V, &l.W, &l.H, &b); err != nil {
+		return nil
 	}
-	return n, l
+	if data {
+		l.Data = base64.StdEncoding.EncodeToString(b)
+	}
+	return &l
+}
+
+var seedMu sync.Mutex
+
+// seedDefaultLogo puts the server's default logo in as the first, active row, once, and only into an empty table
+func (a *App) seedDefaultLogo() {
+	seedMu.Lock()
+	defer seedMu.Unlock()
+	if v, _ := a.setting("practice_logo_seeded"); v == true {
+		return
+	}
+	d := practiceDefaultLogo()
+	if d == nil {
+		return // no default (yet): nothing to remember
+	}
+	if !a.exists("SELECT 1 x FROM practice_logo") {
+		b, _ := base64.StdEncoding.DecodeString(d.Data)
+		a.run("INSERT INTO practice_logo(type,data,v,w,h,bytes,origin,created_at,created_by,active) VALUES (?,?,?,?,?,?,'default',?,'system:config',1)", d.Type, b, d.V, d.W, d.H, len(b), a.clock.ISO())
+		a.audit("system:config", "practice_logo_seeded", Row{"type": d.Type, "bytes": len(b)})
+	}
+	a.setSetting("practice_logo_seeded", true)
+}
+
+// setActive makes one logo the active one (id 0: the newest), in one transaction
+func (a *App) setActiveLogo(id int64) error {
+	tx, err := a.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if id == 0 {
+		if err := tx.QueryRow("SELECT id FROM practice_logo ORDER BY id DESC LIMIT 1").Scan(&id); err != nil {
+			return tx.Commit() // no logo left: none is active
+		}
+	}
+	if _, err := tx.Exec("UPDATE practice_logo SET active=0 WHERE active=1"); err != nil {
+		return err
+	}
+	res, err := tx.Exec("UPDATE practice_logo SET active=1 WHERE id=?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return errors.New("no such logo")
+	}
+	return tx.Commit()
 }
 
 func (a *App) practiceRoutes(add func(string, string, opts, func(*Req) any)) {
-	add("GET", "/api/practice", PUBLIC, func(r *Req) any { // only the name and the logo's address: the login page needs both
-		n, l := a.practice()
-		url := ""
-		if l != nil {
-			url = "/api/practice/logo?v=" + l.V
+	logoURL := func(l *logoImg) string {
+		if l == nil {
+			return ""
 		}
-		return Row{"name": n, "logo": url}
+		return "/api/practice/logo?v=" + l.V
+	}
+	add("GET", "/api/practice", PUBLIC, func(r *Req) any { // only the name and the active logo's address: the sign-in page needs both
+		n, l := a.practice()
+		return Row{"name": n, "logo": logoURL(l)}
 	})
-	add("GET", "/api/practice/logo", PUBLIC, func(r *Req) any {
-		_, l := a.practice()
+	add("GET", "/api/practice/logo", PUBLIC, func(r *Req) any { // the active logo only; the others need a sign-in
+		l := a.activeLogo(true)
 		if l == nil {
 			bad(404, "no logo")
 		}
 		b, _ := base64.StdEncoding.DecodeString(l.Data)
 		return &Raw{Type: l.Type, Body: string(b), Inline: true}
 	})
-	add("GET", "/api/practice/settings", ANY, func(r *Req) any { // what the Settings tab needs: saved or default
+	add("GET", "/api/practice/settings", ANY, func(r *Req) any { // what the Settings tab needs
 		n, l := a.practice()
-		url := ""
-		if l != nil {
-			url = "/api/practice/logo?v=" + l.V
-		}
-		return Row{"name": n, "logo": url, "name_saved": a.savedName() != "", "logo_saved": a.savedLogo() != nil,
-			"name_default": practiceDefaultName(), "logo_default": practiceDefaultLogo() != nil}
+		return Row{"name": n, "logo": logoURL(l), "name_saved": a.savedName() != "", "name_default": practiceDefaultName(), "logo_default": practiceDefaultLogo() != nil,
+			"logos": a.all("SELECT id, type, v, w, h, bytes, origin, created_at, created_by, active FROM practice_logo ORDER BY id DESC")}
 	})
-	add("POST", "/api/practice/logo", OWNER, func(r *Req) any {
+	add("GET", "/api/practice/logos/:id", ANY, func(r *Req) any {
+		var typ string
+		var b []byte
+		if a.db.QueryRow("SELECT type, data FROM practice_logo WHERE id=?", r.P["id"]).Scan(&typ, &b) != nil {
+			bad(404, "no such logo")
+		}
+		return &Raw{Type: typ, Body: string(b), Inline: true}
+	})
+	add("POST", "/api/practice/logos", OWNER, func(r *Req) any { // a new row, made the active one; earlier logos stay
 		s := bs(r.Body, "data")
 		if i := strings.Index(s, ","); strings.HasPrefix(s, "data:") && i > 0 {
 			s = s[i+1:] // a data URL: the declared type is ignored, the content decides
@@ -198,13 +251,42 @@ func (a *App) practiceRoutes(add func(string, string, opts, func(*Req) any)) {
 		if cerr != nil {
 			bad(400, "logo: "+cerr.Error())
 		}
-		a.setSetting("practice_logo", img)
-		a.audit(actor(r), "practice_logo_set", Row{"type": img.Type, "bytes": len(b), "w": img.W, "h": img.H, "v": img.V})
-		return Row{"logo": "/api/practice/logo?v=" + img.V}
+		a.seedDefaultLogo() // the default (when due) comes first, so it stays an earlier row
+		id := a.run("INSERT INTO practice_logo(type,data,v,w,h,bytes,origin,created_at,created_by,active) VALUES (?,?,?,?,?,?,'upload',?,?,0)", img.Type, b, img.V, img.W, img.H, len(b), a.clock.ISO(), actor(r))
+		if err := a.setActiveLogo(id); err != nil {
+			panic(err)
+		}
+		a.audit(actor(r), "practice_logo_added", Row{"id": id, "type": img.Type, "bytes": len(b), "w": img.W, "h": img.H})
+		return Row{"id": id, "logo": "/api/practice/logo?v=" + img.V}
 	})
-	add("DELETE", "/api/practice/logo", OWNER, func(r *Req) any {
-		a.run("DELETE FROM setting WHERE key='practice_logo'")
-		a.audit(actor(r), "practice_logo_removed", Row{})
+	add("POST", "/api/practice/logos/:id/activate", OWNER, func(r *Req) any {
+		id := int64(numP(r, "id"))
+		if err := a.setActiveLogo(id); err != nil {
+			bad(404, "no such logo")
+		}
+		a.audit(actor(r), "practice_logo_activated", Row{"id": id})
 		return Row{"ok": true}
 	})
+	add("DELETE", "/api/practice/logos/:id", OWNER, func(r *Req) any { // the active one removed: the newest left becomes active
+		id := int64(numP(r, "id"))
+		var act int
+		if a.db.QueryRow("SELECT active FROM practice_logo WHERE id=?", id).Scan(&act) != nil {
+			bad(404, "no such logo")
+		}
+		a.seedDefaultLogo()
+		a.run("DELETE FROM practice_logo WHERE id=?", id)
+		if act == 1 {
+			a.setActiveLogo(0)
+		}
+		a.audit(actor(r), "practice_logo_removed", Row{"id": id, "was_active": act == 1})
+		return Row{"ok": true}
+	})
+}
+
+func numP(r *Req, k string) int {
+	n, err := strconv.Atoi(r.P[k])
+	if err != nil || n <= 0 {
+		bad(404, "not found")
+	}
+	return n
 }

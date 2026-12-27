@@ -230,3 +230,5 @@ a.brandlink img{display:block;height:auto;width:auto;max-height:36px;max-width:1
 a.brandlink .pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prprev{margin-top:6px}.prprev img{max-height:72px;max-width:240px;background:#fff;border-radius:6px;padding:4px;border:1px solid var(--line)}
 @media (max-width:600px){a.brandlink img{max-height:30px;max-width:110px}}
+.prrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px;border:1px solid var(--line);border-radius:8px;margin-top:6px}
+.prrow.on{border-color:var(--accent)}.prrow .prprev{margin:0;min-width:60px}.prrow .note{flex-basis:100%}

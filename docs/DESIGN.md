@@ -117,8 +117,13 @@ the schema is newer than the code. Additive columns (nullable, never read by old
 in db.go) are added at start when missing, without a new schema version: the previous build still opens
 the file, so going back stays possible. The recruiting.ki status (INB-13: status, type, time) is the first such set.
 
-The practice's name and logo (SET-19) live in the settings table (keys practice_name, practice_logo: type,
-base64, content hash), so they need no schema change. Server defaults come from PRACTICE_NAME and
+Additive tables follow the same rule: a new table that older code never reads (list `additiveTables`,
+CREATE ... IF NOT EXISTS) is created at start without a new schema version.
+
+The practice's name (SET-19) lives in the settings table (practice_name); a later list of names will move it
+to a table of its own. The logos are rows of the additive table practice_logo (bytes as BLOB, type, content
+hash, pixels, origin, who and when, active), with a unique partial index so at most one row is active. The
+setting practice_logo_seeded remembers that the server's default logo was put in once. Server defaults come from PRACTICE_NAME and
 PRACTICE_LOGO_FILE (deploy/branding/, mounted read-only, ignored by git), never from the repository.
 GET /api/practice and GET /api/practice/logo are public: the sign-in page shows both. WebP is decoded with
 golang.org/x/image.
