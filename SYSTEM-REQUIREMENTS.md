@@ -1183,6 +1183,15 @@ more frequent than outbound search. It is not confirmed with the owner.
   Tooltip "Bei Google suchen" / "Search in Google", plus that the name, email
   and phone go to Google. The link on the name keeps its own, narrower search.
   Our server never sees the search, so no contact data reaches our logs.
+- INB-23 **One mark for missing information.** [added, 27 Dec 2026] Instead
+  of the tag "Fehlt: …" a small warning mark (an inline triangle with "!",
+  so not by colour alone) beside the applicant's name, one per row however
+  many items. Its tooltip, on hover and on keyboard focus, and its aria-label
+  name everything critical that is missing: the documents the reading lists
+  (CV, licence, certificates), no contact at all (neither email nor phone)
+  and no name. The items are stored in German and translated only for the
+  English page; an unknown item is shown as it is. Nothing missing: no mark.
+  At least 3:1 against the row in every theme; target at least 24 px.
 - INB-22 **Smart Google search.** [added, 27 Dec 2026] A button "✦ Smart",
   named "Smart-Google-Suche" / "Smart Google search", beside the Google G on
   each new and each accepted application on Replies. Its tooltip says that

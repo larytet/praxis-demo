@@ -1720,3 +1720,44 @@ test('APP-66 every action name is registered once: a second RM.ACT or RM.CHG of 
   for (const k of ALLOWED) expect(seen[k], k).toHaveLength(2);                                // the allowed ones stay exactly two
   expect(Object.keys(seen).length).toBeGreaterThan(200);                                       // the scan found the actions
 });
+
+test('APP-67 one warning mark beside the name for missing information (INB-23): documents, contact and name, German and English, unknown items as they are, none when complete; tooltip on keyboard focus; 3:1 in every theme, 24 px @p1', async ({ page, request }) => {
+  const mk = (b: any) => call(request, 'POST', '/api/applications/inbound', { channel: 'email', ...b }).then((r) => r.json.id as number);
+  const full = await mk({ text: 'Ich bewerbe mich als MFA in Neuss. Lebenslauf und Zeugnisse anbei.', from_name: 'Testbewerberin Komplett', from_email: 'komplett@mail.example', from_mobile: '0171 5550180' });
+  const doc = await mk({ text: 'Ich bewerbe mich als Ärztin in Neuss.', from_name: 'Testbewerberin Ärztin', from_email: 'aerztin@mail.example' });
+  const bare = await mk({ text: 'Ich bewerbe mich als MFA.' });
+  const mark = (id: number) => page.locator(`#applications tr[data-app="${id}"] .missmark`);
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  await expect(page.locator('#applications')).not.toContainText('Fehlt:');                              // the old tag is gone
+  await expect(mark(full)).toHaveCount(0);
+  await expect(mark(doc)).toHaveCount(1);
+  await expect(mark(doc)).toHaveAttribute('aria-label', 'Es fehlt: Lebenslauf, Approbation');
+  await expect(mark(bare)).toHaveAttribute('aria-label', 'Es fehlt: Name, Kontakt (keine E-Mail und kein Telefon), Lebenslauf, Zeugnisse');
+  await expect(mark(doc).locator('svg')).toHaveCount(1); await expect(mark(doc)).toHaveAttribute('role', 'img');
+  // beside the name, in the first cell, no extra line
+  await expect(page.locator(`#applications tr[data-app="${doc}"] td`).first().locator('.missmark')).toHaveCount(1);
+  // keyboard: Tab from the name reaches the mark and shows its tooltip
+  await page.locator(`#applications tr[data-app="${doc}"] a.gname`).focus(); await page.keyboard.press('Tab');
+  await expect(mark(doc)).toBeFocused();
+  await expect(page.locator('#tipbox')).toBeVisible(); await expect(page.locator('#tipbox')).toHaveText('Es fehlt: Lebenslauf, Approbation');
+  const box = await mark(doc).boundingBox(); expect(box!.width).toBeGreaterThanOrEqual(24); expect(box!.height).toBeGreaterThanOrEqual(24);
+  // contrast of the mark against its row in every theme
+  const themes = await page.evaluate(() => (window as any).RM.THEMES.map((t: any) => t[0]));
+  for (const t of themes) {
+    await page.evaluate((x) => { const R = (window as any).RM; R.S.theme = x; R.render(); }, t);
+    const ratio = await mark(doc).evaluate((el) => {
+      const rgb = (s: string) => (s.match(/[\d.]+/g) || []).map(Number);
+      const lum = (c: number[]) => { const v = c.slice(0, 3).map((x) => x / 255).map((x) => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+      let bg: number[] = [255, 255, 255], n: Element | null = el;
+      while (n) { const c = rgb(getComputedStyle(n).backgroundColor); if (c.length >= 3 && (c.length < 4 || c[3] > 0.5)) { bg = c; break; } n = n.parentElement; }
+      const [a, b] = [lum(rgb(getComputedStyle(el).color)), lum(bg)].sort((p, q) => q - p); return (a + 0.05) / (b + 0.05);
+    });
+    expect(ratio, t).toBeGreaterThanOrEqual(3);
+  }
+  // English: translated for display only; an unknown item as it is
+  await open(page, OWNER, 'en'); await go(page, 'replies');
+  await expect(mark(doc)).toHaveAttribute('aria-label', 'Missing: CV, medical licence');
+  await expect(mark(bare)).toHaveAttribute('aria-label', 'Missing: name, contact (no email and no phone), CV, certificates');
+  expect(await page.evaluate(() => (window as any).RM.BE.missItems({ missing: ['Lebenslauf', 'Röntgenschein'], from_name: 'X', from_email: 'x@mail.example' }))).toEqual(['CV', 'Röntgenschein']);
+  expect(((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === doc).missing).toEqual(['Lebenslauf', 'Approbation']);   // stored in German
+});

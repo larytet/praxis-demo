@@ -658,20 +658,37 @@ RM.ACT.bCmtSave = function (el) {
     var b = document.querySelector('#app [data-a="bCmtEdit"][data-id="' + id + '"]'); if (b) b.focus();
   }).catch(function (e) { RM.toast('bad', e.message); });
 };
+/* ---------- fix 36: one warning mark beside the name instead of the "Fehlt:" tag. It names everything critical that is missing: the items
+   the backend lists (stored in German, translated only here; an unknown item shows as it is), no contact at all, no name. Inline SVG
+   (a triangle with "!", so not by colour alone), focusable, the tooltip on hover and keyboard focus, the full text as aria-label. */
+var MISS_EN = { Lebenslauf: 'CV', Approbation: 'medical licence', Zeugnisse: 'certificates', Kontakt: 'contact (no email and no phone)', Name: 'name' };
+var MISS_DE = { Kontakt: 'Kontakt (keine E-Mail und kein Telefon)' };
+BE.missItems = function (x) {
+  var m = (x.missing || []).slice();
+  if (!String(x.from_email || '').trim() && !String(x.from_mobile || '').trim() && m.indexOf('Kontakt') < 0) m.unshift('Kontakt');
+  if (!String(x.from_name || '').trim()) m.unshift('Name');
+  return m.map(function (k) { return RM.S.lang === 'en' ? (MISS_EN[k] || k) : (MISS_DE[k] || k); });
+};
+BE.missMark = function (x) {
+  var m = BE.missItems(x); if (!m.length) return '';
+  var t = L('Es fehlt: ', 'Missing: ') + m.join(', ');
+  return '<span class="missmark" tabindex="0" role="img" aria-label="' + h(t) + '" data-tip="' + h(t) + '"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+    '<path d="M8 1.5 15 14.5H1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="12.3" r="1" fill="currentColor"/></svg></span>';
+};
 BE.appsCard = function () {
   appsLoad(); var all = BE.apps || []; if (BE.apps) afMigrate(all);
   var list = BE.appsSorted(all.filter(function (x) { return (afPass(x, 'src') && afPass(x, 'st')) || BE.appPinned(x); })), hidden = all.length - list.length;
   var rows = list.map(function (x) {
-    var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; }), rej = BE.rkiRejected(x) ? L('Bereits in recruiting.ki abgelehnt', 'Already rejected in recruiting.ki') : '';
+    var e = x.extracted || {}, rej = BE.rkiRejected(x) ? L('Bereits in recruiting.ki abgelehnt', 'Already rejected in recruiting.ki') : '';
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
-    return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
+    return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') + ' ' + BE.missMark(x) +
       ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' + BE.gBtn(x) + ' ' + BE.smartBtn(x) +
       '<div class="small muted contactline">' + BE.contactLine(x) + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + '</div>' + BE.mailMark(x) + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
       '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + stBtn(x) + '</td>' +
       '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
-      (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div>' + BE.cmtLine(x) + '</td>' +
+      '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div>' + BE.cmtLine(x) + '</td>' +
       '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
         iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
         iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) + '</td></tr>' +

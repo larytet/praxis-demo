@@ -314,3 +314,6 @@ html:not([data-mode=dark]) .gsearch svg.g-d{display:none}
 .smartpts li{margin:4px 0}
 .smartpts input.smartpt{width:min(42em,100%)}
 .appcmt .cmttext{white-space:pre-wrap;overflow-wrap:anywhere}
+/* fix 36: the mark for missing critical information beside the name; --warn is at least 3:1 on the panel in every theme */
+.missmark{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;color:var(--warn);vertical-align:middle;border-radius:6px;cursor:help}
+.missmark:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
