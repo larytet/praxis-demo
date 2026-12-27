@@ -459,6 +459,13 @@ RM.ACT.bStOnly = function (el) {
   var k = el.dataset.k; BE.appFilter.st = stOnly(k) ? null : [k]; afSave(); BE.redraw(el.id);
   if (!document.getElementById(el.id)) { var f = document.querySelector('#app-filter [data-a="bAfReset"]') || document.getElementById('af-st-sum'); if (f) f.focus(); }
 };
+
+/* ---------- INB-19 (fix 33): the line under the name holds the contact only; the Source column says where it came from. Empty parts
+   leave no separator. */
+BE.contactLine = function (x) {
+  var em = h(x.from_email || '') + fixMark(x, 'email'), mo = h(x.from_mobile || '') + fixMark(x, 'mobile');
+  return [em, mo].filter(function (p) { return p; }).join('<span aria-hidden="true"> · </span>');
+};
 BE.appsCard = function () {
   appsLoad(); var all = BE.apps || []; if (BE.apps) afMigrate(all);
   var list = BE.appsSorted(all.filter(function (x) { return (afPass(x, 'src') && afPass(x, 'st')) || BE.appPinned(x); })), hidden = all.length - list.length;
@@ -467,7 +474,7 @@ BE.appsCard = function () {
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
       ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' +
-      '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + ' · ' + h(x.channel) + '</div>' + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
+      '<div class="small muted contactline">' + BE.contactLine(x) + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + '</div>' + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
       '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + stBtn(x) + '</td>' +
       '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
@@ -940,6 +947,7 @@ BE.prCard = function () {
       '<p class="small muted">' + L('PNG, JPEG oder WebP, höchstens 2 MB, 16 bis 2048 Pixel je Seite. Kein SVG. Ein neues Logo kommt dazu und wird für die gewählten Farbschemata aktiv; die anderen bleiben.', 'PNG, JPEG or WebP, at most 2 MB, 16 to 2048 pixels a side. No SVG. A new logo is added and becomes active for the chosen themes; the others stay.') + '</p>'
       : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + BE.sndCard() + '</div>';
 };
+
 /* the list of clinic names and signatures to send as (SET-20); the header keeps the practice name above */
 BE.sndAsk = null;
 BE.sndCard = function () {

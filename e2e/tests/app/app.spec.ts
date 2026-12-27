@@ -1481,3 +1481,26 @@ test('APP-60 a click on a status shows only that status, a second click all (INB
   await page.reload(); await go(page, 'replies'); await expect(rows).toHaveCount(1);                                         // kept like the filter
   await st('Testbewerberin Neu').click(); await expect(rows).toHaveCount(4);
 });
+
+test('APP-61 the line under the name: email and mobile only, no channel, no dangling separator (INB-19); it wraps on a phone with the pencil, G, email and WhatsApp @p1', async ({ page, request }) => {
+  const mk = (b: any) => call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', channel: 'web', ...b });
+  await mk({ from_name: 'Testbewerberin Beides', from_email: 'beides@mail.example', from_mobile: '0171 5550101' });
+  await mk({ from_name: 'Testbewerberin Mail', from_email: 'nurmail@mail.example' });
+  await mk({ from_name: 'Testbewerberin Handy', from_mobile: '0171 5550102' });
+  const line = (n: string) => page.locator('#applications tr[data-app]').filter({ hasText: n }).locator('.contactline');
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  await expect(line('Testbewerberin Beides')).toHaveText('beides@mail.example · 0171 5550101');
+  await expect(line('Testbewerberin Mail')).toHaveText('nurmail@mail.example');
+  await expect(line('Testbewerberin Handy')).toHaveText('0171 5550102');
+  for (const n of ['Beides', 'Mail', 'Handy']) await expect(line('Testbewerberin ' + n)).not.toContainText(/web|·\s*$|^\s*·/);
+  await expect(page.locator('#applications tr[data-app] td.csrc').first()).toContainText('Webformular');                // the Source column still says it
+  await page.setViewportSize({ width: 360, height: 760 }); await page.reload(); await page.waitForLoadState('networkidle');
+  await expect(page.locator('#applications')).toBeVisible();
+  const cell = page.locator('#applications tr[data-app]').filter({ hasText: 'Testbewerberin Beides' }).locator('td').first();
+  const cb = await cell.boundingBox(); expect(cb!.width).toBeLessThanOrEqual(360);
+  for (const sel of ['.pencil', '[data-a="bAppWa"]']) {
+    const b = await cell.locator(sel).boundingBox(); expect(b, sel).not.toBeNull();
+    expect(b!.x + b!.width, sel).toBeLessThanOrEqual(360 + 1); expect(b!.height, sel).toBeGreaterThanOrEqual(24);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});

@@ -1153,6 +1153,11 @@ more frequent than outbound search. It is not confirmed with the owner.
   without a status have a button "–" ("ohne Status" / "no status"). It never
   changes a status, here or in recruiting.ki. Sorting and pinned rows stay as
   they are.
+- INB-19 **The line under the name holds the contact only.** [added, 27 Dec
+  2026] Email and mobile, without the channel (" · web"): the Source column
+  already says where an application came from. No separator is left when the
+  email or the mobile is missing. On a phone the name cell wraps the pencil,
+  the links and the WhatsApp button; each target is at least 24 px.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.
