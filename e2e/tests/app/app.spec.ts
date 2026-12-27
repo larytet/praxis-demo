@@ -1,5 +1,6 @@
 // Phase C: the backend-connected UI (app/) against the real backend, simulators and GreenMail.
 import { test, expect, Page } from '@playwright/test';
+import { LOGO_WIDE, LOGO_SQUARE } from '../backend/logos';
 import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog, simBase } from '../backend/helpers';
 
 const URL = '/app/';
@@ -914,4 +915,70 @@ test('APP-50 the status in recruiting.ki (INB-13): a label by the logo with the 
   await expect(page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] .rkist`)).toHaveText('Rejected');
   await expect(page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] .rkist`)).toHaveAttribute('data-tip', /^Status in recruiting\.ki, read at \S/);
   await expect(row('Testbewerber Unbekannt').locator('.rkist')).toHaveText('<i>Warteliste</i>');
+});
+
+test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, top left on every page and on the sign-in page, tooltip the name, a link home that reloads at home, escaped, replace and remove @p1', async ({ page, browser }) => {
+  await open(page, OWNER, 'de');
+  const brand = page.locator('header.top a.brandlink');
+  await expect(brand).toHaveAttribute('href', '#/overview');                                                 // nothing set: the app's name, as before
+  await expect(brand).toContainText('Recruiting-Engine'); await expect(brand).toHaveAttribute('data-tip', 'Startseite');
+  await page.goto(URL + '#/settings/set-practice'); await expect(page.locator('#set-practice')).toBeVisible();
+  await page.locator('#pr-name').fill('Praxis <b>Muster</b> & Co'); await page.locator('[data-a="bPrName"]').click();
+  await expect(brand.locator('.pname')).toHaveText('Praxis <b>Muster</b> & Co');                             // escaped: no markup
+  await expect(brand.locator('b')).toHaveCount(0);
+  await expect(brand).toHaveAttribute('data-tip', 'Praxis <b>Muster</b> & Co');
+  await expect(brand).toHaveAttribute('aria-label', 'Praxis <b>Muster</b> & Co – zur Startseite');
+  // upload a wide logo: preview, header, the same place on several pages
+  await page.locator('#pr-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(LOGO_WIDE, 'base64') });
+  await page.locator('[data-a="bPrLogo"]').click();
+  await expect(page.locator('#pr-preview img')).toBeVisible();
+  const img = brand.locator('img'); await expect(img).toBeVisible();
+  expect(await img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(120);
+  const pos: any[] = [];
+  for (const v of ['overview', 'replies', 'settings']) { await go(page, v); const b = await brand.boundingBox(); pos.push([Math.round(b!.x), Math.round(b!.y)]); expect(b!.height).toBeLessThanOrEqual(44); }
+  expect(new Set(pos.map(String)).size).toBe(1);
+  // a click from another page goes home; at home it reloads
+  await go(page, 'replies'); await brand.click();
+  await expect(page).toHaveURL(/#\/overview$/); await expect(page.locator('nav [data-v="overview"]')).toHaveClass(/on/);
+  await page.evaluate(() => { (window as any).__marker = 1; });
+  await Promise.all([page.waitForEvent('load'), brand.click()]);
+  expect(await page.evaluate(() => (window as any).__marker)).toBeUndefined();
+  // keyboard: focus and Enter
+  await go(page, 'replies'); await brand.focus(); await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/overview$/);
+  // dark mode: the logo sits on a light chip
+  await page.locator('[data-a="theme"]').click();
+  expect(await img.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)');
+  // the sign-in page shows the same, without a token
+  const ctx = await browser.newContext(); const anon = await ctx.newPage();
+  await anon.goto(URL); await expect(anon.locator('#btoken')).toBeVisible();
+  const ab = anon.locator('header.top a.brandlink');
+  await expect(ab.locator('img')).toBeVisible(); await expect(ab).toHaveAttribute('data-tip', 'Praxis <b>Muster</b> & Co');
+  await ctx.close();
+  // replace with a square JPEG: a new address, shown without a hard reload
+  await page.goto(URL + '#/settings/set-practice');
+  const old = await img.getAttribute('src');
+  await page.locator('#pr-file').setInputFiles({ name: 'square.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(LOGO_SQUARE, 'base64') });
+  await page.locator('[data-a="bPrLogo"]').click();
+  await expect(img).not.toHaveAttribute('src', old!);
+  await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(64);
+  // a file named .png that is not an image is refused with a message
+  await page.locator('#pr-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('<!DOCTYPE html><p>x</p>') });
+  await page.locator('[data-a="bPrLogo"]').click();
+  await expect(page.locator('.toast.bad')).toContainText('Nur PNG, JPEG oder WebP.');
+  // remove: the name as text again; "Remove" explains what follows
+  await expect(page.locator('#set-practice')).toContainText('Nach „Entfernen“ wird der Name als Text gezeigt.');
+  await page.locator('[data-a="bPrLogoDel"]').click();
+  await expect(img).toHaveCount(0); await expect(brand.locator('.pname')).toHaveText('Praxis <b>Muster</b> & Co');
+  // English
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await expect(brand).toHaveAttribute('aria-label', 'Praxis <b>Muster</b> & Co – to the home page');
+});
+
+test('APP-52 a manager sees the practice settings but cannot change them @p1', async ({ page }) => {
+  await open(page, MANAGER, 'de');
+  await page.goto(URL + '#/settings/set-practice'); await expect(page.locator('#set-practice')).toBeVisible();
+  await expect(page.locator('#pr-name')).toBeDisabled();
+  await expect(page.locator('#pr-file')).toHaveCount(0); await expect(page.locator('[data-a="bPrName"]')).toHaveCount(0);
+  await expect(page.locator('#set-practice')).toContainText('Nur der Inhaber kann das ändern.');
 });

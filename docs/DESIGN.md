@@ -117,6 +117,12 @@ the schema is newer than the code. Additive columns (nullable, never read by old
 in db.go) are added at start when missing, without a new schema version: the previous build still opens
 the file, so going back stays possible. The recruiting.ki status (INB-13: status, type, time) is the first such set.
 
+The practice's name and logo (SET-19) live in the settings table (keys practice_name, practice_logo: type,
+base64, content hash), so they need no schema change. Server defaults come from PRACTICE_NAME and
+PRACTICE_LOGO_FILE (deploy/branding/, mounted read-only, ignored by git), never from the repository.
+GET /api/practice and GET /api/practice/logo are public: the sign-in page shows both. WebP is decoded with
+golang.org/x/image.
+
 ## 4. Mapping the mock to the backend
 
 | Mock (localStorage) | Backend |

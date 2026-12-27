@@ -222,3 +222,11 @@ a.rkilink img { display: block; background: #fff; border-radius: 5px; padding: 2
 /* INB-13: decision buttons of an applicant already rejected in recruiting.ki look muted but still work */
 .btn.ibtn.muted{opacity:.45}
 .btn.ibtn.muted:hover,.btn.ibtn.muted:focus-visible{opacity:.85}
+
+/* SET-19: the practice's name and logo, top left; a white chip so any logo reads in light and dark mode; wide and square both fit */
+a.brandlink{display:inline-flex;align-items:center;gap:6px;min-height:40px;color:inherit;text-decoration:none;border-radius:8px;max-width:45vw}
+a.brandlink:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a.brandlink img{display:block;height:auto;width:auto;max-height:36px;max-width:180px;background:#fff;border-radius:6px;padding:2px}
+a.brandlink .pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prprev{margin-top:6px}.prprev img{max-height:72px;max-width:240px;background:#fff;border-radius:6px;padding:4px;border:1px solid var(--line)}
+@media (max-width:600px){a.brandlink img{max-height:30px;max-width:110px}}

@@ -456,8 +456,7 @@ BE.waText = function (x, practice) {
 };
 RM.ACT.bAppWa = function (el) {
   var x = (BE.apps || []).filter(function (a) { return a.id === +el.dataset.id; })[0]; if (!x || !x.wa_number) return;
-  var st = BE.data && BE.data.state || {};
-  window.open(RM.waLink(x.wa_number, BE.waText(x, (st.practice_name || '').trim())), '_blank', 'noopener,noreferrer');
+  window.open(RM.waLink(x.wa_number, BE.waText(x, ((BE.practice || {}).name || '').trim())), '_blank', 'noopener,noreferrer');
   BE.api('POST', '/api/applications/' + x.id + '/whatsapp-opened', {}).catch(function () {});
 };
 RM.ACT.bAppRestore = function (el) { appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/restore', {}), L('Zurückgeholt: wieder unter den offenen Bewerbungen.', 'Put back: undecided again.')); };
@@ -582,6 +581,72 @@ RM.ACT.bRetSave = function () {
 };
 RM.ACT.bRetConfirm = function () { if (BE.ret) retSave(BE.ret.months); };
 RM.ACT.bRetCancel = function () { BE.ret = null; RM.render(); };
+/* ---------- the practice's name and logo (spec SET-19): top left in the header of every page and on the login page. A real link to the
+   home page (Übersicht); on the home page it reloads the page. Tooltip: the name. Without a logo the name as text; without either, the
+   app's own name as before. Read without signing in (GET /api/practice gives only these two). */
+BE.practice = null;
+BE.loadPractice = function () {
+  return fetch(BE.base + '/api/practice').then(function (r) { return r.ok ? r.json() : {}; }).then(function (p) { BE.practice = { name: p.name || '', logo: p.logo || '' }; RM.render(); }).catch(function () {});
+};
+RM.brand = function () {
+  var p = BE.practice || {}, name = p.name || '';
+  var inner = p.logo ? '<img src="' + h(BE.base + p.logo) + '" alt="">' : name ? '<span class="pname">' + h(name) + '</span>' :
+    L('Recruiting-Engine', 'Recruiting engine') + '<small>' + (BE.token ? L('Mit Backend verbunden', 'Connected to the backend') : '') + '</small>';
+  var label = (name || L('Recruiting-Engine', 'Recruiting engine')) + ' – ' + L('zur Startseite', 'to the home page');
+  return '<a class="brand brandlink" id="brand" href="#/overview" aria-label="' + h(label) + '" title="' + h(name || L('Startseite', 'Home page')) + '">' + inner + '</a>';
+};
+document.addEventListener('click', function (e) {
+  var a = e.target.closest && e.target.closest('a.brandlink'); if (!a) return;
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;      // new tab, new window: the browser does it
+  e.preventDefault();
+  if (!BE.token || !RM.S || RM.S.view === 'overview') { location.reload(); return; }   // already home (or the login page): reload
+  U.go('overview');
+});
+/* Settings → "Praxis" tab: the owner sets the name and uploads, replaces or removes the logo. Remove goes back to the server's default. */
+BE.prSet = null;
+var prLoad = function () {
+  if (!BE.token || BE.prSet || BE.prLoading) return; BE.prLoading = true;
+  BE.api('GET', '/api/practice/settings').then(function (p) { BE.prSet = p; BE.prLoading = false; RM.render(); }).catch(function () { BE.prLoading = false; BE.prSet = {}; });
+};
+var prDone = function (pr, msg) { return pr.then(function () { RM.toast('ok', msg); BE.prSet = null; return BE.loadPractice(); }).catch(function (e) { RM.toast('bad', BE.prErr(e.message)); }); };
+BE.prErr = function (m) {
+  var t = { 'logo: not a PNG, JPEG or WebP image': L('Nur PNG, JPEG oder WebP.', 'PNG, JPEG or WebP only.'), 'logo: too large: at most 512 KB': L('Zu groß: höchstens 512 KB.', 'Too large: at most 512 KB.'),
+    'logo: width and height must be 16 to 2048 pixels': L('Breite und Höhe: 16 bis 2048 Pixel.', 'Width and height: 16 to 2048 pixels.'), 'logo: the image is damaged': L('Das Bild ist beschädigt.', 'The image is damaged.'),
+    'owner only': L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') };
+  return t[m] || m;
+};
+BE.prCard = function () {
+  prLoad(); var p = BE.prSet || {}, own = isOwner(BE.data), dis = own ? '' : ' disabled';
+  return '<div class="card" id="set-practice"><h2>' + L('Praxis', 'Practice') + '</h2>' +
+    '<p class="small muted">' + L('Name und Logo erscheinen oben links auf jeder Seite und auf der Anmeldeseite, auch ohne Anmeldung. Der Name steht auch im WhatsApp-Text an Bewerber.',
+      'Name and logo appear top left on every page and on the sign-in page, also without signing in. The name is also used in the WhatsApp text to applicants.') + '</p>' +
+    '<label class="small" for="pr-name">' + L('Name der Praxis', 'Name of the practice') + '</label>' +
+    '<div class="row" style="align-items:center;gap:8px"><input id="pr-name" maxlength="80" autocomplete="off" style="max-width:24em" value="' + h(p.name_saved ? p.name : '') + '" placeholder="' + h(p.name_default || '') + '"' + dis + '>' +
+    (own ? U.btn(L('Speichern', 'Save'), 'bPrName', {}, 'sm pri') : '') + '</div>' +
+    (p.name_default ? '<p class="small muted" id="pr-name-def">' + L('Leer lassen = Standard des Servers: ', 'Leave empty = the server\'s default: ') + h(p.name_default) + '</p>' : '') +
+    '<div style="margin-top:10px"><span class="small">' + L('Logo', 'Logo') + '</span> ' + (p.logo ? (p.logo_saved ? U.tag(L('eigenes Logo', 'own logo'), 'ok') : U.tag(L('Standard des Servers', 'server default'), 'info')) : U.tag(L('kein Logo – der Name wird als Text gezeigt', 'no logo – the name is shown as text'), '')) + '</div>' +
+    (p.logo ? '<div class="prprev" id="pr-preview"><img src="' + h(BE.base + p.logo) + '" alt="' + h(L('Vorschau des Logos', 'Logo preview')) + '"></div>' : '') +
+    (own ? '<div class="row" style="align-items:center;gap:8px;margin-top:6px"><input type="file" id="pr-file" accept="image/png,image/jpeg,image/webp" aria-label="' + h(L('Logo-Datei', 'Logo file')) + '">' +
+      U.btn(p.logo_saved ? L('Ersetzen', 'Replace') : L('Hochladen', 'Upload'), 'bPrLogo', {}, 'sm') + (p.logo_saved ? ' ' + U.btn(L('Entfernen', 'Remove'), 'bPrLogoDel', {}, 'sm danger') : '') + '</div>' +
+      '<p class="small muted">' + L('PNG, JPEG oder WebP, höchstens 512 KB, 16 bis 2048 Pixel je Seite. Kein SVG.', 'PNG, JPEG or WebP, at most 512 KB, 16 to 2048 pixels a side. No SVG.') +
+      (p.logo_saved ? ' ' + (p.logo_default ? L('„Entfernen“ zeigt wieder das Standard-Logo des Servers.', '"Remove" shows the server\'s default logo again.') : L('Nach „Entfernen“ wird der Name als Text gezeigt.', 'After "Remove" the name is shown as text.')) : '') + '</p>'
+      : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + '</div>';
+};
+RM.ACT.bPrName = function () {
+  var v = val('pr-name'); if (v.length > 80) return RM.toast('warn', L('Höchstens 80 Zeichen', 'At most 80 characters'));
+  prDone(BE.api('POST', '/api/settings', { practice_name: v }), v ? L('Name gespeichert', 'Name saved') : L('Name entfernt', 'Name removed'));
+};
+RM.ACT.bPrLogo = function () {
+  var f = (document.getElementById('pr-file') || {}).files; f = f && f[0];
+  if (!f) return RM.toast('warn', L('Bitte zuerst eine Datei wählen', 'Please choose a file first'));
+  if (f.size > 512 * 1024) return RM.toast('bad', BE.prErr('logo: too large: at most 512 KB'));
+  var rd = new FileReader();
+  rd.onload = function () { prDone(BE.api('POST', '/api/practice/logo', { data: String(rd.result) }), L('Logo gespeichert', 'Logo saved')); };
+  rd.readAsDataURL(f);
+};
+RM.ACT.bPrLogoDel = function () { prDone(BE.api('DELETE', '/api/practice/logo'), L('Logo entfernt', 'Logo removed')); };
+RM.TABS.settings.push(['set-practice', 'Praxis', 'Practice']);
+BE.loadPractice();
 /* Settings tabs: recruiting.ki is its own tab (after "Ads & Meta"); the retention card belongs to the "Timers" tab. Without a server
    connection neither card is rendered, so the tab is simply not there (like the other server-only parts). */
 RM.TABS.settings.push(['set-rki', 'recruiting.ki', 'recruiting.ki']);
@@ -598,7 +663,7 @@ var st0 = RM.V.settings;
 RM.V.settings = function () {
   var out = st0.apply(this, arguments); if (!BE.token || !BE.data) return out;
   out = intoTab(out, 'set-timers', BE.retCard()) || BE.retCard() + out;
-  var hi = out.indexOf('<details class="inner"'), rki = BE.rkiCard() + BE.wsCard();
+  var hi = out.indexOf('<details class="inner"'), rki = BE.rkiCard() + BE.wsCard() + BE.prCard();
   return hi >= 0 ? out.slice(0, hi) + rki + out.slice(hi) : out + rki;
 };
 
@@ -697,6 +762,9 @@ var BT = {
   bSavedDel: ['Löscht die gespeicherte Suche.', 'Deletes the saved search.'],
   bExtSearch: ['Sucht außerhalb des Bestands (Google, Publikationen, Register). Kann kosten.', 'Searches outside the pool (Google, publications, registers). May cost money.'],
   bExtAdd: ['Übernimmt das Ergebnis in den Bestand. Die Informationspflicht beginnt.', 'Adds the result to the pool. The information duty starts.'],
+  bPrName: ['Speichert den Namen der Praxis. Leer = Standard des Servers.', 'Saves the practice name. Empty = the server default.'],
+  bPrLogo: ['Lädt das gewählte Bild als Logo hoch (PNG, JPEG, WebP).', 'Uploads the chosen picture as the logo (PNG, JPEG, WebP).'],
+  bPrLogoDel: ['Entfernt das eigene Logo; dann gilt der Standard des Servers oder der Name als Text.', 'Removes the own logo; then the server default or the name as text is shown.'],
   bRkiHide: ['Zeigt alle Bewerbungen, oder blendet die in recruiting.ki abgelehnten aus. Unsere eigene Entscheidung ändert das nicht.', 'Shows all applications, or hides those rejected in recruiting.ki. Our own decision is not changed by this.'],
   bAppAcceptSure: ['Übernimmt die Person trotzdem. In recruiting.ki ändert sich nichts.', 'Accepts the person anyway. Nothing changes in recruiting.ki.'],
   bAppAcceptNo: ['Nicht übernehmen; nichts ändert sich.', 'Do not accept; nothing changes.'],
@@ -721,7 +789,7 @@ BE.applyBackendTips = function () {
     if (p) el.title = tipText(p);
   });
   root.querySelectorAll('[title]').forEach(function (el) { // native title -> our box (above); keep it for screen readers
-    if (!el.matches('button, .btn, [data-a], [data-eye], select, a.gname, .rkist')) return;
+    if (!el.matches('button, .btn, [data-a], [data-eye], select, a.gname, .rkist, a.brandlink')) return;
     el.setAttribute('data-tip', el.title); el.setAttribute('aria-description', el.title); el.removeAttribute('title');
   });
 };

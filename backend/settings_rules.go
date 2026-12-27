@@ -26,6 +26,7 @@ var settingRules = map[string]settingSpec{
 	"rki_sync_minutes": {kind: "int", min: 0, max: 1440}, "mailbox_applications": {kind: "int", min: 0, max: 1}, "notice_reminder_days": {kind: "int", min: 0, max: 365},
 	"talent_recontact_months": {kind: "int", min: 1, max: 60}, "source_min_sample": {kind: "int", min: 1, max: 1000}, "source_min_accuracy": {kind: "num", min: 0, max: 1},
 	"search_approval_cents": {kind: "num", min: 0, max: 1000000},
+	"practice_name":         {kind: "line", max: 80, owner: true},                                             // SET-19: shown in every header and on the login page; empty = the default
 	"search_provider":       {kind: "oneof", words: []string{"brave", "staan", "google", "off"}, owner: true}, // SRC-34: which provider, the owner's choice
 	"default_search":        {kind: "oneof", words: []string{"most_used", "recent", "none"}}, "saved_search_order": {kind: "oneof", words: []string{"uses", "recent"}},
 	"waterfall_stop": {kind: "oneof", words: []string{"first_hit", "all"}}, "waterfall_order": {kind: "waterfall"},
@@ -62,6 +63,14 @@ func (s settingSpec) check(v any) string {
 		}
 		if f < s.min || f > s.max {
 			return "must be between " + fmtNum(s.min) + " and " + fmtNum(s.max)
+		}
+	case "line":
+		t, ok := v.(string)
+		if !ok {
+			return "must be text"
+		}
+		if _, fine := cleanName(t); !fine {
+			return "one line, at most " + fmtNum(s.max) + " characters"
 		}
 	case "text":
 		t, ok := v.(string)

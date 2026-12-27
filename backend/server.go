@@ -43,7 +43,10 @@ func (r *Req) Hdr(k string) string {
 }
 
 // Raw is a handler result that is sent as it is, not as JSON.
-type Raw struct{ Type, Name, Body string }
+type Raw struct {
+	Type, Name, Body string
+	Inline           bool // shown in the page (an image), not downloaded
+}
 
 type opts struct{ public, owner, webhook, selfAuth bool } // selfAuth: a webhook that checks its own signature (not APP_SECRET or WEBHOOK_SECRET)
 type route struct {
@@ -160,6 +163,7 @@ func (a *App) routes() []route {
 	ok := func() any { return Row{"ok": true} }
 
 	add("GET", "/healthz", PUBLIC, func(r *Req) any { return Row{"ok": true} })
+	a.practiceRoutes(add)
 	add("GET", "/readyz", PUBLIC, func(r *Req) any {
 		a.setSetting("_ready", 1)
 		return Row{"ok": true, "schema": schemaVersion}
@@ -791,7 +795,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		out := rt.fn(&Req{Body: body, User: user, P: params, Q: req.URL.Query(), Ctx: ctx, H: req.Header, Raw: raw})
 		if raw, isRaw := out.(*Raw); isRaw { // not JSON: for example a CSV download
 			w.Header().Set("content-type", raw.Type)
-			w.Header().Set("content-disposition", `attachment; filename="`+raw.Name+`"`)
+			if raw.Inline {
+				w.Header().Set("cache-control", "public, max-age=86400") // the address carries the content hash
+				w.Header().Set("content-security-policy", "default-src 'none'; sandbox")
+			} else {
+				w.Header().Set("content-disposition", `attachment; filename="`+raw.Name+`"`)
+			}
 			w.Header().Set("x-content-type-options", "nosniff")
 			w.Write([]byte(raw.Body))
 			return

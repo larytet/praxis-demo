@@ -305,6 +305,40 @@ the engine suggests switching that rule off.
   key, the old and the new value. A stored value out of range (from before the
   checks) counts as the default, so the clean-up never deletes early. The
   field is in the Settings tab "Timers", with the other periods.
+- SET-19 **The practice's name and logo.** Settings → "Praxis": the owner
+  sets the name (one line, at most 80 characters) and uploads, replaces or
+  removes a logo, with a preview. The server refuses changes from anyone
+  else (403).
+  - Shown top left in the header of every page and on the sign-in page. It
+    is a real link to the home page (Übersicht), reachable by keyboard, with
+    an accessible name. On the home page, or on the sign-in page, a click
+    reloads the page. A click with a modifier or the middle button is left
+    to the browser. Tooltip: the name.
+  - Without a logo the name is shown as text; without a name either, the
+    app's own name as before. The name is escaped wherever it is shown.
+  - The logo sits on a light chip, at most 36 px high (30 px on a phone),
+    so wide and square logos fit and read in light and dark mode.
+  - The sign-in page needs both without signing in: GET /api/practice gives
+    the name and the logo's address, nothing else.
+  - The logo: PNG, JPEG or WebP, decided by the content, never by the file
+    name or the sent type. No SVG, because it can carry script. At most
+    512 KB and 16 to 2048 pixels a side, checked before the image is
+    decoded in full; a damaged image is refused. Served with its own
+    type, nosniff and a CSP without script. Its address carries a content
+    hash, so a new logo shows without a hard reload.
+  - Stored in the settings table: the backup covers it, and older builds
+    still open the file.
+  - A server may give defaults in its own configuration, outside the
+    repository: PRACTICE_NAME and PRACTICE_LOGO_FILE (a file mounted
+    read-only from deploy/branding/). A value saved in Settings wins.
+    Removing it goes back to the default, and the page says so. The default
+    logo passes the same checks as an upload. If it is missing or broken,
+    the app still starts and shows the name as text. Without that
+    configuration there is no default.
+  - The name is also used in the WhatsApp text to applicants (INB-11):
+    "Hier schreibt Ihnen <Name>." / "This is <name>.". No other text uses it.
+  - Unsaved input: the app has no guard for unsaved forms (the menu buttons
+    have none either). The logo link behaves like a menu button.
 - SET-10 Business-day calendar and quiet hours (state, time zone).
 - SET-11 Defaults for all timers (4.3).
 - SET-12 **Publication sources:** a list like the registers (SET-1), each with

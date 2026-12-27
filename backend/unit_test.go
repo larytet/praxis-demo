@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"net/mail"
 	"net/textproto"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -301,4 +306,73 @@ func TestRkiStatusOf(t *testing.T) {
 			t.Errorf("%q: got %q %q", c.in, n, ty)
 		}
 	}
+}
+
+// SET-19: the logo check looks at the content: PNG, JPEG and WebP pass; SVG, HTML, a damaged image, a tiny or huge one, too many bytes fail
+func TestCheckLogo(t *testing.T) {
+	mk := func(w, h int, enc string) []byte {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for i := range img.Pix {
+			img.Pix[i] = byte(i * 7)
+		}
+		var b bytes.Buffer
+		if enc == "png" {
+			png.Encode(&b, img)
+		} else {
+			jpeg.Encode(&b, img, nil)
+		}
+		return b.Bytes()
+	}
+	wp, err := os.ReadFile("testdata/logo.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, typ string
+		b         []byte
+	}{{"png", "image/png", mk(120, 40, "png")}, {"jpeg", "image/jpeg", mk(64, 64, "jpeg")}, {"webp", "image/webp", wp}} {
+		if l, err := checkLogo(c.b); err != nil || l.Type != c.typ {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+	p := mk(100, 100, "png")
+	for name, b := range map[string][]byte{
+		"svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`), "html": []byte("<!DOCTYPE html><p>x"),
+		"damaged": append(append([]byte{}, p[:60]...), make([]byte, 200)...), "tiny": mk(8, 8, "png"), "huge": mk(3000, 20, "png"),
+		"too many bytes": append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 600<<10)...), "empty": {},
+	} {
+		if _, err := checkLogo(b); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if n, ok := cleanName("  Praxis <b>Test</b> "); !ok || n != "Praxis <b>Test</b>" {
+		t.Errorf("cleanName: %q %v", n, ok)
+	}
+	if _, ok := cleanName("a\nb"); ok {
+		t.Error("cleanName accepted a newline")
+	}
+}
+
+// SET-19: the server's default logo passes the same check; a broken file is ignored, never fatal
+func TestPracticeDefaultLogo(t *testing.T) {
+	f := t.TempDir() + "/logo.webp"
+	os.WriteFile(f, []byte("not an image"), 0o644)
+	t.Setenv("PRACTICE_LOGO_FILE", f)
+	defaultLogo.once = sync.Once{}
+	defaultLogo.img = nil
+	if practiceDefaultLogo() != nil {
+		t.Error("broken default used")
+	}
+	b, _ := os.ReadFile("testdata/logo.webp")
+	os.WriteFile(f, b, 0o644)
+	defaultLogo.once = sync.Once{}
+	if l := practiceDefaultLogo(); l == nil || l.Type != "image/webp" {
+		t.Error("good default not used")
+	}
+	t.Setenv("PRACTICE_NAME", " Testpraxis ")
+	if practiceDefaultName() != "Testpraxis" {
+		t.Error("default name")
+	}
+	defaultLogo.once = sync.Once{}
+	defaultLogo.img = nil
 }

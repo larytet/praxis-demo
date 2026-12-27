@@ -37,7 +37,7 @@ function nav() {
 }
 function top() {
   var S = RM.S, unread = S.alerts.filter(function (a) { return !a.read; }).length;
-  return '<header class="top"><div class="brand">' + L('Recruiting-Engine', 'Recruiting engine') + '<small>' + L('Mit Backend verbunden', 'Connected to the backend') + '</small></div><div class="spacer"></div>' +
+  return '<header class="top">' + (RM.brand ? RM.brand() : '<div class="brand">' + L('Recruiting-Engine', 'Recruiting engine') + '<small>' + L('Mit Backend verbunden', 'Connected to the backend') + '</small></div>') + '<div class="spacer"></div>' +
     '<span class="small muted nowrap" title="' + h(L('Simulierte Uhr. Zeit lässt sich im Show-me-Panel vorstellen.', 'Simulated clock. Advance it in the Show me panel.')) + '">' + L('Serverzeit', 'Server time') + ': <b>' + (RM.BE && RM.BE.data ? RM.fmtDT(RM.BE.data.state.now) : '…') + '</b></span>' +
     '<button class="btn pri" data-a="guide">' + L('Guide me', 'Guide me') + '</button>' +
     '<button class="btn ap' + (RM.apOn() ? ' on' : '') + '" data-a="apToggle" aria-pressed="' + RM.apOn() + '">' + (RM.apOn() ? '● ' : '○ ') + L('Autopilot', 'Autopilot') + ': ' + (RM.apOn() ? L('An', 'On') : L('Aus', 'Off')) + '</button>' +

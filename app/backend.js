@@ -45,7 +45,7 @@ var baseRender = RM.render;
 RM.render = function () {
   if (!BE.token) {
     var S = RM.S; document.documentElement.lang = S.lang;
-    document.getElementById('app').innerHTML = '<div class="card" style="max-width:420px;margin:12vh auto"><h1>' + L('Anmelden', 'Sign in') + '</h1><p class="small muted">' + L('Zugangsschlüssel des Inhabers oder der Praxisleitung.', 'Access token of the owner or the practice manager.') + '</p>' +
+    document.getElementById('app').innerHTML = (RM.brand ? '<header class="top">' + RM.brand() + '</header>' : '') + '<div class="card" style="max-width:420px;margin:12vh auto"><h1>' + L('Anmelden', 'Sign in') + '</h1><p class="small muted">' + L('Zugangsschlüssel des Inhabers oder der Praxisleitung.', 'Access token of the owner or the practice manager.') + '</p>' +
       '<label class="f"><span>Token</span><input type="password" id="btoken" autocomplete="off"></label><div class="row" style="margin-top:8px"><button class="btn pri" data-a="blogin">' + L('Anmelden', 'Sign in') + '</button></div><p class="small bad-t" id="blerr">' + h(BE.loginErr || '') + '</p></div>';
     return;
   }

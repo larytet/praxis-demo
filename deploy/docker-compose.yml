@@ -18,7 +18,7 @@ services:
   app:
     build: ../backend
     restart: unless-stopped
-    volumes: ["appdata:/data"]
+    volumes: ["appdata:/data", "./branding:/branding:ro"]   # optional default logo of this server (SET-19); not in git
     mem_limit: 1g
     environment:
       PUBLIC_URL: "${PUBLIC_URL:-https://${DOMAIN}}"
@@ -41,6 +41,8 @@ services:
       APP_SECRET: "${APP_SECRET:-}"          # Meta/WhatsApp app secret: webhooks must carry a valid X-Hub-Signature-256
       MASTER_KEY: "${MASTER_KEY:-}"          # encrypts provider keys stored in the database (PUT /api/secrets/NAME)
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      PRACTICE_NAME: "${PRACTICE_NAME:-}"            # default practice name (SET-19); a name saved in Settings wins
+      PRACTICE_LOGO_FILE: "${PRACTICE_LOGO_FILE:-}"  # e.g. /branding/logo.png (file in deploy/branding/); same checks as an upload
       GOOGLE_KEY: "${GOOGLE_KEY:-}"
       GOOGLE_CX: "${GOOGLE_CX:-}"
       WHATSAPP_TOKEN: "${WHATSAPP_TOKEN:-}"
