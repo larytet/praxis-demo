@@ -9,6 +9,8 @@ export const QUIET: Record<string, string> = {
   sideTab: 'the tab that is already open',
   bAfToggle: 'a <details> summary: the browser opens it; covered by UIU-2 and APP-54',
   bGoneToggle: 'a <details> summary: the browser opens it',
+  bAccToggle: 'a <details> summary: the browser opens it; covered by UIU-10',
+  bWaText: 'typing in the text of the WhatsApp panel changes only that text; APP-53 checks what is opened',
   gPrev: 'on the first step there is no step before',
   blogin: 'not reached in the crawl (signed in)',
 };

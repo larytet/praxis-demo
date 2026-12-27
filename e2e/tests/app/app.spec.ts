@@ -1057,11 +1057,16 @@ test('APP-53 senders (SET-20): entries in Settings; a draft picks who it goes ou
   await go(page, 'replies');
   await page.locator(`#applications [data-a="bAppWa"][data-id="${app}"]`).click();
   const panel = page.locator(`tr[data-wa="${app}"]`); await expect(panel).toBeVisible();
-  const wt = panel.locator('textarea'); await expect(wt).toBeFocused();
+  const wt = panel.locator('textarea[data-c="bWaText"]'); await expect(wt).toBeFocused();
   await expect(wt).toHaveValue(/Hier schreibt Ihnen Praxis Musterstadt\. .*\n\nPraxis Musterstadt\nMusterweg 1$/s);
   await wt.fill((await wt.inputValue()).replace('Hallo', 'Liebe')); await wt.blur();
-  await panel.locator('select').selectOption({ label: 'Zweig <b>Nord</b>' });
+  await panel.locator('select[data-c="bWaSender"]').selectOption({ label: 'Zweig <b>Nord</b>' });
   await expect(wt).toHaveValue(/^Liebe Testbewerberin Panel, .*Hier schreibt Ihnen Zweig <b>Nord<\/b>\. .*\n\nZweig Nord\nNordweg 2$/s);
+  await panel.locator('[data-a="bWaNo"]').click(); await expect(panel).toHaveCount(0);                        // Cancel closes it, nothing opened
+  expect(await page.evaluate(() => (window as any).__opened || [])).toEqual([]);
+  await page.locator(`#applications [data-a="bAppWa"][data-id="${app}"]`).click(); await expect(panel).toBeVisible();
+  await wt.fill((await wt.inputValue()).replace('Hallo', 'Liebe')); await wt.blur();
+  await panel.locator('select[data-c="bWaSender"]').selectOption({ label: 'Zweig <b>Nord</b>' });
   await panel.locator('[data-a="bWaGo"]').click();
   await expect(panel).toHaveCount(0);
   const opened = await page.evaluate(() => (window as any).__opened);
@@ -1469,9 +1474,11 @@ test('APP-60 a click on a status shows only that status, a second click all (INB
   const ohne = st('Testbewerberin Ohne');
   await expect(ohne).toHaveText('–'); await expect(ohne).toHaveAccessibleName('ohne Status'); await expect(ohne).toHaveAttribute('data-tip', 'Nur „ohne Status“ zeigen');
   await ohne.click(); await expect(rows).toHaveCount(1);
-  await page.locator('#af-st-sum').click(); await expect(page.locator(`#af-st input[data-k=""]`)).toBeChecked();
-  await expect(page.locator('#af-st input[data-k="neu"]')).not.toBeChecked();
-  await page.keyboard.press('Escape'); await st('Testbewerberin Ohne').click(); await expect(rows).toHaveCount(4);
+  await page.locator('#af-st-sum').click(); await expect(page.locator(`#af-st input[data-c="bAf"][data-k=""]`)).toBeChecked();
+  await expect(page.locator('#af-st input[data-c="bAf"][data-k="neu"]')).not.toBeChecked();
+  await page.locator('#af-st input[data-c="bAf"][data-k="neu"]').check(); await expect(rows).toHaveCount(2);              // the box and the button share one state
+  await expect(st('Testbewerberin Ohne')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#af-st input[data-c="bAfAll"]').check(); await expect(rows).toHaveCount(4);
   // nothing changed in the data; English
   const after = (await call(request, 'GET', '/api/applications')).json;
   expect(after.map((x: any) => [x.id, x.state, x.rki_status])).toEqual(apps.map((x: any) => [x.id, x.state, x.rki_status]));
@@ -1572,8 +1579,9 @@ test('APP-63 the address opens Gmail with a draft (INB-20): to, subject, text wi
   await page.reload(); await go(page, 'replies');
   await link().click(); const panel = page.locator(`[data-mail="${id}"]`); await expect(panel).toBeVisible();
   await expect(panel.locator('select')).toBeFocused(); await page.keyboard.press('Escape'); await expect(panel).toHaveCount(0); await expect(link()).toBeFocused();
+  await link().click(); await panel.locator('[data-a="bMailNo"]').click(); await expect(panel).toHaveCount(0);        // Cancel too
   await link().click(); const nord = await panel.locator('select option', { hasText: 'Praxis Nord' }).getAttribute('value');
-  await panel.locator('select').selectOption(nord!);
+  await panel.locator('select[data-c="bMailSender"]').selectOption(nord!);
   const [tab2] = await Promise.all([page.waitForEvent('popup'), panel.locator('[data-a="bMailGo"]').click()]);
   await tab2.waitForLoadState(); expect(params(tab2.url()).body).toContain('Hier schreibt Ihnen Praxis Nord.'); await tab2.close();
   const au = ((await call(request, 'GET', '/api/audit')).json as any[]).filter((x) => x.action === 'mail_opened');
