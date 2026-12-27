@@ -626,7 +626,7 @@ func TestUndoAcceptSchema(t *testing.T) {
 		if bl := a.undoBlockers(in); len(bl) != 1 || bl[0] != tc[0] {
 			t.Errorf("a row in %s: blockers %v", tc[0], bl)
 		}
-		a.run("DELETE FROM "+tc[0]+" WHERE "+tc[1]+"=7")
+		a.run("DELETE FROM " + tc[0] + " WHERE " + tc[1] + "=7")
 	}
 	a.run("UPDATE message SET state='sent' WHERE candidate_id=7")
 	if bl := a.undoBlockers(in); len(bl) != 1 || bl[0] != "message_sent" {
