@@ -1313,6 +1313,7 @@ var BT = {
   bAppFixCancel: ['Schließt das Formular, ohne zu speichern (auch mit Esc).', 'Closes the form without saving (Esc does the same).'],
   bAppFixReset: ['Setzt dieses Feld auf das Original zurück.', 'Resets this field to the original.'],
   bAppView: ['Korrigiert: zeigt die korrigierten Angaben. Beides: zeigt auch das Original daneben.', 'Corrected: shows the corrected details. Both: also shows the original next to them.'],
+  bAccToggle: ['Zeigt die übernommenen Bewerbungen. Eine Übernahme lässt sich rückgängig machen, solange noch nichts gesendet oder getan wurde.', 'Shows the accepted applications. An accept can be undone while nothing was sent or done yet.'],
   bGoneToggle: ['Zeigt die abgelehnten Bewerbungen (auch Spam). Sie können zurückgeholt werden.', 'Shows the dismissed applications (spam too). They can be put back.'],
   bRetSave: ['Speichert die Aufbewahrungsfrist. Eine kürzere Frist zeigt vorher, was gelöscht würde.', 'Saves the retention period. A shorter period first shows what would be deleted.'],
   bRetConfirm: ['Verkürzt die Frist. Die gezeigten Daten werden bei der nächsten Bereinigung gelöscht.', 'Shortens the period. The data shown is deleted at the next clean-up.'],
@@ -1436,7 +1437,7 @@ window.addEventListener('scroll', tipHide, true);
    A tooltip from keyboard focus goes first, on its own (WCAG 1.4.13); a hover tooltip goes without counting. While typing in an ordinary text field Esc only closes a menu or popup. IME composition and
    an Esc during a save of the form are left alone. Focus afterwards: back to what opened it, or where it was if the person works
    elsewhere on the page. */
-var ESC_CANCEL = ['bAppAcceptNo', 'bWaNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel', 'bDiscardNo', 'bUndoNo', 'bMailNo'];
+var ESC_CANCEL = ['bAppAcceptNo', 'bWaNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel', 'bDiscardNo', 'bUndoAccNo', 'bMailNo'];
 var outsideWork = function (a, box) { return a && a !== document.body && a.closest && a.closest('#app') && !(box && a.closest(box)); };
 BE.escape = function (e) {
   var S = RM.S || {}, ui = S.ui || {}, t = e.target, inText = isText(t) || (t && t.isContentEditable), inFix = t && t.closest && t.closest('#applications tr[data-fix]');
@@ -1484,13 +1485,13 @@ var sync0 = BE.sync; BE.sync = function () { BE.appsAcc = null; return sync0.app
 // the button, the same on Replies and on the person's row
 BE.undoBtn = function (x) {
   var bl = x.undo_block || [], tip = bl.length ? L('Nicht möglich: ', 'Not possible: ') + BE.undoWhy(bl) + '.' : L('Die Bewerbung kommt zurück zu den offenen. Es wird nichts gesendet.', 'The application goes back to the undecided ones. Nothing is sent.');
-  return '<button type="button" class="btn sm ghost" data-a="bUndo" data-id="' + x.id + '"' + (bl.length ? ' aria-disabled="true"' : '') + ' title="' + h(tip) + '">' + ICON.back + ' ' + L('Übernahme rückgängig', 'Undo accept') + '</button>';
+  return '<button type="button" class="btn sm ghost" data-a="bUndoAcc" data-id="' + x.id + '"' + (bl.length ? ' aria-disabled="true"' : '') + ' title="' + h(tip) + '">' + ICON.back + ' ' + L('Übernahme rückgängig', 'Undo accept') + '</button>';
 };
 BE.undoAskBox = function (x) {
   return '<div class="note warn small" role="alertdialog" aria-labelledby="undo-t-' + x.id + '" data-undo-ask="' + x.id + '"><b id="undo-t-' + x.id + '">' + L('Übernahme rückgängig machen?', 'Undo the accept?') + '</b> ' +
     L('Die Bewerbung kommt zurück zu den offenen Bewerbungen, mit ihren Korrekturen. Die Person und der Entwurf des Danks werden entfernt. Es wird nichts gesendet.',
       'The application goes back to the undecided ones, with its corrections. The person and the drafted thank-you are removed. Nothing is sent.') +
-    '<div style="margin-top:6px">' + U.btn(L('Ja, rückgängig machen', 'Yes, undo'), 'bUndoSure', { id: x.id }, 'sm danger') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bUndoNo', { id: x.id }, 'sm ghost') + '</div></div>';
+    '<div style="margin-top:6px">' + U.btn(L('Ja, rückgängig machen', 'Yes, undo'), 'bUndoAccSure', { id: x.id }, 'sm danger') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bUndoAccNo', { id: x.id }, 'sm ghost') + '</div></div>';
 };
 BE.accByCand = function (cid) { accLoad(); return (BE.appsAcc || []).filter(function (x) { return x.candidate_id === cid; })[0]; };
 BE.accCard = function () {
@@ -1503,16 +1504,16 @@ BE.accCard = function () {
     '<p class="small muted">' + L('Rückgängig geht nur, solange nichts gesendet, freigegeben oder geplant ist und mit der Person nichts weiter geschah.', 'Undo works only while nothing was sent, approved or scheduled and nothing else was done with the person.') + '</p></details>';
 };
 RM.ACT.bAccToggle = function (el, ev) { if (ev) ev.preventDefault(); BE.appsAccOpen = !BE.appsAccOpen; if (!BE.appsAccOpen) BE.undoAsk = null; RM.render(); };
-RM.ACT.bUndo = function (el) {
+RM.ACT.bUndoAcc = function (el) {
   if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return;   // the tooltip says why
   BE.undoAsk = +el.dataset.id; BE.undoWhere = el.closest && el.closest('#people') ? 'people' : 'replies'; BE.appsAccOpen = true; RM.render();
-  var y = document.querySelector('[data-undo-ask="' + el.dataset.id + '"] [data-a="bUndoSure"]'); if (y) y.focus();
+  var y = document.querySelector('[data-undo-ask="' + el.dataset.id + '"] [data-a="bUndoAccSure"]'); if (y) y.focus();
 };
-RM.ACT.bUndoNo = function (el) {
+RM.ACT.bUndoAccNo = function (el) {
   var id = el.dataset.id, w = BE.undoWhere; BE.undoAsk = null; RM.render();
-  var b = document.querySelector((w === 'people' ? '#people' : '#apps-acc') + ' [data-a="bUndo"][data-id="' + id + '"]'); if (b) b.focus();
+  var b = document.querySelector((w === 'people' ? '#people' : '#apps-acc') + ' [data-a="bUndoAcc"][data-id="' + id + '"]'); if (b) b.focus();
 };
-RM.ACT.bUndoSure = function (el) {
+RM.ACT.bUndoAccSure = function (el) {
   if (BE.undoBusy) return; BE.undoBusy = true; BE.undoAsk = null;
   BE.api('POST', '/api/applications/' + el.dataset.id + '/undo-accept', {}).then(function () {
     BE.undoBusy = false; RM.toast('ok', L('Rückgängig: Die Bewerbung ist wieder offen. Es wurde nichts gesendet.', 'Undone: the application is undecided again. Nothing was sent.'));
