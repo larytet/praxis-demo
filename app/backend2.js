@@ -343,9 +343,9 @@ BE.RKI_LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvm
 var RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 BE.rkiUrl = function (extId) { var id = String(extId || '').trim(); return 'https://app.recruiting.ki/bewerber' + (RE_UUID.test(id) ? '/' + id.toLowerCase() : ''); };
 BE.rkiLink = function (x) {
-  var one = RE_UUID.test(String(x.ext_id || '').trim());
-  return '<a class="btn sm ghost ibtn rkilink" href="' + h(BE.rkiUrl(x.ext_id)) + '" target="_blank" rel="noopener noreferrer" aria-label="recruiting.ki" title="recruiting.ki – ' +
-    h(one ? L('öffnet diese Person in recruiting.ki', 'opens this applicant in recruiting.ki') : L('öffnet die Bewerberliste in recruiting.ki', 'opens the applicant list in recruiting.ki')) + '">' +
+  // INB-15: the logo alone stands for the source; its name says the source and where the link leads
+  var one = RE_UUID.test(String(x.ext_id || '').trim()), tip = 'recruiting.ki – ' + (one ? L('öffnet diese Person in recruiting.ki', 'opens this applicant in recruiting.ki') : L('öffnet die Bewerberliste in recruiting.ki', 'opens the applicant list in recruiting.ki'));
+  return '<a class="btn sm ghost ibtn rkilink" href="' + h(BE.rkiUrl(x.ext_id)) + '" target="_blank" rel="noopener noreferrer" aria-label="' + h(tip) + '" title="' + h(tip) + '">' +
     '<img src="' + BE.RKI_LOGO + '" width="22" height="22" alt=""></a>';
 };
 var goneCard = function () {
@@ -365,7 +365,9 @@ var APP_SRC = { 'recruiting.ki': ['recruiting.ki', 'recruiting.ki'], mailbox: ['
   'ch:whatsapp': ['WhatsApp', 'WhatsApp'], 'ch:web': ['Webformular', 'Web form'], 'ch:post': ['Post', 'Letter'] };
 var srcKey = function (x) { return x.source ? String(x.source) : 'ch:' + (x.channel || ''); };
 var appSrcLabel = function (k) { var m = APP_SRC[k]; return m ? L(m[0], m[1]) : k.indexOf('ch:') === 0 ? (k.slice(3) || L('unbekannt', 'unknown')) : k; };
-var srcCell = function (x) { var k = srcKey(x); return k === 'recruiting.ki' ? BE.rkiLink(x) + ' <span class="small">recruiting.ki</span>' : h(appSrcLabel(k)); };
+// INB-15: recruiting.ki shows only its logo (tooltip and name carry the words); other sources have no logo and keep their text.
+// Sorting and the filter go by the source's name (appSrcLabel), not by what the cell shows.
+var srcCell = function (x) { var k = srcKey(x); return k === 'recruiting.ki' ? BE.rkiLink(x) : h(appSrcLabel(k)); };
 var stKey = function (x) { return x.source === 'recruiting.ki' ? rkiKey(x) : ''; };
 var ST_RANK = { neu: 0, 'new': 0, interview: 1, 'in prüfung': 2, review: 2, eingestellt: 3, hired: 3, abgelehnt: 4, rejected: 4 };
 var stRank = function (x) { var k = stKey(x); if (!k) return 6; if (ST_RANK[k] != null) return ST_RANK[k]; return x.rki_status_type === 'hired' ? 3 : x.rki_status_type === 'rejected' ? 4 : 5; };

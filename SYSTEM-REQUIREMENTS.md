@@ -1113,6 +1113,14 @@ more frequent than outbound search. It is not confirmed with the owner.
     does not scroll sideways (the app header wraps).
   - The dismissed list has the same Source and Status columns, without
     sorting and filters.
+- INB-15 **Source as a logo.** [added, 28 Dec 2026] In the Source column of
+  Replies (and of the dismissed list) recruiting.ki shows only its logo, no
+  words; the logo keeps its link, its tooltip and an accessible name with the
+  source and where it leads ("recruiting.ki – öffnet diese Person …", or the
+  applicant list when no id is known). Other sources have no logo and keep
+  their text. The filter box names the sources in words; sorting by Source
+  goes by the source's name, both ways. The header stays on one line, also at
+  phone width.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

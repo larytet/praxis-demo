@@ -835,7 +835,7 @@ test('APP-49 recruiting.ki as the source (INB-12): its stored logo is a real lin
   const one = link(byName('Testbewerberin Uuid'));
   await expect(one).toHaveAttribute('href', 'https://app.recruiting.ki/bewerber/' + UUID);
   await expect(one).toHaveAttribute('target', '_blank'); await expect(one).toHaveAttribute('rel', 'noopener noreferrer');
-  await expect(one).toHaveAttribute('aria-label', 'recruiting.ki');
+  await expect(one).toHaveAttribute('aria-label', 'recruiting.ki – öffnet diese Person in recruiting.ki');   // INB-15: the name says the source and where it leads
   await expect(one).toHaveAttribute('data-tip', 'recruiting.ki – öffnet diese Person in recruiting.ki');
   expect(await one.locator('img').getAttribute('src')).toMatch(/^data:image\/png;base64,/);
   await expect(page.locator(`#applications tr[data-app="${byName('Testbewerberin Uuid')}"] .tag`).filter({ hasText: /^recruiting\.ki$/ })).toHaveCount(0);   // the logo replaces the text label
@@ -1091,6 +1091,9 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   expect(await names()).toEqual(['Dora', 'Anton', 'Cleo', 'Bert', 'Emma', 'Fritz']);
   const r = (n: string) => page.locator(`#applications tr[data-app="${id(n)}"]`);
   await expect(r('Testbewerberin Dora').locator('td.csrc a.rkilink')).toHaveCount(1);
+  await expect(r('Testbewerberin Dora').locator('td.csrc')).toHaveText('');                                   // INB-15: only the logo, no words
+  await expect(r('Testbewerberin Dora').locator('td.csrc a.rkilink')).toHaveAttribute('aria-label', /^recruiting\.ki – öffnet /);
+  await expect(r('Testbewerberin Dora').locator('td.csrc a.rkilink')).toHaveAttribute('data-tip', /^recruiting\.ki – öffnet /);
   await expect(r('Testbewerberin Dora').locator('td.cst .rkist')).toHaveText('Interview');
   await expect(r('Testbewerberin Emma').locator('td.csrc')).toHaveText('E-Mail (eingefügt)');
   await expect(r('Testbewerberin Emma').locator('td.cst')).toHaveText('');                                   // no status for other sources
@@ -1108,6 +1111,9 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   expect(await names()).toEqual(['Anton', 'Bert', 'Fritz', 'Cleo', 'Dora', 'Emma']);                         // the whole name: "Testbewerber …" before "Testbewerberin …"
   await page.locator('#as-src').click();                                                                      // E-Mail…, recruiting.ki ×4 (in the order received), Webformular
   expect(await names()).toEqual(['Emma', 'Dora', 'Anton', 'Cleo', 'Bert', 'Fritz']);
+  await page.locator('#as-src').click();                                                                      // by the source's name, not the empty cell: reversed
+  expect(await names()).toEqual(['Fritz', 'Dora', 'Anton', 'Cleo', 'Bert', 'Emma']);
+  await expect(page.locator('#applications thead th:has(#as-src)')).toHaveAttribute('aria-sort', 'descending');
   await page.locator('#as-recv').click(); expect(await names()).toEqual(['Dora', 'Anton', 'Cleo', 'Bert', 'Emma', 'Fritz']);
   await page.locator('#as-name').click(); await page.locator('#as-name').click();                             // name, descending
   await page.reload(); await go(page, 'replies');
@@ -1175,9 +1181,14 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   await page.reload(); await go(page, 'replies'); await page.locator('#apps-gone summary').click();
   const gone = page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Anton')}"]`);
   await expect(gone.locator('td.csrc a.rkilink')).toHaveCount(1); await expect(gone.locator('td.cst .rkist')).toHaveText('Rejected');
+  await expect(gone.locator('td.csrc')).toHaveText('');                                                       // INB-15 in the dismissed list too
   await expect(page.locator('#apps-gone thead th[scope="col"]')).toHaveCount(6);
+  // the Source header stays on one line (INB-15)
+  const oneLine = () => page.evaluate(() => { const b = document.querySelector('#as-src') as HTMLElement; if (!b || !b.offsetParent) return true; const lh = parseFloat(getComputedStyle(b).lineHeight) || 18; return b.getBoundingClientRect().height < lh * 1.9 + 12; });
+  expect(await oneLine()).toBe(true);
   // a phone: the columns stack under the name, no sideways scroll
   await page.setViewportSize({ width: 390, height: 800 });
+  expect(await oneLine()).toBe(true);
   await expect(page.locator('#as-name')).toBeVisible();
   expect(await page.evaluate(() => { const t = document.querySelector('#applications table') as HTMLElement; return [t.scrollWidth <= t.clientWidth + 1, document.documentElement.scrollWidth <= window.innerWidth + 1]; })).toEqual([true, true]);
   const box = async (sel: string) => (await r('Testbewerberin Cleo').locator(sel).boundingBox())!;
