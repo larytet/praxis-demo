@@ -1816,6 +1816,15 @@ a hire costs. The mock simulates everything (view "Ads").
   struck through when a click hides it; at least 32 px, a focus frame,
   name, tooltip and aria-pressed as before; the typed text and the cursor
   stay.
+- UI-12 **Every field has a name.** [added, 27 Dec 2026] Every text field,
+  list, date field and text area of the live app, on every page, sub tab,
+  open section, menu, popup and row form, and on the sign-in page, has an
+  accessible name in the page language: a visible label where there is room,
+  otherwise aria-label. A placeholder or a tooltip alone does not count.
+  Fields in a table row name what they belong to (for example "Status:
+  Approbation", "Start: <campaign>"). Buttons, links and images have names
+  too. A test (UIA-1) opens all of it in German and English and fails on
+  any field without a name or any axe name rule.
 - UI-9 **What's new.** [added, 27 Dec 2026] The side panel's tab "Neu" lists
   the changes for users, newest first: a date, one or two plain sentences in
   German and English, and a link that opens the page with the feature. The

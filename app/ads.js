@@ -116,7 +116,7 @@ function suggestions() {
 
 /* ---------- view ---------- */
 function kpi(v, de, en, tone) { return '<div class="kpi"><b' + (tone ? ' class="' + tone + '-t"' : '') + '>' + v + '</b><span class="small muted">' + L(de, en) + '</span></div>'; }
-function levelSel(k, v) { return '<select data-c="adsAi" data-k="' + k + '">' + [['off', 'aus', 'off'], ['suggest', 'schlägt vor', 'suggests'], ['auto', 'automatisch', 'automatic']].map(function (o) { return '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + L(o[1], o[2]) + '</option>'; }).join('') + '</select>'; }
+function levelSel(k, v, name) { return '<select data-c="adsAi" data-k="' + k + '"' + (name ? ' aria-label="' + h(name) + '"' : '') + '>' + [['off', 'aus', 'off'], ['suggest', 'schlägt vor', 'suggests'], ['auto', 'automatisch', 'automatic']].map(function (o) { return '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + L(o[1], o[2]) + '</option>'; }).join('') + '</select>'; }
 
 var buildAds = function (part) {
   var S = RM.S, A = S.ads, run = active(), all = A.camps.filter(function (c) { return !c.draft; }), T = totals(all), tt = dailyTotal(today());
@@ -165,9 +165,9 @@ var buildAds = function (part) {
     '<div class="small muted" style="margin:6px 0">' + L('Rote Linie: heute. Überlappen Kampagnen für dieselbe Stelle, konkurrieren sie in derselben Auktion. Die KI warnt davor.', 'Red line: today. Campaigns for the same role that overlap compete in the same auction. The AI warns about it.') + '</div>' +
     A.camps.filter(function (c) { return !c.draft; }).map(function (c) {
       var ov = A.camps.filter(function (o) { return o !== c && !o.draft && o.role === c.role && o.start <= c.end && o.end >= c.start && status(o) !== 'ended' && status(c) !== 'ended' && o.id > c.id; })[0];
-      return '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin:3px 0"><span class="small" style="min-width:210px">' + h(c.name) + '</span><input type="date" data-c="adDate" data-id="' + c.id + '" data-f="start" value="' + iso(c.start) + '"' + (status(c) === 'ended' ? ' disabled' : '') + '> – <input type="date" data-c="adDate" data-id="' + c.id + '" data-f="end" value="' + iso(c.end) + '"' + (status(c) === 'ended' ? ' disabled' : '') + '>' + (ov ? U.tag(L('überlappt mit ', 'overlaps ') + ov.name.slice(0, 22), 'warn') : '') + '</div>';
+      return '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin:3px 0"><span class="small" style="min-width:210px">' + h(c.name) + '</span><input type="date" data-c="adDate" data-id="' + c.id + '" data-f="start" aria-label="' + h(L('Start: ', 'Start: ') + c.name) + '" value="' + iso(c.start) + '"' + (status(c) === 'ended' ? ' disabled' : '') + '> – <input type="date" data-c="adDate" data-id="' + c.id + '" data-f="end" aria-label="' + h(L('Ende: ', 'End: ') + c.name) + '" value="' + iso(c.end) + '"' + (status(c) === 'ended' ? ' disabled' : '') + '>' + (ov ? U.tag(L('überlappt mit ', 'overlaps ') + ov.name.slice(0, 22), 'warn') : '') + '</div>';
     }).join('') +
-    '<div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="small">' + L('Obergrenze Summe Tagesbudgets', 'Cap on total daily budgets') + '</span><select data-c="adCap">' + [100, 150, 200, 300].map(function (x) { return '<option' + (A.cap === x ? ' selected' : '') + ' value="' + x + '">' + x + ' €</option>'; }).join('') + '</select></div>' +
+    '<div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="small">' + L('Obergrenze Summe Tagesbudgets', 'Cap on total daily budgets') + '</span><select data-c="adCap" ' + 'aria-label="' + h(L('Obergrenze Summe Tagesbudgets', 'Cap on total daily budgets')) + '">' + [100, 150, 200, 300].map(function (x) { return '<option' + (A.cap === x ? ' selected' : '') + ' value="' + x + '">' + x + ' €</option>'; }).join('') + '</select></div>' +
     '<div class="small muted" style="margin-top:4px">' + L('Tageszeiten: Meta erlaubt Zeitfenster pro Wochentag nur mit Gesamtbudget (nicht mit Tagesbudget). Der Mock plant nach Tagen.', 'Time-of-day windows: Meta allows per-weekday schedules only with a lifetime budget (not a daily budget). The mock schedules by days.') + '</div></div>';
 
   /* efficiency */
@@ -207,7 +207,7 @@ RM.adsSettings = function () {
     ['leadqual', 'Anfragen bewerten', 'Lead qualification', 'Bewertet jede Anfrage gegen die Stelle, fasst zusammen, entwirft die Antwort.', 'Scores every inquiry against the role, summarises, drafts the reply.'],
     ['optimize', 'Optimierung', 'Optimisation', 'Pausiert schwache Varianten, verschiebt Budget zu guten Kampagnen.', 'Pauses weak variants, moves budget to good campaigns.']
   ];
-  var ai = '<div class="card" id="set-ads"><h2>' + L('KI in jedem Schritt', 'AI in every step') + '</h2><table><tbody>' + steps.map(function (s) { return '<tr><td><b>' + L(s[1], s[2]) + '</b></td><td class="small">' + L(s[3], s[4]) + '</td><td>' + levelSel(s[0], A.ai[s[0]]) + '</td></tr>'; }).join('') + '</tbody></table>' +
+  var ai = '<div class="card" id="set-ads"><h2>' + L('KI in jedem Schritt', 'AI in every step') + '</h2><table><tbody>' + steps.map(function (s) { return '<tr><td><b>' + L(s[1], s[2]) + '</b></td><td class="small">' + L(s[3], s[4]) + '</td><td>' + levelSel(s[0], A.ai[s[0]], L(s[1], s[2])) + '</td></tr>'; }).join('') + '</tbody></table>' +
     '<div class="note warn" style="margin-top:8px">' + L('Immer von einer Person: Start einer Kampagne, Erhöhung von Budget, Änderung der Obergrenze. „Automatisch“ gilt nur für Schritte ohne Ausgaben.', 'Always by a person: starting a campaign, raising a budget, changing the cap. "Automatic" applies only to steps that spend no money.') + '</div></div>';
 
   /* Meta */
