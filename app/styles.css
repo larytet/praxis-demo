@@ -303,3 +303,6 @@ html[data-mode=dark] a.brandlink img.lg-both{background:#f6f7f9;border-radius:6p
 
 /* INB-19..21: the contact line wraps well on a phone; the G follows the theme's mode like the logo; targets at least 24 px */
 .contactline{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px}
+.btn.gsearch{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:2px 4px;vertical-align:middle}
+html[data-mode=dark] .gsearch svg.g-l{display:none}
+html:not([data-mode=dark]) .gsearch svg.g-d{display:none}

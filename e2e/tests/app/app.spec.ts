@@ -1498,9 +1498,47 @@ test('APP-61 the line under the name: email and mobile only, no channel, no dang
   await expect(page.locator('#applications')).toBeVisible();
   const cell = page.locator('#applications tr[data-app]').filter({ hasText: 'Testbewerberin Beides' }).locator('td').first();
   const cb = await cell.boundingBox(); expect(cb!.width).toBeLessThanOrEqual(360);
-  for (const sel of ['.pencil', '[data-a="bAppWa"]']) {
+  for (const sel of ['.pencil', '.gsearch', '[data-a="bAppWa"]']) {
     const b = await cell.locator(sel).boundingBox(); expect(b, sel).not.toBeNull();
     expect(b!.x + b!.width, sel).toBeLessThanOrEqual(360 + 1); expect(b!.height, sel).toBeGreaterThanOrEqual(24);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test('APP-62 the Google G beside the pencil (INB-21): name OR email OR phone (+49 and 0), corrected values, no quotes, new tab without referrer, the G for light and dark themes inline, no request before the click @p1', async ({ page, request }) => {
+  const google: string[] = [], refs: (string | undefined)[] = [];
+  await page.context().route(/google\./, (r) => { google.push(r.request().url()); refs.push(r.request().headers()['referer']); return r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }); });
+  const id = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin "Gee"', from_email: 'alt@mail.example', from_mobile: '0171 5550103' })).json.id;
+  await call(request, 'PUT', `/api/applications/${id}/fix`, { email: 'gee@mail.example' });
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA.', from_name: 'Testbewerberin Ohne', from_mobile: '+49 171 5550104' });
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  const g = page.locator(`#applications tr[data-app="${id}"] a.gsearch`);
+  await expect(g).toHaveAttribute('target', '_blank'); await expect(g).toHaveAttribute('rel', /noreferrer/); await expect(g).toHaveAttribute('rel', /noopener/);
+  await expect(g).toHaveAccessibleName('Bei Google suchen');
+  await expect(g).toHaveAttribute('data-tip', 'Bei Google suchen – Name, E-Mail und Telefon gehen an Google.');
+  const q = decodeURIComponent((await g.getAttribute('href'))!.split('q=')[1]);
+  expect(q).toBe('"Testbewerberin Gee" OR "gee@mail.example" OR "+491715550103" OR "01715550103"');                       // corrected email, quotes gone
+  const q2 = decodeURIComponent((await page.locator('#applications tr[data-app]').filter({ hasText: 'Testbewerberin Ohne' }).locator('a.gsearch').getAttribute('href'))!.split('q=')[1]);
+  expect(q2).toBe('"Testbewerberin Ohne" OR "+491715550104" OR "01715550104"');                                         // no email: left out
+  // beside the pencil, before the email
+  const order = await page.locator(`#applications tr[data-app="${id}"] td`).first().evaluate((td) => Array.from(td.querySelectorAll('.pencil, .gsearch')).map((e) => e.className.split(' ').pop()));
+  expect(order).toEqual(['pencil', 'gsearch']);
+  // inline SVG for each mode, one visible; nothing loaded from Google so far
+  await expect(g.locator('svg')).toHaveCount(2); await expect(g.locator('img')).toHaveCount(0);
+  const themes = await page.evaluate(() => (window as any).RM.THEMES.map((t: any) => [t[0], t[1]]));
+  for (const [t, mode] of themes) {
+    await page.evaluate((x) => { const R = (window as any).RM; R.S.theme = x; R.render(); }, t);
+    await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
+    await expect(page.locator(`#applications tr[data-app="${id}"] a.gsearch svg:visible`)).toHaveCount(1);
+    await expect(page.locator(`#applications tr[data-app="${id}"] a.gsearch svg.${mode === 'dark' ? 'g-d' : 'g-l'}`)).toBeVisible();
+  }
+  expect(google).toEqual([]);
+  await page.locator(`#applications tr[data-app="${id}"] a.gsearch`).hover(); await expect(page.locator('#tipbox')).toContainText('gehen an Google');
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.locator(`#applications tr[data-app="${id}"] a.gsearch`).click()]);
+  await popup.waitForLoadState(); expect(popup.url()).toContain('google.com/search');
+  expect(refs).toEqual([undefined]); await popup.close();                                                                // no referrer sent
+  // the name keeps its own, narrower search
+  expect(decodeURIComponent((await page.locator(`#applications tr[data-app="${id}"] a.gname`).getAttribute('href'))!.split('q=')[1])).toBe('"Testbewerberin Gee" MFA Neuss');
+  await open(page, OWNER, 'en'); await go(page, 'replies');
+  await expect(page.locator(`#applications tr[data-app="${id}"] a.gsearch`)).toHaveAttribute('data-tip', 'Search in Google – the name, email and phone go to Google.');
 });

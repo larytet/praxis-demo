@@ -1158,6 +1158,16 @@ more frequent than outbound search. It is not confirmed with the owner.
   already says where an application came from. No separator is left when the
   email or the mobile is missing. On a phone the name cell wraps the pencil,
   the links and the WhatsApp button; each target is at least 24 px.
+- INB-21 **Google search by name, email and phone.** [added, 27 Dec 2026] A
+  Google "G" right beside the pencil: a link in a new tab without a referrer to
+  a search for "name" OR "email" OR "phone", the phone both as +49… and 0…,
+  with the corrected values where there are some, empty parts left out and
+  quotes removed. The coloured G for light themes and a light one for dark
+  themes, both inline SVG and switched by the theme's mode like the logo;
+  nothing is loaded from Google and no request goes there before the click.
+  Tooltip "Bei Google suchen" / "Search in Google", plus that the name, email
+  and phone go to Google. The link on the name keeps its own, narrower search.
+  Our server never sees the search, so no contact data reaches our logs.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

@@ -466,6 +466,31 @@ BE.contactLine = function (x) {
   var em = h(x.from_email || '') + fixMark(x, 'email'), mo = h(x.from_mobile || '') + fixMark(x, 'mobile');
   return [em, mo].filter(function (p) { return p; }).join('<span aria-hidden="true"> · </span>');
 };
+/* ---------- INB-21 (fix 25): the coloured G beside the pencil, a light one for dark themes (both inline, CSS shows one by data-mode,
+   like the logo; nothing is loaded from Google). A plain link in a new tab without a referrer: "name" OR "email" OR "phone", the phone
+   as +49… and 0…, corrected values, empty parts left out, quotes removed. No request before the click; our server never sees it. */
+var G_PATHS = ['M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z',
+  'M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z',
+  'M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z',
+  'M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'];
+var gSvg = function (cls, fills) { return '<svg class="' + cls + '" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">' + G_PATHS.map(function (d, i) { return '<path fill="' + fills[i] + '" d="' + d + '"/>'; }).join('') + '</svg>'; };
+var G_ICON = gSvg('g-l', ['#EA4335', '#4285F4', '#FBBC05', '#34A853']) + gSvg('g-d', ['#f1f3f4', '#f1f3f4', '#f1f3f4', '#f1f3f4']);
+var phoneForms = function (p) {
+  var d = String(p || '').replace(/[^\d+]/g, ''); if (!d) return [];
+  if (d.indexOf('00') === 0) d = '+' + d.slice(2);
+  if (d.indexOf('+49') === 0) return [d, '0' + d.slice(3)];
+  if (d.charAt(0) === '0') return ['+49' + d.slice(1), d];
+  return [d];
+};
+BE.googleAllQ = function (x) {
+  var q = [String(x.from_name || '').trim(), String(x.from_email || '').trim()].concat(phoneForms(x.from_mobile));
+  return q.map(function (v) { return String(v).replace(/["“”„]/g, '').trim(); }).filter(function (v) { return v; }).map(function (v) { return '"' + v + '"'; }).join(' OR ');
+};
+BE.gBtn = function (x) {
+  var q = BE.googleAllQ(x); if (!q) return '';
+  var tip = L('Bei Google suchen', 'Search in Google') + ' – ' + L('Name, E-Mail und Telefon gehen an Google.', 'the name, email and phone go to Google.');
+  return '<a class="btn sm ghost gsearch" href="https://www.google.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener noreferrer" aria-label="' + h(L('Bei Google suchen', 'Search in Google')) + '" title="' + h(tip) + '">' + G_ICON + '</a>';
+};
 BE.appsCard = function () {
   appsLoad(); var all = BE.apps || []; if (BE.apps) afMigrate(all);
   var list = BE.appsSorted(all.filter(function (x) { return (afPass(x, 'src') && afPass(x, 'st')) || BE.appPinned(x); })), hidden = all.length - list.length;
@@ -473,7 +498,7 @@ BE.appsCard = function () {
     var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; }), rej = BE.rkiRejected(x) ? L('Bereits in recruiting.ki abgelehnt', 'Already rejected in recruiting.ki') : '';
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
-      ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' +
+      ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' + BE.gBtn(x) +
       '<div class="small muted contactline">' + BE.contactLine(x) + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + '</div>' + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
       '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + stBtn(x) + '</td>' +
       '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
