@@ -799,7 +799,9 @@ RM.innerStatus = function () {
     row('whatsapp', 'WhatsApp', c.whatsapp_api ? 'ok' : '', c.whatsapp_api ? L('Business-API verbunden', 'Business API connected') : L('Business-API nicht verbunden; der WhatsApp-Knopf öffnet WhatsApp, gesendet wird dort von einer Person', 'Business API not connected; the WhatsApp button opens WhatsApp, a person sends there')) +
     row('websearch', L('Websuche', 'Web search'), ws.provider && ws.provider !== 'off' ? 'ok' : '', ws.provider && ws.provider !== 'off' ? (prov[ws.provider] || ws.provider) : L('aus', 'off')) +
     pubs.map(function (p) { var t = pubTxt(p); return row('pub-' + p.id, h(p.name), t[0], t[1]); }).join('') +
-    row('ai', L('KI (Sprachmodell)', 'AI (language model)'), c.ai_available && c.ai_on ? 'ok' : '', c.ai_available ? (c.ai_on ? L('verbunden und eingeschaltet', 'connected and switched on') : L('verbunden, ausgeschaltet: feste Regeln', 'connected, switched off: fixed rules')) : L('nicht verbunden: feste Regeln statt KI', 'not connected: fixed rules instead of AI')) +
+    row('ai', L('KI (Claude)', 'AI (Claude)'), c.ai_available && c.ai_on ? 'ok' : '', (c.ai_available ? (c.ai_on ? L('Schlüssel da, eingeschaltet', 'key stored, switched on') : L('Schlüssel da, ausgeschaltet: feste Regeln', 'key stored, switched off: fixed rules')) : L('kein Schlüssel: feste Regeln statt KI', 'no key: fixed rules instead of AI')) +
+      (c.ai ? ' · ' + h(c.ai.model) + ' · ' + L('diesen Monat ', 'this month ') + c.ai.requests_month + L(' Anfragen, ', ' requests, ') + (c.ai.used_cents / 100).toFixed(2) + ' $ ' + L('von ', 'of ') + (c.ai.limit_cents / 100).toFixed(2) + ' $' +
+        (c.ai.last_at ? ' · ' + (c.ai.last_ok ? L('letzte Anfrage ok', 'last request ok') : L('letzte Anfrage fehlgeschlagen', 'last request failed')) : '') : '')) +
     row('data', L('Daten', 'Data'), 'ok', L('in der Datenbank auf dem Server; simulierte Teile nur in diesem Browser', 'in the database on the server; simulated parts only in this browser')) +
     '</tbody></table>';
 };
@@ -977,6 +979,94 @@ RM.ACT.bPrDelNo = function (el) { BE.prAsk = null; RM.render(); var b = document
 RM.ACT.bPrDelSure = function (el) { BE.prAsk = null; delete BE.prBlobs[el.dataset.id]; prDone(BE.api('DELETE', '/api/practice/logos/' + el.dataset.id), L('Logo entfernt', 'Logo removed')); };
 RM.TABS.settings.push(['set-practice', 'Praxis', 'Practice']);
 BE.loadPractice();
+/* ---------- the AI (Claude), Settings card "KI" / "AI" (spec AI-1..AI-6): key, test, model, on/off, monthly limit in US$, what is sent.
+   Real, from the server: it replaces the mock's simulated AI card in the live app. Keys are stored encrypted and never shown again. */
+BE.aiSet = null; BE.aiTest = null;
+var aiLoad = function () {
+  if (!BE.token || BE.aiSet || BE.aiLoading) return; BE.aiLoading = true;
+  BE.api('GET', '/api/ai').then(function (x) { BE.aiSet = x; BE.aiLoading = false; RM.render(); }).catch(function () { BE.aiLoading = false; BE.aiSet = { models: [], failed: true }; RM.render(); });
+};
+BE.AI_MSG = {
+  no_key: ['Kein Schlüssel gespeichert.', 'No key stored.'],
+  key_wrong: ['Der Schlüssel ist falsch oder widerrufen.', 'The key is wrong or revoked.'],
+  no_permission: ['Der Schlüssel darf das nicht (Berechtigung fehlt).', 'The key lacks the permission for this.'],
+  no_credit: ['Kein Guthaben mehr im Anthropic-Konto. Guthaben in der Anthropic-Konsole aufladen.', 'No credit left in the Anthropic account. Add credit in the Anthropic Console.'],
+  console_limit: ['Das Ausgabenlimit in der Anthropic-Konsole ist erreicht.', 'The spend limit in the Anthropic Console is reached.'],
+  limit_reached: ['Das Monatslimit hier ist erreicht. Es wurde nichts gesendet.', 'The monthly limit here is reached. Nothing was sent.'],
+  model_unavailable: ['Dieses Modell ist für den Schlüssel nicht verfügbar.', 'This model is not available for the key.'],
+  rate_limited: ['Zu viele Anfragen in kurzer Zeit. Gleich noch einmal versuchen.', 'Too many requests in a short time. Try again shortly.'],
+  overloaded: ['Anthropic ist gerade überlastet. Später noch einmal versuchen.', 'Anthropic is overloaded right now. Try again later.'],
+  provider_down: ['Anthropic antwortet mit einem Fehler. Später noch einmal versuchen.', 'Anthropic answers with an error. Try again later.'],
+  not_reachable: ['Anthropic ist nicht erreichbar (Netzwerk).', 'Anthropic cannot be reached (network).'],
+  timeout: ['Keine Antwort in der Zeit.', 'No answer in time.'],
+  refused: ['Das Modell hat die Antwort abgelehnt.', 'The model declined to answer.'],
+  cut_off: ['Die Antwort wurde abgeschnitten.', 'The answer was cut off.'],
+  empty: ['Die Antwort war leer.', 'The answer was empty.'],
+  incomplete: ['Die Antwort war unvollständig.', 'The answer was incomplete.'],
+  metering_failed: ['Die Kosten konnten nicht erfasst werden: nichts gesendet.', 'The cost could not be recorded: nothing sent.']
+};
+BE.aiMsg = function (c) { var m = BE.AI_MSG[c]; return m ? L(m[0], m[1]) : L('Fehler: ', 'Error: ') + c; };
+var AI_INFO = {
+  'claude-sonnet-5-6': ['Gute Wahl für die meisten Aufgaben: genau und schnell, mittlerer Preis.', 'Good choice for most tasks: accurate and fast, medium price.'],
+  'claude-haiku-5-5': ['Am günstigsten und schnellsten. Für einfache Einordnungen meist genug.', 'Cheapest and fastest. Usually enough for simple sorting.'],
+  'claude-opus-5-6': ['Am gründlichsten, doppelt so teuer wie Sonnet. Für schwierige Fälle.', 'Most thorough, twice the price of Sonnet. For hard cases.']
+};
+var usd = function (c, d) { var v = (c || 0) / 100, n = d != null ? d : (v > 0 && v < 0.01 ? 4 : 2); return v.toFixed(n).replace('.', L(',', '.')) + ' $'; };
+BE.aiBody = function () {
+  aiLoad(); var x = BE.aiSet, own = isOwner(BE.data);
+  if (!x) return '<p class="small muted">' + L('Lädt …', 'Loading …') + '</p>';
+  var dis = own ? '' : ' disabled title="' + h(L('Nur der Inhaber', 'Owner only')) + '"';
+  var ob = function (label, act, cls, extra) { return '<button class="btn sm ' + (cls || '') + '" data-a="' + act + '"' + dis + (extra || '') + '>' + label + '</button>'; };
+  var key = x.key_set ? U.tag(L('Schlüssel gespeichert ', 'Key stored ') + (x.key_hint || (x.key_in_env ? L('(aus der Server-Konfiguration)', '(from the server configuration)') : '')), 'ok') : U.tag(L('kein Schlüssel', 'no key'), 'warn');
+  var t = BE.aiTest;
+  var models = (x.models || []).map(function (m) {
+    var inf = AI_INFO[m.id] || ['', ''];
+    return '<option value="' + h(m.id) + '"' + (x.model === m.id ? ' selected' : '') + '>' + h(m.name) + ' – ' + h(String(m.in_usd).replace('.', L(',', '.'))) + ' $ / ' + h(String(m.out_usd).replace('.', L(',', '.'))) + ' $' + '</option>';
+  }).join('');
+  var mlist = (x.models || []).map(function (m) { var inf = AI_INFO[m.id] || ['', '']; return '<li><b>' + h(m.name) + '</b>' + (m.id === 'claude-sonnet-5-6' ? ' (' + L('Standard', 'default') + ')' : '') + ': ' + h(String(m.in_usd).replace('.', L(',', '.'))) + ' $ ' + L('je Million Tokens Eingabe, ', 'per million input tokens, ') + h(String(m.out_usd).replace('.', L(',', '.'))) + ' $ ' + L('je Million Tokens Ausgabe. ', 'per million output tokens. ') + h(L(inf[0], inf[1])) + '</li>'; }).join('');
+  return '<p class="small muted">' + L('Claude (Anthropic) liest Bewerbungen, ordnet Antworten ein, bewertet Treffer und prüft Dubletten. Jede Antwort der KI ist nur ein Vorschlag: eine Person entscheidet. Ist die KI aus, nicht erreichbar oder antwortet unbrauchbar, gelten die eingebauten Regeln.',
+      'Claude (Anthropic) reads applications, sorts replies, scores matches and checks duplicates. Every AI answer is only a proposal: a person decides. If the AI is off, unreachable or answers unusably, the built-in rules apply.') + '</p>' +
+    '<div class="small" id="ai-status" style="margin:4px 0">' + key + ' · ' + (x.on ? U.tag(L('eingeschaltet', 'switched on'), 'ok') : U.tag(L('ausgeschaltet', 'switched off'), '')) +
+      (x.last_at ? ' · ' + (x.last_ok ? U.tag(L('letzte Anfrage ok', 'last request ok'), 'ok') : U.tag(L('letzte Anfrage fehlgeschlagen', 'last request failed'), 'bad')) : '') + '</div>' +
+    (t ? '<div class="note ' + (t.ok ? 'ok' : 'warn') + ' small" role="status" id="ai-test">' + (t.ok ? h(L('Test erfolgreich: ', 'Test passed: ') + t.model + ', ' + t.in + ' + ' + t.out + ' Tokens, ' + usd(t.cost_cents) + ', ' + t.ms + ' ms') : h(L('Test fehlgeschlagen: ', 'Test failed: ') + BE.aiMsg(t.error))) + '</div>' : '') +
+    '<div class="row"><input type="password" id="ai-key" autocomplete="off" aria-label="' + h(L('Claude-API-Schlüssel', 'Claude API key')) + '" placeholder="' + h(x.key_set ? L('neuer Schlüssel', 'new key') : L('Schlüssel einfügen (sk-ant-…)', 'paste the key (sk-ant-…)')) + '" style="flex:1"' + dis + '>' +
+      ob(L('Speichern', 'Save'), 'bAiKey', 'pri') + ' ' + ob(L('Testen', 'Test'), 'bAiTest', '', x.key_set ? '' : ' disabled') + (x.key_set && !x.key_in_env ? ' ' + ob(L('Schlüssel entfernen', 'Remove key'), 'bAiDel', 'danger') : '') + '</div>' +
+    '<div class="row" style="margin-top:8px;align-items:center;gap:8px"><label for="ai-model">' + L('Modell', 'Model') + '</label><select id="ai-model" style="width:auto"' + dis + '>' + models + '</select>' + ob(L('Speichern', 'Save'), 'bAiModel') + '</div>' +
+    '<ul class="small" id="ai-models" style="margin:6px 0 6px 18px;padding:0">' + mlist + '</ul>' +
+    '<div class="row" style="align-items:center;gap:8px"><label class="row"><input type="checkbox" class="switch" id="ai-on" data-c="bAiOn"' + (x.on ? ' checked' : '') + (own && x.key_set ? '' : ' disabled') + '> <b>' + L('KI verwenden', 'Use the AI') + '</b></label>' +
+      '<span class="small muted">' + (x.key_set ? L('Ein Schlüssel allein schaltet nichts ein.', 'A key alone switches nothing on.') : L('Erst einen Schlüssel speichern.', 'Store a key first.')) + '</span></div>' +
+    '<div class="row" style="margin-top:8px;align-items:center;gap:8px"><label class="small" for="ai-limit">' + L('Monatslimit in US-Dollar', 'Monthly limit in US dollars') + '</label><input type="text" inputmode="decimal" id="ai-limit" style="width:7em" value="' + h((x.limit_cents / 100).toFixed(2).replace('.', L(',', '.'))) + '"' + dis + '>' + ob(L('Übernehmen', 'Apply'), 'bAiLimit', 'ghost') + '</div>' +
+    '<div class="small" id="ai-use" style="margin:4px 0">' + L('Diesen Monat: ', 'This month: ') + usd(x.used_cents) + L(' verbraucht, ', ' used, ') + usd(x.remaining_cents) + L(' übrig, ', ' left, ') + x.requests_month + L(' Anfragen. ', ' requests. ') +
+      '<span class="muted">' + L('Preise laut Anthropic, Stand ', 'Prices as listed by Anthropic, as of ') + h(RM.fmtD ? RM.fmtD(x.prices_as_of) : x.prices_as_of) + '.</span></div>' +
+    '<div class="note small" id="ai-what"><b>' + L('Was an Claude geht', 'What goes to Claude') + '</b><ul style="margin:4px 0 4px 18px;padding:0">' +
+      '<li>' + L('Bewerbungen lesen: der Text der Nachricht ohne Name, E-Mail-Adressen, Telefonnummern und Links.', 'Reading applications: the message text without name, email addresses, phone numbers and links.') + '</li>' +
+      '<li>' + L('Antworten einordnen: der Text der Antwort, so wie er ankommt. Steht in der Signatur ein Name oder eine Nummer, geht sie mit.', 'Sorting replies: the reply text as it arrives. A name or number in its signature goes with it.') + '</li>' +
+      '<li>' + L('Treffer bewerten: Titel und Kurztext des Suchtreffers (oft mit Namen) und die Angaben der Stelle.', 'Scoring matches: title and snippet of the search result (often with a name) and the role details.') + '</li>' +
+      '<li>' + L('Dubletten prüfen: Name, Beruf, Titel, Fachrichtung, Arbeitgeber, Ort und Sprachen der zwei Einträge. Keine E-Mail, keine Telefonnummer.', 'Checking duplicates: name, profession, title, specialty, employer, town and languages of both records. No email, no phone number.') + '</li>' +
+      '<li>' + L('Nie: Dokumente, Notizen, Entscheidungen, Nachrichtenverläufe, der Schlüssel an andere Adressen. Text von Bewerbern ist für die KI nur Daten, nie eine Anweisung; keine Antwort löst etwas aus.', 'Never: documents, notes, decisions, message threads, the key to any other address. Text from applicants is data for the AI, never an instruction; no answer triggers anything.') + '</li>' +
+      '<li>' + L('Der Test schickt nur ein festes Wort, keine Daten von Personen.', 'The test sends only one fixed word, no data about people.') + '</li></ul>' +
+      L('Das Ausgabenlimit in der Anthropic-Konsole ist ein zweites Sicherheitsnetz neben dem Monatslimit hier.', 'The spend limit in the Anthropic Console is a second safety net next to the monthly limit here.') + '</div>' +
+    (own ? '' : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>');
+};
+var aiRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast('ok', msg); BE.aiSet = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', BE.AI_MSG[e.message] ? BE.aiMsg(e.message) : e.message); BE.aiSet = null; RM.render(); }); };
+RM.ACT.bAiKey = function () {
+  var v = val('ai-key'); if (!v) return RM.toast('warn', L('Bitte den Schlüssel einfügen', 'Please paste the key'));
+  var e = document.getElementById('ai-key'); if (e) e.value = ''; BE.aiTest = null;
+  aiRefresh(BE.api('PUT', '/api/secrets/ANTHROPIC_API_KEY', { value: v }), L('Schlüssel gespeichert. Er wird nicht wieder angezeigt. Die KI bleibt aus, bis sie eingeschaltet wird.', 'Key saved. It is not shown again. The AI stays off until it is switched on.'));
+};
+RM.ACT.bAiDel = function () { BE.aiTest = null; aiRefresh(BE.api('DELETE', '/api/secrets/ANTHROPIC_API_KEY'), L('Schlüssel entfernt', 'Key removed')); };
+RM.ACT.bAiTest = function () {
+  RM.toast('info', L('Test läuft …', 'Testing …'));
+  BE.api('POST', '/api/ai/test', {}).then(function (r) { BE.aiTest = r; BE.aiSet = null; RM.render(); var f = document.getElementById('ai-test'); if (f && f.scrollIntoView) f.scrollIntoView({ block: 'nearest' }); })
+    .catch(function (e) { BE.aiTest = { ok: false, error: e.message }; RM.render(); });
+};
+RM.ACT.bAiModel = function () { aiRefresh(BE.api('POST', '/api/settings', { llm_model: val('ai-model') }), L('Modell gespeichert', 'Model saved')); };
+RM.CHG.bAiOn = function (el) { aiRefresh(BE.api('POST', '/api/settings', { use_llm: el.checked ? 1 : 0 }), el.checked ? L('KI eingeschaltet', 'AI switched on') : L('KI ausgeschaltet: es gelten die Regeln', 'AI switched off: the rules apply')); };
+RM.ACT.bAiLimit = function () {
+  var s = String(val('ai-limit')).replace(',', '.'), v = Number(s);
+  if (!s || !isFinite(v) || v < 0 || v > 100000) return RM.toast('warn', L('Bitte einen Betrag in US-Dollar angeben, z. B. 5', 'Please give an amount in US dollars, e.g. 5'));
+  aiRefresh(BE.api('POST', '/api/settings', { budget_cents_llm: Math.round(v * 100) }), L('Monatslimit gespeichert', 'Monthly limit saved'));
+};
 /* Settings tabs: recruiting.ki is its own tab (after "Ads & Meta"); the retention card belongs to the "Timers" tab. Without a server
    connection neither card is rendered, so the tab is simply not there (like the other server-only parts). */
 RM.TABS.settings.push(['set-rki', 'recruiting.ki', 'recruiting.ki']);
@@ -992,6 +1082,9 @@ var intoTab = function (out, tab, add) {
 var st0 = RM.V.settings;
 RM.V.settings = function () {
   var out = st0.apply(this, arguments); if (!BE.token || !BE.data) return out;
+  // AI-1: the mock's simulated AI card gives way to the real one (up to the next card, "Tuning")
+  var ai0 = out.indexOf('<div class="card" id="set-ai">'), ai1 = ai0 < 0 ? -1 : out.indexOf('<div class="card" id="set-tune">', ai0);
+  if (ai0 >= 0 && ai1 > ai0) out = out.slice(0, ai0) + '<div class="card" id="set-ai"><h2>' + L('KI', 'AI') + '</h2>' + BE.aiBody() + '</div>' + out.slice(ai1);
   out = intoTab(out, 'set-timers', BE.retCard()) || BE.retCard() + out;
   var ps = out.indexOf('<div class="card" id="set-pub">');                      // the mock's list of publication sources gives way to the server's state (SRC-35)
   if (ps >= 0) { var pe = out.indexOf('</div>', ps) + 6; out = out.slice(0, ps) + BE.pubCard() + out.slice(pe); }
@@ -1108,6 +1201,12 @@ var BT = {
   bOfferNew: ['Erstellt ein Angebot als Entwurf.', 'Creates an offer as a draft.'],
   bOfferSend: ['Sendet das Angebot an die Person.', 'Sends the offer to the person.'],
   bOfferWd: ['Zieht das Angebot zurück.', 'Withdraws the offer.'],
+  bAiKey: ['Speichert den Schlüssel verschlüsselt auf dem Server. Er wird nicht wieder angezeigt und schaltet die KI nicht ein.', 'Stores the key encrypted on the server. It is not shown again and does not switch the AI on.'],
+  bAiTest: ['Schickt ein festes Wort an Claude, ohne Daten von Personen, und zeigt Modell, Tokens und Kosten oder den Grund eines Fehlers.', 'Sends one fixed word to Claude, without data about people, and shows model, tokens and cost or why it failed.'],
+  bAiDel: ['Löscht den gespeicherten Schlüssel. Die KI kann dann nicht mehr genutzt werden.', 'Deletes the stored key. The AI can then no longer be used.'],
+  bAiModel: ['Speichert das gewählte Modell für alle KI-Aufgaben.', 'Saves the chosen model for all AI tasks.'],
+  bAiOn: ['Schaltet die KI ein oder aus. Aus: es gelten die eingebauten Regeln.', 'Switches the AI on or off. Off: the built-in rules apply.'],
+  bAiLimit: ['Höchstbetrag pro Monat in US-Dollar. Ist er erreicht, wird keine Anfrage mehr gesendet.', 'Maximum a month in US dollars. Once reached, no request is sent.'],
   bContractNew: ['Legt einen Vertrag als Entwurf an.', 'Creates a contract as a draft.'],
   bContractSign: ['Signiert den Vertrag mit Zeitstempel.', 'Signs the contract with a timestamp.'],
   bContractExport: ['Lädt den Vertrag mit Wasserzeichen herunter. Wird protokolliert.', 'Downloads the contract with a watermark. This is logged.'],

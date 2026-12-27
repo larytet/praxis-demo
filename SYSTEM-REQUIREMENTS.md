@@ -384,6 +384,51 @@ the engine suggests switching that rule off.
   - The dark version of a logo is a separate picture (same shapes, brighter
     colours). The lettering has at least 4.5:1 against the header of every
     dark theme. Pictures and the practice's name stay out of the repository.
+- AI-1 **The AI (Claude) is set up in Settings → "KI" / "AI".** [added, 28 Dec 2026]
+  A real card (no "Simulated" tag; the mock's simulated AI card is not shown
+  in the live app). The key field works like the other providers: owner only,
+  stored encrypted, never shown again, a remove button, the eye (UI-11); a key
+  from the server configuration is shown as such and cannot be removed here.
+  Saving a key does not switch the AI on: it is off by default and only the
+  owner switches it on. "Test" sends the smallest request with one fixed word
+  and no data about people, also while the AI is off, and shows model, tokens,
+  cost and time, or the reason: no key, key wrong, no permission, no credit,
+  the Console's spend limit, the limit here, model not available, busy,
+  provider error, not reachable, no answer in time, declined, cut off, empty.
+- AI-2 **Model.** A choice, no free text: Claude Sonnet 5.6 (default), Haiku
+  5.5, Opus 5.6, each with its price per million tokens and a sentence. The
+  prices sit in one table with their date (backend/llm.go).
+- AI-3 **Cost and a monthly limit in US dollars.** Default 5 $, owner only. The
+  card shows what was used and is left and the number of requests this month.
+  Before a request the highest possible cost is reserved (input estimate plus
+  max_tokens at the output price) under the same lock as the check, so parallel
+  requests cannot pass the limit together; after the answer the cost from its
+  usage (input, cache, output, web searches at 10 $ per 1,000) is settled in
+  its own append-only table. An error answer costs nothing; without an answer
+  in time the reservation stays (nobody knows). At the limit no request is
+  sent and the tasks use the rules. A new month starts at zero. The limit in
+  the Anthropic Console is a second safety net.
+- AI-4 **Requests and answers.** The key goes only to the provider's address
+  in its own header (x-api-key), never to logs, errors, the audit, usage or
+  the browser. LLM_BASE (tests) cannot be set in Settings. Every text block of
+  the answer is read, thinking blocks skipped; any stop reason other than a
+  finished answer is an error with a reason, as is an empty answer. Room for
+  thinking (4,000 tokens for the tasks), low effort on purpose (short
+  structured answers), 60 s time limit, one retry when the provider is busy.
+  Text from applicants and records is passed as data between markers, apart
+  from the instructions, and is never an instruction; an answer is checked
+  against its format and is only ever a proposal: nothing is sent, created or
+  changed because of it. Any unusable answer falls back to the rules.
+- AI-5 **What goes to Claude**, stated on the card per task: reading
+  applications (text without name, email, phone, links: INB-2); sorting
+  replies (the reply text as it arrives, a signature included); scoring
+  matches (title and snippet of the search result, often with a name, and the
+  role); duplicates (name, profession, title, specialty, employer, town,
+  languages; no email or phone). [Known gap, 28 Dec 2026: replies, scoring
+  and duplicates are not redacted like applications; to decide.]
+- AI-6 **Audit and state.** Key changes, setting changes and tests go into the
+  audit without contents. "Inner works" shows key, on or off, model, requests
+  and cost this month and the last request's result.
 - SET-20 **Clinic names and signatures to send as.** Settings → "Praxis"
   holds a list of entries, each with a clinic name (one line, at most 80
   characters) and a signature (at most 8 lines, 400 characters, for example

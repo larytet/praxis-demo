@@ -33,7 +33,7 @@ test('E2E-USE-3 CSV export holds every row with its result; month filter works @
   const get = (q = '') => request.get(API + '/api/usage.csv' + q, { headers: { authorization: 'Bearer ' + OWNER } });
   const r = await get(); expect(r.status()).toBe(200); expect(r.headers()['content-type']).toContain('text/csv');
   const lines = (await r.text()).trim().split('\n');
-  expect(lines[0]).toBe('id,integration,unit,qty,est_cents,ref,month,created_at,state'); expect(lines).toHaveLength(3);
+  expect(lines[0]).toBe('id,integration,unit,qty,est_cents,cents,ref,month,created_at,state'); expect(lines).toHaveLength(3);
   expect(lines[1]).toContain('google'); expect(lines[1]).toContain(',done');
   expect(((await (await get('?month=2020-01')).text()).trim().split('\n'))).toHaveLength(1);                              // other month: header only
   expect((await request.get(API + '/api/usage.csv')).status()).toBe(401);

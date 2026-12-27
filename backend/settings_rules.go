@@ -19,8 +19,8 @@ type settingSpec struct {
 var settingRules = map[string]settingSpec{
 	"follow_days": {kind: "int", min: 1, max: 30}, "daily_limit_email": {kind: "int", min: 0, max: 1000}, "daily_limit_whatsapp": {kind: "int", min: 0, max: 1000},
 	"quiet_from": {kind: "int", min: 0, max: 23}, "quiet_to": {kind: "int", min: 0, max: 23}, "undo_minutes": {kind: "int", min: 0, max: 120},
-	"suggest_after": {kind: "int", min: 1, max: 100}, "min_confidence": {kind: "num", min: 0, max: 1}, "use_llm": {kind: "int", min: 0, max: 1},
-	"llm_model": {kind: "text", max: 100}, "min_score": {kind: "int", min: 0, max: 100}, "role_open_days": {kind: "int", min: 1, max: 365},
+	"suggest_after": {kind: "int", min: 1, max: 100}, "min_confidence": {kind: "num", min: 0, max: 1}, "use_llm": {kind: "int", min: 0, max: 1, owner: true},
+	"llm_model":        {kind: "oneof", words: []string{"claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-6"}, owner: true}, // AI-2: no free text "min_score": {kind: "int", min: 0, max: 100}, "role_open_days": {kind: "int", min: 1, max: 365},
 	"retention_months": {kind: "int", min: 1, max: 24, owner: true}, "decision_retention_months": {kind: "int", min: 1, max: 60, owner: true},
 	"waterfall_min_quality": {kind: "int", min: 0, max: 100}, "info_duty_days": {kind: "int", min: 1, max: 30}, "inbound_sla_days": {kind: "int", min: 1, max: 30},
 	"rki_sync_minutes": {kind: "int", min: 0, max: 1440}, "mailbox_applications": {kind: "int", min: 0, max: 1}, "notice_reminder_days": {kind: "int", min: 0, max: 365},
@@ -45,7 +45,8 @@ func settingRule(k string) (settingSpec, bool) {
 	}{{"budget_cents_", 10000000}, {"daily_calls_", 100000}} {
 		if len(k) > len(p.prefix) && k[:len(p.prefix)] == p.prefix && reSettingSuffix.MatchString(k[len(p.prefix):]) {
 			_, isSearch := searchProvByID(k[len(p.prefix):])
-			return settingSpec{kind: "int", min: 0, max: p.max, owner: isSearch && p.prefix == "budget_cents_"}, true // a web search budget is the owner's (SRC-34)
+			isAI := k[len(p.prefix):] == "llm"
+			return settingSpec{kind: "int", min: 0, max: p.max, owner: (isSearch || isAI) && p.prefix == "budget_cents_"}, true // a web search or AI budget is the owner's (SRC-34, AI-3)
 		}
 	}
 	return settingSpec{}, false

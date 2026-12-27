@@ -1,6 +1,6 @@
 // Source waterfall for contact data (SET-9, CON-10): email finder, phone directory, places.
 import { test, expect } from '@playwright/test';
-import { API, reset, call, mkCandidate, mkPosition, sendFirst, simFault, simLog, trustReplies } from './helpers';
+import { API, reset, call, mkCandidate, mkPosition, sendFirst, simFault, simLog, trustReplies, aiOn } from './helpers';
 
 test.beforeEach(async ({ request }) => reset(request));
 const find = (request: any, id: number) => call(request, 'POST', `/api/candidates/${id}/find-contact`, {});
@@ -83,7 +83,7 @@ test('E2E-DUP-AI-1 off by default; with the model on it reviews the open "possib
   const e = await person(request, { name: 'Dr. Lea Gross', employer: 'Klinik Süd' }); const f = await person(request, { name: 'Dr. Lea Gross' });
   expect(await open(request)).toHaveLength(3);
   expect((await call(request, 'POST', '/api/duplicates/ai-review', {})).status).toBe(409);                   // model off
-  await call(request, 'POST', '/api/settings', { use_llm: 1 });
+  await aiOn(request);
   const r = await call(request, 'POST', '/api/duplicates/ai-review', {}); expect(r.status).toBe(200); expect(r.json.reviewed).toHaveLength(3); expect(r.json.failed).toBe(0);
   const by = Object.fromEntries((await open(request)).map((p: any) => [p.a_id, p]));
   expect(by[a]).toMatchObject({ ai_verdict: 'same', verdict: 'possible' }); expect(by[c]).toMatchObject({ ai_verdict: 'different' }); expect(by[e]).toMatchObject({ ai_verdict: 'unsure' });
@@ -95,7 +95,7 @@ test('E2E-DUP-AI-1 off by default; with the model on it reviews the open "possib
 });
 
 test('E2E-DUP-AI-2 a nonsense answer is dropped, not stored; a single pair can be asked again; unknown pair is 404 @p2', async ({ request }) => {
-  await call(request, 'POST', '/api/settings', { use_llm: 1 });
+  await aiOn(request);
   await person(request, { name: 'Dr. Garbage Test', employer: 'X' }); await person(request, { name: 'Dr. Garbage Test', employer: 'Y' });
   const p = (await open(request))[0];
   const r = await call(request, 'POST', '/api/duplicates/ai-review', { id: p.id }); expect(r.json).toMatchObject({ reviewed: [], failed: 1 });
@@ -104,7 +104,7 @@ test('E2E-DUP-AI-2 a nonsense answer is dropped, not stored; a single pair can b
 });
 
 test('E2E-DUP-AI-3 only profile fields reach the model: no email, phone number or id @p1', async ({ request }) => {
-  await call(request, 'POST', '/api/settings', { use_llm: 1 });
+  await aiOn(request);
   await person(request, { name: 'Dr. Privat Person', employer: 'Klinik A', email: 'geheim.adresse@klinik.test', mobile: '0171 9998887' }); await person(request, { name: 'Dr. Privat Person', employer: 'Klinik A' });
   await call(request, 'POST', '/api/duplicates/ai-review', {});
   const log = await simLog(request, 'llm');

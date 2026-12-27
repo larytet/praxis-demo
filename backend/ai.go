@@ -12,34 +12,6 @@ import (
 	"time"
 )
 
-// ---- LLM (Anthropic Messages API; LLM_BASE points at the simulator in tests). Only the text needed for the task is sent, never names or contact data (NFR-15).
-
-func (ad *Adapters) llmComplete(ctx context.Context, task, system, user, ref string) (string, error) {
-	model := env("LLM_MODEL", "claude-haiku-5-5")
-	if v, ok := ad.app.setting("llm_model"); ok {
-		if s, ok := v.(string); ok && s != "" {
-			model = s
-		}
-	}
-	res, err := ad.do(ctx, "llm", ref, "POST", ad.base["llm"]+"/v1/messages", map[string]any{
-		"model": model, "max_tokens": 600, "system": "TASK:" + task + "\n" + system,
-		"messages": []map[string]any{{"role": "user", "content": user}}})
-	if err != nil {
-		return "", err
-	}
-	if res.Status != 200 {
-		return "", fmt.Errorf("llm http %d", res.Status)
-	}
-	if parts, ok := res.JSON["content"].([]any); ok && len(parts) > 0 {
-		if m, ok := parts[0].(map[string]any); ok {
-			if t, ok := m["text"].(string); ok {
-				return t, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("llm: no text in answer")
-}
-
 func jsonObject(s string, v any) error {
 	i, j := strings.Index(s, "{"), strings.LastIndex(s, "}")
 	if i < 0 || j < i {
@@ -190,8 +162,4 @@ func (a *App) suppressed(email, mobile string) bool {
 		}
 	}
 	return false
-}
-
-func (a *App) llmAvailable() bool {
-	return a.cred("ANTHROPIC_API_KEY", "") != "" || env("LLM_BASE", "") != ""
 }

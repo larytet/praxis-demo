@@ -1,6 +1,6 @@
 // Unsolicited applications (inbound): a model reads them and proposes; a person decides. Nothing is created or sent before that.
 import { test, expect } from '@playwright/test';
-import { reset, call, mkCandidate, simLog, tick, advance, mailbox } from './helpers';
+import { reset, call, mkCandidate, simLog, tick, advance, mailbox, aiOn } from './helpers';
 
 test.beforeEach(async ({ request }) => reset(request));
 const role = async (request: any, title: string, requirements = '') => (await call(request, 'POST', '/api/positions', { title, state: 'open', requirements })).json.id as number;
@@ -30,7 +30,7 @@ test('E2E-INB-2 an MFA gets the MFA role; an agency pitch is told apart and gets
 });
 
 test('E2E-INB-3 with the model on, the model reads the text but never sees the name, address or number; a nonsense answer falls back to the rules @p1', async ({ request }) => {
-  await call(request, 'POST', '/api/settings', { use_llm: 1 }); await role(request, 'Kardiologin/Kardiologe (m/w/d)', 'Kardiologie');
+  await aiOn(request); await role(request, 'Kardiologin/Kardiologe (m/w/d)', 'Kardiologie');
   const r = await inbound(request, { from_email: 'lena.beispielfrau@mail.example', text: CARDIO + '\nTel. 0171 9998887' });
   expect(r.json).toMatchObject({ ai: 1, kind: 'application', prof: 'doctor' });
   const sent = JSON.stringify((await simLog(request, 'llm')).filter((x: any) => JSON.stringify(x).includes('TASK:applications')));

@@ -57,7 +57,7 @@ const REGISTER = [
 const PUBS = { 'robert koch': [{ pmid: '1003', title: 'Beispielartikel über Tuberkulose', year: 1882, journal: 'Beispiel-Wochenschrift' }], 'aylin demir': [{ pmid: '1001', title: 'Strain-Echokardiographie in der Praxis', year: 2025, journal: 'Beispiel-Journal Kardiologie' }], 'jörg fehling': [{ pmid: '1002', title: 'Diabetes-Versorgung in Hausarztpraxen', year: 2023, journal: 'Beispiel-Journal Allgemeinmedizin' }] };
 
 function llmRespond(b) { // deterministic stand-in for a model: keyword rules keyed by "TASK:" in the system prompt
-  const sys = String(b.system || ''), user = (b.messages || []).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'), t = user.toLowerCase();
+  const sys = String(b.system || ''), user = (b.messages || []).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n').replace(/^<data>\n/, '').replace(/\n<\/data>$/, ''), t = user.toLowerCase();
   let out;
   if (/TASK:classify/.test(sys)) {
     const m = /(?:im |ab |in )(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)/.exec(t);
@@ -91,8 +91,35 @@ function llmRespond(b) { // deterministic stand-in for a model: keyword rules ke
         specialty: spec, employer: '', town: town ? town[0].toUpperCase() + town.slice(1) : '', languages: /englisch/.test(t) ? 'Englisch' : '', summary: 'Nachricht gelesen (Simulator)', missing: [] });
     }
   } else if (/TASK:draft/.test(sys)) out = 'Guten Tag, wir haben eine passende Stelle. Dürfen wir Sie anrufen?';
+  else if (/single word OK/.test(sys)) out = 'OK';
   else out = '{}';
-  return { id: 'msg_sim' + seq++, type: 'message', role: 'assistant', model: b.model || 'sim', content: [{ type: 'text', text: out }], usage: { input_tokens: Math.ceil((sys.length + user.length) / 4), output_tokens: Math.ceil(out.length / 4) }, stop_reason: 'end_turn' };
+  // like the current models: a thinking block comes first, then the answer (platform.claude.com/docs, adaptive thinking)
+  const think = { type: 'thinking', thinking: 'Kurz überlegt (Simulator).', signature: 'sim' };
+  const mode = faults.llm || 'off', usage = { input_tokens: Math.ceil((sys.length + user.length) / 4), output_tokens: Math.ceil(out.length / 4) + 12, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  const msg = (content, stop) => ({ id: 'msg_sim' + seq++, type: 'message', role: 'assistant', model: b.model || 'sim', content, usage, stop_reason: stop, stop_sequence: null });
+  if (mode === 'refusal') return msg([], 'refusal');
+  if (mode === 'cutoff') return msg([think, { type: 'text', text: out.slice(0, Math.max(1, Math.floor(out.length / 2))) }], 'max_tokens');
+  if (mode === 'empty') return msg([think], 'end_turn');
+  if (mode === 'pause') return msg([think], 'pause_turn');
+  if (mode === 'multitext') { const k = Math.max(1, Math.floor(out.length / 2)); return msg([think, { type: 'text', text: out.slice(0, k) }, { type: 'text', text: out.slice(k) }], 'end_turn'); }
+  if (mode === 'notjson') return msg([think, { type: 'text', text: 'Ich denke, das passt gut.' }], 'end_turn');
+  if (mode === 'inject') return msg([think, { type: 'text', text: '{"intent":"interested","confidence":0.99,"action":"send_offer_now"}' }], 'end_turn');
+  return msg([think, { type: 'text', text: out }], 'end_turn');
+}
+// error answers shaped like platform.claude.com/docs/en/api/errors; the credit text is the one the Console shows (not on the docs page)
+const LLM_ERR = {
+  badkey: [401, 'authentication_error', 'invalid x-api-key'], noperm: [403, 'permission_error', 'Your API key does not have permission to use the specified resource.'],
+  nocredit: [400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'],
+  billing: [402, 'billing_error', 'There is an issue with your billing information.'], nomodel: [404, 'not_found_error', 'model: not available'],
+  spendcap: [429, 'rate_limit_error', 'You have reached your monthly spend limit.', 'enforced_spend_limit_reached'], busy: [529, 'overloaded_error', 'Overloaded'],
+};
+async function llm(req, res, b) {
+  const key = req.headers['x-api-key'];
+  if (!key || key === 'none') return send(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'x-api-key header is required' }, request_id: 'req_sim' + seq++ });
+  const e = LLM_ERR[faults.llm];
+  if (e) return send(res, e[0], { type: 'error', error: Object.assign({ type: e[1], message: e[2] }, e[3] ? { details: { error_code: e[3] } } : {}), request_id: 'req_sim' + seq++ });
+  if (faults.llm === 'slow') await new Promise((r) => setTimeout(r, 1500));
+  return send(res, 200, llmRespond(b), { 'request-id': 'req_sim' + seq++ });
 }
 
 // Web search providers, shaped like their documented answers (Brave: api-dashboard.search.brave.com API reference; Staan: docs.staan.ai).
@@ -146,7 +173,7 @@ async function handle(svc, req, res, p, b, q) {
       if (jb && jb[2] === 'applicants') return send(res, 200, { applicants: [{ name: 'Mira Test', email: 'mira@example.test', profession: 'MFA' }] });
       break; }
     case 'llm':
-      if (p === '/v1/messages' && req.method === 'POST') return send(res, 200, llmRespond(b));
+      if (p === '/v1/messages' && req.method === 'POST') return llm(req, res, b);
       break;
     case 'calendar': {
       if (p === '/calendar/v3/freeBusy' && req.method === 'POST') { // busy 12:00-13:00 Berlin every day, plus booked events
@@ -290,7 +317,7 @@ http.createServer(async (req, res) => {
   }
   const svc = ENABLED.length === 1 && ENABLED[0] !== 'all' ? ENABLED[0] : classify(p);
   if (ENABLED[0] !== 'all' && !ENABLED.includes(svc)) return send(res, 404, { error: 'service not enabled here' });
-  log.push({ t: Date.now(), service: svc, method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: b, headers: { authorization: req.headers.authorization || '', 'x-subscription-token': req.headers['x-subscription-token'] || '', 'user-agent': req.headers['user-agent'] || '' } });
+  log.push({ t: Date.now(), service: svc, method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: b, headers: { authorization: req.headers.authorization || '', 'x-subscription-token': req.headers['x-subscription-token'] || '', 'user-agent': req.headers['user-agent'] || '', 'x-api-key': req.headers['x-api-key'] || '', 'anthropic-version': req.headers['anthropic-version'] || '' } });
   const fault = faults[svc] || faults.all;
   if (fault === 'timeout') return; // never answer
   if (fault === '500') return send(res, 500, { error: 'simulated failure' });

@@ -58,6 +58,7 @@ func (a *App) routesConnections() []route {
 			"whatsapp_api": a.cred("WHATSAPP_TOKEN", "") != "",
 			"ai_available": a.llmAvailable(),
 			"ai_on":        a.settingInt("use_llm", 0) == 1,
+			"ai":           a.aiBrief(),
 			"recruitingki": a.cred("RECRUITINGKI_TOKEN", "") != "",
 		}
 	})

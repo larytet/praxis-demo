@@ -142,7 +142,15 @@ CREATE UNIQUE INDEX inbound_ext ON inbound(source, ext_id) WHERE ext_id IS NOT N
 -- 20: corrections a person makes to an unsolicited application; the original columns of inbound are never changed by an edit
 CREATE TABLE inbound_fix (inbound_id INTEGER NOT NULL REFERENCES inbound(id) ON DELETE CASCADE, field TEXT NOT NULL, value TEXT NOT NULL,
   fixed_by TEXT, fixed_at TEXT, PRIMARY KEY (inbound_id, field));
+`, `
+-- 21: what an AI request cost as the provider counts it (AI-3): one settlement per usage row, written after the answer; usage stays append-only
+CREATE TABLE usage_settle (usage_id INTEGER PRIMARY KEY REFERENCES usage(id), qty REAL NOT NULL, cents REAL NOT NULL, created_at TEXT);
+CREATE TRIGGER usage_settle_no_update BEFORE UPDATE ON usage_settle BEGIN SELECT RAISE(ABORT,'usage_settle is append only'); END;
+CREATE TRIGGER usage_settle_no_delete BEFORE DELETE ON usage_settle BEGIN SELECT RAISE(ABORT,'usage_settle is append only'); END;
 `}
+
+// usageCents: a usage row's cost: the settled amount where there is one (AI), else the reservation's estimate.
+const usageCents = "COALESCE((SELECT s.cents FROM usage_settle s WHERE s.usage_id=u.id), u.est_cents)"
 
 const schemaVersion = 1
 

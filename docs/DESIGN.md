@@ -217,3 +217,7 @@ golang.org/x/image.
 ### Keyboard, focus and redraws in the live app (UI-10, UI-11)
 
 The page is redrawn as a whole (innerHTML) on every change and every background refresh. One wrapper around `RM.render` (app/backend2.js) keeps what a person is doing across a redraw: typed text where the redraw draws the same value as before, the cursor, the focus (by id or by data-* attributes), and opened or closed `<details id>`. A successful write from a box (BE.api records the box) lets that box's fields start from what is drawn. Esc has one handler (`BE.escape`, capture phase) that closes the topmost thing only. Header and eye icons are inline SVG in currentColor (`RM.ICON`). The click crawl (UIU-6) and the action coverage check (UIU-7) keep every live control tested or listed with a reason in `e2e/tests/app/features.ts`.
+
+### The AI (Claude) (AI-1..AI-6)
+
+`backend/llm.go` is the only place that talks to the Messages API. One request: reserve the highest possible cost under `reserveMu` (the same lock as the limit check), send with the key in `x-api-key` only, read every text block, map every stop reason and error answer to a code, then settle the cost from the answer's usage in `usage_settle` (insert-only; `usage` itself stays append-only, so the reservation row is never changed). Sums of spending read the settled cost where there is one (`usageCents`). Tasks call `llmComplete`, which wraps applicant text in `<data>` markers apart from the instructions; any error makes the caller use the rules. Prices live in one dated table (`aiModels`).

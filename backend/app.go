@@ -187,11 +187,11 @@ type price struct {
 	cents float64
 }
 
-var prices = map[string]price{"google": {"query", 0.5}, "brave": {"query", 0.5}, "staan": {"query", 0.2}, "whatsapp": {"message", 6}, "meta": {"call", 0}, "linkedin": {"call", 0}, "jobboards": {"call", 0}, "llm": {"ktoken", 0.3}, "email": {"message", 0}, "calendar": {"call", 0}, "vault": {"call", 0}, "registers": {"call", 0}, "publications": {"call", 0}, "emailfinder": {"call", 3}, "phonedir": {"call", 1}, "recruitingki": {"call", 0}}
+var prices = map[string]price{"google": {"query", 0.5}, "brave": {"query", 0.5}, "staan": {"query", 0.2}, "whatsapp": {"message", 6}, "meta": {"call", 0}, "linkedin": {"call", 0}, "jobboards": {"call", 0}, "llm": {"call", 0}, "email": {"message", 0}, "calendar": {"call", 0}, "vault": {"call", 0}, "registers": {"call", 0}, "publications": {"call", 0}, "emailfinder": {"call", 3}, "phonedir": {"call", 1}, "recruitingki": {"call", 0}}
 
 func (a *App) month() string { return a.clock.ISO()[:7] }
 func (a *App) spent(integration string) float64 {
-	r := a.one("SELECT COALESCE(SUM(est_cents),0) s FROM usage WHERE integration=? AND month=?", integration, a.month())
+	r := a.one("SELECT COALESCE(SUM("+usageCents+"),0) s FROM usage u WHERE u.integration=? AND u.month=?", integration, a.month())
 	switch v := r["s"].(type) {
 	case float64:
 		return v

@@ -98,7 +98,7 @@ func (a *App) routesExt3() []route {
 
 	add("GET", "/api/usage.csv", ANY, func(r *Req) any {
 		month := r.Q.Get("month")
-		q := `SELECT u.id, u.integration, u.unit, u.qty, u.est_cents, u.ref, u.month, u.created_at,
+		q := `SELECT u.id, u.integration, u.unit, u.qty, u.est_cents, ` + usageCents + ` AS cents, u.ref, u.month, u.created_at,
 			COALESCE((SELECT e.state FROM usage_event e WHERE e.usage_id=u.id ORDER BY e.id DESC LIMIT 1),'') AS state FROM usage u`
 		var rows []Row
 		if month != "" {
@@ -107,9 +107,9 @@ func (a *App) routesExt3() []route {
 			rows = a.all(q + " ORDER BY u.id")
 		}
 		var b strings.Builder
-		b.WriteString("id,integration,unit,qty,est_cents,ref,month,created_at,state\n")
+		b.WriteString("id,integration,unit,qty,est_cents,cents,ref,month,created_at,state\n")
 		for _, x := range rows {
-			fmt.Fprintf(&b, "%d,%s,%s,%v,%v,%s,%s,%s,%s\n", num(x, "id"), csvCell(str(x, "integration")), csvCell(str(x, "unit")), x["qty"], x["est_cents"], csvCell(str(x, "ref")), csvCell(str(x, "month")), csvCell(str(x, "created_at")), csvCell(str(x, "state")))
+			fmt.Fprintf(&b, "%d,%s,%s,%v,%v,%v,%s,%s,%s,%s\n", num(x, "id"), csvCell(str(x, "integration")), csvCell(str(x, "unit")), x["qty"], x["est_cents"], x["cents"], csvCell(str(x, "ref")), csvCell(str(x, "month")), csvCell(str(x, "created_at")), csvCell(str(x, "state")))
 		}
 		return &Raw{Type: "text/csv; charset=utf-8", Name: "usage.csv", Body: b.String()}
 	})
@@ -122,7 +122,7 @@ func (a *App) routesExt3() []route {
 			bad(400, "integration, month (YYYY-MM) and cents are required")
 		}
 		est := 0.0
-		if x := a.one("SELECT COALESCE(SUM(est_cents),0) s FROM usage WHERE integration=? AND month=?", integ, month); x != nil {
+		if x := a.one("SELECT COALESCE(SUM("+usageCents+"),0) s FROM usage u WHERE u.integration=? AND u.month=?", integ, month); x != nil {
 			switch v := x["s"].(type) {
 			case float64:
 				est = v

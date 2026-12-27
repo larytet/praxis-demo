@@ -59,3 +59,10 @@ export const simFault = (request: APIRequestContext, service: string, mode: stri
 
 // Owner trusts the model for replies (rule kind classify, level 4) so a confident class is applied at once. Without it a person confirms.
 export const trustReplies = async (request: APIRequestContext) => { for (const prof of ['mfa', 'doctor']) await call(request, 'POST', '/api/rules', { kind: 'classify', prof, level: 4 }); };
+
+// AI-1: the AI needs a key entered in Settings (the test stack has none in its configuration); a made-up key for the simulator
+export const AI_KEY = 'sk-ant-sim-0000-test-key-9f3a';
+export async function aiOn(request: APIRequestContext) {
+  expect((await call(request, 'PUT', '/api/secrets/ANTHROPIC_API_KEY', { value: AI_KEY })).status).toBe(200);
+  expect((await call(request, 'POST', '/api/settings', { use_llm: 1 })).status).toBe(200);
+}

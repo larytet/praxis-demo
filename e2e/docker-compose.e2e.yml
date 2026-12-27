@@ -55,7 +55,7 @@ services:
       LINKEDIN_BASE: http://sim:9000
       JOBBOARDS_BASE: http://sim:9000
       LLM_BASE: http://sim:9000
-      ANTHROPIC_API_KEY: sim-key
+      AI_TIMEOUT_MS: "3000"   # the AI's time limit (60 s live), short so a never-answering simulator fails fast; the key is entered in Settings by the tests (AI-1)
       CALENDAR_BASE: http://sim:9000
       VAULT_BASE: http://sim:9000
       REGISTERS_BASE: http://sim:9000

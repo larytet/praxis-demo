@@ -1,7 +1,7 @@
 // Phase C: the backend-connected UI (app/) against the real backend, simulators and GreenMail.
 import { test, expect, Page } from '@playwright/test';
 import { LOGO_WIDE, LOGO_SQUARE } from '../backend/logos';
-import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog, simBase } from '../backend/helpers';
+import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog, simBase, aiOn, AI_KEY } from '../backend/helpers';
 
 const URL = '/app/';
 const go = async (page: Page, v: string) => { await page.locator(`nav [data-v="${v}"]`).click(); await page.waitForLoadState('networkidle'); };   // wait for the refresh a page change starts, so it cannot redraw under a click
@@ -169,7 +169,7 @@ test('APP-13 simulated parts say so, and only they (UI-8): whole pages, the lowe
   await go(page, 'metrics'); expect(await page.evaluate(() => { const l = document.getElementById('live-metrics'), s = document.getElementById('sim-part'); return !!l && !!s && !!(l.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); })).toBe(true);   // the real card comes first
   for (const v of ['contact', 'replies', 'decisions', 'usage', 'roles']) { await go(page, v); await expect(page.locator('#main')).not.toContainText(/Simulated|Simuliert/); }
   await go(page, 'settings');
-  for (const [k, sim] of [['set-rki', false], ['set-practice', false], ['set-search', false], ['set-pub', false], ['set-theme', false], ['set-nets', true], ['set-ai', true], ['set-auto', true]] as [string, boolean][]) {
+  for (const [k, sim] of [['set-rki', false], ['set-practice', false], ['set-search', false], ['set-pub', false], ['set-theme', false], ['set-nets', true], ['set-ai', false], ['set-auto', true]] as [string, boolean][]) {
     await tab(page, 'settings', ({ 'set-pub': 'set-reg' } as any)[k] || k); const h2 = page.locator(`#${k} h2`).first();
     if (sim) await expect(h2.locator('.simtag')).toHaveText('Simulated'); else await expect(page.locator(`#${k} .simtag`)).toHaveCount(0);
   }
@@ -194,7 +194,7 @@ test('APP-15 sign out returns to the login @p2', async ({ page }) => {
 test.use({ timezoneId: 'UTC' });
 
 test('APP-16 role details are saved and matching lists scored candidates with a source @p1', async ({ page, request }) => {
-  await call(request, 'POST', '/api/settings', { use_llm: 1 });
+  await aiOn(request);
   const pos = await mkPosition(request);
   await open(page); await go(page, 'roles');
   await page.locator(`#rp${pos}-specialty`).fill('Innere Medizin'); await page.locator(`#rp${pos}-hours`).fill('30 h');
@@ -249,6 +249,7 @@ test('APP-19 contracts: owner creates, signs and exports; the manager sees only 
 });
 
 test('APP-20 AI model switch is stored; only the owner can change it @p2', async ({ page, request }) => {
+  await call(request, 'PUT', '/api/secrets/ANTHROPIC_API_KEY', { value: AI_KEY });   // the switch needs a key (AI-1)
   await open(page); await go(page, 'decisions'); await tab(page, 'decisions', 'kill');
   await page.locator('input[data-c="bllm"]').check();
   await expect.poll(async () => (await call(request, 'GET', '/api/state')).json.use_llm).toBe(true);
@@ -1260,13 +1261,13 @@ test('APP-56 side panel (UI-8): What\'s new, Show me, Inner works; x and Esc clo
   const inner = page.locator('#inner-conn');
   await expect(inner.locator('tr[data-conn]')).toHaveCount(9);
   await expect(inner.locator('[data-conn="recruitingki"]')).toContainText('not connected');
-  await expect(inner.locator('[data-conn="ai"]')).toContainText(/connected|not connected/);
+  await expect(inner.locator('[data-conn="ai"]')).toContainText(/key stored|no key/);
   await expect(inner.locator('[data-conn="websearch"]')).toBeVisible();
   await expect(inner.locator('[data-conn="pub-pubmed"]')).toContainText(/on|off/);
   await expect(page.locator('#sidepanel')).not.toContainText(/simulated in the browser|is simulated/i);   // nothing real is called simulated there
   const conn = (await call(request, 'GET', '/api/connections')).json;
-  expect(Object.keys(conn).sort()).toEqual(['ai_available', 'ai_on', 'email_inbox', 'email_send', 'recruitingki', 'whatsapp_api']);
-  expect(JSON.stringify(conn)).not.toMatch(/greenmail|localhost|:\d{2,5}|key|secret/i);
+  expect(Object.keys(conn).sort()).toEqual(['ai', 'ai_available', 'ai_on', 'email_inbox', 'email_send', 'recruitingki', 'whatsapp_api']);
+  expect(JSON.stringify(conn)).not.toMatch(/greenmail|localhost|[a-z0-9.]:\d{2,5}|key|secret/i);   // no host:port (a JSON number after a key is not one)
   await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key-ui8' });
   expect((await call(request, 'GET', '/api/connections')).json.recruitingki).toBe(true);
   await expect(page.locator('#sidepanel')).not.toContainText('rki-test-key-ui8');

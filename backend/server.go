@@ -637,8 +637,8 @@ func (a *App) routes() []route {
 	// ---- usage, audit, alerts, exports
 	add("GET", "/api/usage", ANY, func(r *Req) any {
 		return Row{
-			"rows":           a.all("SELECT u.*, (SELECT state FROM usage_event e WHERE e.usage_id=u.id ORDER BY e.id DESC LIMIT 1) last_state FROM usage u"),
-			"by_integration": a.all("SELECT integration, COUNT(*) calls, ROUND(SUM(est_cents),2) cents FROM usage GROUP BY integration"),
+			"rows":           a.all("SELECT u.*, " + usageCents + " AS cents, (SELECT state FROM usage_event e WHERE e.usage_id=u.id ORDER BY e.id DESC LIMIT 1) last_state FROM usage u"),
+			"by_integration": a.all("SELECT u.integration, COUNT(*) calls, ROUND(SUM(" + usageCents + "),4) cents FROM usage u GROUP BY u.integration"),
 		}
 	})
 	add("GET", "/api/audit", ANY, func(r *Req) any { return a.all("SELECT * FROM audit_log") })
@@ -657,6 +657,7 @@ func (a *App) routes() []route {
 	rs = append(rs, a.routesAfter()...)
 	rs = append(rs, a.routesIntegrations()...)
 	rs = append(rs, a.routesWebSearch()...)
+	rs = append(rs, a.routesAI()...)
 	rs = append(rs, a.routesPool()...)
 	rs = append(rs, a.routesDup()...)
 	rs = append(rs, a.routesProfile()...)
@@ -703,7 +704,10 @@ type Server struct {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	t0 := time.Now()
 	send := func(code int, v any) {
+		// the time the server spent on the request, waiting for the one database writer included (E2E-OPS-7 measures this)
+		w.Header().Set("server-timing", fmt.Sprintf("app;dur=%.1f", float64(time.Since(t0).Microseconds())/1000))
 		w.Header().Set("content-type", "application/json")
 		w.Header().Set("x-content-type-options", "nosniff")
 		w.WriteHeader(code)

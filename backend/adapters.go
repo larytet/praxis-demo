@@ -76,10 +76,6 @@ func (ad *Adapters) doH(ctx context.Context, integration, ref, method, u string,
 			} else {
 				req.Header.Set("authorization", "Bearer "+ad.app.cred(strings.ToUpper(integration)+"_TOKEN", "none"))
 			}
-			if integration == "llm" { // Anthropic Messages API
-				req.Header.Set("x-api-key", ad.app.cred("ANTHROPIC_API_KEY", "none"))
-				req.Header.Set("anthropic-version", "2023-06-01")
-			}
 			r, err := ad.hc.Do(req)
 			if err != nil {
 				return nil, err

@@ -194,7 +194,7 @@ RM.V.decisions = function () {
   var kill = '<div class="card" id="kill"><div class="row" style="justify-content:space-between"><div><b>' + L('Notausschalter', 'Kill switch') + '</b><div class="small muted">' + L('Alle Regeln aus, alles wieder manuell.', 'All rules off, everything manual again.') + '</div></div><label class="row"><input type="checkbox" class="switch" data-c="bkill"' + (D.state.kill ? ' checked' : '') + ' aria-label="kill switch"> ' + (D.state.kill ? U.tag(L('alles manuell', 'all manual'), 'bad') : U.tag(L('Regeln aktiv', 'rules active'), 'ok')) + '</label></div>' +
     '<p class="small muted">' + L('Angemeldet als ', 'Signed in as ') + h(D.state.user.name) + ' (' + h(D.state.user.role) + '). ' + L('Regeln und Vorschläge annehmen darf nur der Inhaber.', 'Only the owner may accept suggestions and change rules.') + ' ' + U.btn(L('Abmelden', 'Sign out'), 'blogout', null, 'sm') + '</p>' +
     '<div class="row"><label class="row"><input type="checkbox" class="switch" data-c="bllm"' + (D.state.use_llm ? ' checked' : '') + (D.state.llm_available && isOwner() ? '' : ' disabled') + ' aria-label="ai model"> <b>' + L('KI-Modell für Antworten und Bewertung', 'AI model for replies and scoring') + '</b></label>' +
-    '<span class="small muted">' + (D.state.llm_available ? L('Jede Einordnung bleibt ein Vorschlag. Fällt das Modell aus, gelten die eingebauten Regeln.', 'Every class stays a proposal. If the model fails, the built-in rules apply.') : L('Kein Schlüssel eingerichtet (ANTHROPIC_API_KEY).', 'No key configured (ANTHROPIC_API_KEY).')) + '</span></div>' + BE.apCard(D) + '</div>';
+    '<span class="small muted">' + (D.state.llm_available ? L('Jede Einordnung bleibt ein Vorschlag. Fällt das Modell aus, gelten die eingebauten Regeln.', 'Every class stays a proposal. If the model fails, the built-in rules apply.') : L('Kein Schlüssel: Einstellungen → KI.', 'No key: Settings → AI.')) + '</span></div>' + BE.apCard(D) + '</div>';
   var sug = '<div class="card" id="suggestions"><h2>' + L('Vorschläge', 'Suggestions') + ' (' + sg.length + ')</h2>' + (sg.length ? sg.map(function (s) {
     var off = /^switch_off/.test(s.kind);
     return '<div class="card" style="background:var(--panel2)"><b>' + (off ? L('Regel ausschalten?', 'Switch the rule off?') : L('Muster erkannt: ', 'Pattern found: ')) + '<code>' + h(s.kind) + ' / ' + h(s.prof) + '</code></b> ' + U.tag(s.evidence + '×', 'info') +
@@ -308,7 +308,7 @@ var simPart = function () { return '<div class="note" id="sim-part">' + L('Ab hi
 ['search', 'metrics'].forEach(function (v) {
   var f = RM.V[v]; if (!f) return; RM.V[v] = function () { return simPart() + f.apply(this, arguments); };
 });
-BE.SIM_CARDS = ['set-reg', 'set-nets', 'set-google', 'set-mcp', 'set-ai', 'set-tune', 'set-auto', 'set-timers'];
+BE.SIM_CARDS = ['set-reg', 'set-nets', 'set-google', 'set-mcp', 'set-tune', 'set-auto', 'set-timers'];
 var setF = RM.V.settings;
 if (setF) RM.V.settings = function () {
   var out = setF.apply(this, arguments);

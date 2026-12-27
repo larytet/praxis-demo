@@ -1,10 +1,10 @@
 // Backend features added to close gaps: model (classify, score), matching, register check, publications, calendar, vault, suppression list.
 import { test, expect } from '@playwright/test';
-import { API, simFault, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, simLog, trustReplies } from './helpers';
+import { API, simFault, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, simLog, trustReplies, aiOn, AI_KEY } from './helpers';
 
 test.beforeEach(async ({ request }) => reset(request));
 const fault = simFault;
-const llmOn = (request: any) => call(request, 'POST', '/api/settings', { use_llm: 1 });
+const llmOn = aiOn;
 
 // ---------------------------------------------------------------- model
 test('E2E-LLM-1 a reply is classified by the model; only the reply text is sent @p1', async ({ request }) => {
@@ -15,7 +15,7 @@ test('E2E-LLM-1 a reply is classified by the model; only the reply text is sent 
   expect(r.json.intent).toBe('interested');
   const log = await simLog(request, 'llm'); expect(log).toHaveLength(1);
   const sent = JSON.stringify(log[0].body); expect(sent).not.toContain('Geheimer'); expect(sent).not.toContain('geheim@example.test'); expect(sent).toContain('klingt gut');
-  expect(log[0].headers.authorization).toBeDefined();
+  expect(log[0].headers['x-api-key']).toBe(AI_KEY); expect(log[0].headers.authorization).toBe('');   // the key only in its own header (AI-4)
   expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('interested');
 });
 test('E2E-LLM-2 model down: classification falls back to the rules and the reply is not lost @p1', async ({ request }) => {
