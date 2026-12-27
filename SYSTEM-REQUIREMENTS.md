@@ -384,7 +384,7 @@ the engine suggests switching that rule off.
   - The dark version of a logo is a separate picture (same shapes, brighter
     colours). The lettering has at least 4.5:1 against the header of every
     dark theme. Pictures and the practice's name stay out of the repository.
-- AI-1 **The AI (Claude) is set up in Settings → "KI" / "AI".** [added, 28 Dec 2026]
+- AI-1 **The AI (Claude) is set up in Settings → "KI" / "AI".** [added, 27 Dec 2026]
   A real card (no "Simulated" tag; the mock's simulated AI card is not shown
   in the live app). The key field works like the other providers: owner only,
   stored encrypted, never shown again, a remove button, the eye (UI-11); a key
@@ -426,7 +426,7 @@ the engine suggests switching that rule off.
   replies (the reply text as it arrives, a signature included); scoring
   matches (title and snippet of the search result, often with a name, and the
   role); duplicates (name, profession, title, specialty, employer, town,
-  languages; no email or phone). [Known gap, 28 Dec 2026: replies, scoring
+  languages; no email or phone). [Known gap, 27 Dec 2026: replies, scoring
   and duplicates are not redacted like applications; to decide.]
 - AI-6 **Audit and state.** Key changes, setting changes and tests go into the
   audit without contents. "Inner works" shows key, on or off, model, requests
@@ -1115,7 +1115,7 @@ more frequent than outbound search. It is not confirmed with the owner.
     does not scroll sideways (the app header wraps).
   - The dismissed list has the same Source and Status columns, without
     sorting and filters.
-- INB-15 **Source as a logo.** [added, 28 Dec 2026] In the Source column of
+- INB-15 **Source as a logo.** [added, 27 Dec 2026] In the Source column of
   Replies (and of the dismissed list) recruiting.ki shows only its logo, no
   words; the logo keeps its link, its tooltip and an accessible name with the
   source and where it leads ("recruiting.ki – öffnet diese Person …", or the
@@ -1124,7 +1124,7 @@ more frequent than outbound search. It is not confirmed with the owner.
   goes by the source's name, both ways. The header stays on one line, also at
   phone width.
 - INB-16 **"Bewerbung von Hand eintragen" / "Add an application by hand".**
-  [added, 28 Dec 2026] The section on Replies where a person pastes an
+  [added, 27 Dec 2026] The section on Replies where a person pastes an
   application that came another way (formerly "Nachricht einfügen" / "Paste a
   message"). Its tooltip and screen-reader description: "Für Bewerbungen per
   E-Mail, WhatsApp, Post oder Website: Text einfügen, die App liest die Angaben

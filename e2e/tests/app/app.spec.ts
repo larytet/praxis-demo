@@ -1298,6 +1298,8 @@ test('APP-57 What\'s new (UI-9): newest first, dated, German and English, every 
   await open(page);
   const news = await page.evaluate(() => (window as any).RM.NEWS);
   expect(news.length).toBeGreaterThanOrEqual(8);
+  const today = new Date().toISOString().slice(0, 10);                                                        // no entry lies in the future
+  expect(news.filter((n: any) => n.d > today).map((n: any) => n.id + ' ' + n.d)).toEqual([]);
   const ids = new Set();
   for (const n of news) {
     expect(n.id).toMatch(NEWS_ID); expect(ids.has(n.id)).toBe(false); ids.add(n.id);
