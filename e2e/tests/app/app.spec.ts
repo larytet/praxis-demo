@@ -1171,3 +1171,52 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   const box = async (sel: string) => (await r('Testbewerberin Cleo').locator(sel).boundingBox())!;
   expect((await box('td.csrc')).y).toBeGreaterThan((await box('td:first-child')).y);                         // under the name
 });
+
+test('APP-55 publication sources (SRC-35): Settings shows the server\'s real state instead of "live in the mock"; switches act on the server; a test with a public name; the optional key; sources not built cannot be switched; a limit is shown as such; hits are "same name" until confirmed; DE/EN @p1', async ({ page, request }) => {
+  await open(page, OWNER, 'de'); await page.goto(URL + '#/settings/set-pub');
+  const card = page.locator('#set-pub'); await expect(card).toBeVisible();
+  await expect(card).not.toContainText('live im Mock');
+  await expect(card.locator('tr[data-pub="pubmed"]')).toContainText('an, noch nicht benutzt');
+  await expect(card.locator('tr[data-pub="crossref"]')).toContainText('noch nicht verfügbar');
+  await expect(card.locator('tr[data-pub="crossref"] input')).toBeDisabled();
+  // the test: a public name, the state follows
+  await card.locator('tr[data-pub="pubmed"] [data-a="bPubTest"]').click();
+  await expect(page.locator('#pub-test-pubmed')).toContainText('Test erfolgreich: 1 Treffer für „Robert Koch“');
+  await expect(card.locator('tr[data-pub="pubmed"]')).toContainText('zuletzt erfolgreich');
+  // the switch turns the source off on the server
+  await card.locator('#pub-on-openalex').uncheck();
+  await expect.poll(async () => ((await call(request, 'GET', '/api/pubsources')).json as any[]).find((x) => x.id === 'openalex').on).toBe(false);
+  await expect(card.locator('tr[data-pub="openalex"]')).toContainText('aus');
+  await card.locator('#pub-on-openalex').check();
+  await expect.poll(async () => ((await call(request, 'GET', '/api/pubsources')).json as any[]).find((x) => x.id === 'openalex').on).toBe(true);
+  // the optional key: saved, not shown again
+  await card.locator('#pub-key-openalex').fill('oa-ui-key-1234');
+  await card.locator('[data-a="bPubKey"]').click();
+  await expect(card.locator('tr[data-pub="openalex"]')).toContainText('Schlüssel gespeichert');
+  await expect(card.locator('#pub-key-openalex')).toHaveValue('');
+  expect(await page.content()).not.toContain('oa-ui-key-1234');
+  await expect(card.locator('[data-a="bPubTest"]')).toHaveCount(2);
+  // outside search: a limit is said as such; hits are marked "same name only"
+  await go(page, 'search');
+  const pool = page.locator('#live-pool');
+  await pool.locator('#bp-q').fill('zzlimit'); await pool.locator('[data-a="bExtSearch"]').click();
+  await expect(page.locator('#ext-pub-err')).toContainText('Limit des Dienstes erreicht');
+  await pool.locator('#bp-q').fill('Demir'); await pool.locator('[data-a="bExtSearch"]').click();
+  await expect(pool.locator('[data-uncertain]').first()).toHaveText('nur gleicher Name');
+  // a person's publications: uncertain until confirmed
+  await mkCandidate(request, { name: 'Prof. Dr. med. Robert Koch', prof: 'doctor' });
+  await go(page, 'contact'); await tab(page, 'contact', 'people');
+  const row = page.locator('#people tr', { hasText: 'Robert Koch' });
+  await row.locator('[data-a="bPubs"]').click();
+  await expect(row.locator('.pubrow')).toContainText('gleicher Name – nicht bestätigt');
+  await row.locator('[data-a="bPubOk"]').click();
+  await expect(row.locator('.pubrow')).toContainText('bestätigt'); await expect(row.locator('[data-a="bPubOk"]')).toHaveCount(0);
+  // English; a manager sees the state but cannot switch or test
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await page.goto(URL + '#/settings/set-pub');
+  await expect(card.locator('tr[data-pub="crossref"]')).toContainText('not available yet');
+  await expect(card.locator('tr[data-pub="pubmed"]')).toContainText('last success');
+  await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.goto(URL + '#/settings/set-pub'); await page.reload();
+  await expect(card).toBeVisible(); await expect(card.locator('tr[data-pub="pubmed"]')).toContainText(/last success|zuletzt erfolgreich/);
+  await expect(card.locator('#pub-on-pubmed')).toBeDisabled(); await expect(card.locator('[data-a="bPubTest"]')).toHaveCount(0);
+});

@@ -82,7 +82,7 @@ Mail uses TLS: `SMTP_TLS=starttls|implicit`, `IMAP_TLS=1`, with `SMTP_USER/PASS`
 
 Webhooks from Meta and WhatsApp must carry a valid `X-Hub-Signature-256` when `APP_SECRET` is set. Provider keys can live in `.env` or be stored encrypted (AES-256-GCM under `MASTER_KEY`) with `PUT /api/secrets/NAME`; they are never returned by the API.
 
-Every provider base URL is an environment variable (`LLM_BASE`, `GOOGLE_BASE`, `CALENDAR_BASE`, `VAULT_BASE`, `REGISTERS_BASE`, `PUBLICATIONS_BASE`, …), so the same backend talks to a simulator or to the real service. When you have API keys, copy `e2e/.env.real.example` to `e2e/.env.real`, fill in what you have and run:
+Every provider base URL is an environment variable (`LLM_BASE`, `GOOGLE_BASE`, `CALENDAR_BASE`, `VAULT_BASE`, `REGISTERS_BASE`, `PUBMED_BASE` (or the older `PUBLICATIONS_BASE`), `OPENALEX_BASE`, …), so the same backend talks to a simulator or to the real service. When you have API keys, copy `e2e/.env.real.example` to `e2e/.env.real`, fill in what you have and run:
 
 ```sh
 cd e2e && set -a && . ./.env.real && set +a && ./run.sh real

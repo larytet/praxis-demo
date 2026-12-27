@@ -114,36 +114,6 @@ func (ad *Adapters) registerSearch(ctx context.Context, register, name string) (
 	return hits, nil
 }
 
-// ---- publications (PubMed E-utilities and OpenAlex): material for a personal first message
-
-func (ad *Adapters) pubSearch(ctx context.Context, name string) ([]map[string]any, error) {
-	res, err := ad.do(ctx, "publications", name, "GET", fmt.Sprintf("%s/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&term=%s", ad.base["publications"], url.QueryEscape(name+"[Author]")), nil)
-	if err != nil {
-		return nil, err
-	}
-	sr, _ := res.JSON["esearchresult"].(map[string]any)
-	ids, _ := sr["idlist"].([]any)
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	var idl []string
-	for _, i := range ids {
-		idl = append(idl, fmt.Sprint(i))
-	}
-	sum, err := ad.do(ctx, "publications", name, "GET", fmt.Sprintf("%s/entrez/eutils/esummary.fcgi?db=pubmed&retmode=json&id=%s", ad.base["publications"], strings.Join(idl, ",")), nil)
-	if err != nil {
-		return nil, err
-	}
-	var out []map[string]any
-	rm, _ := sum.JSON["result"].(map[string]any)
-	for _, i := range idl {
-		if m, ok := rm[i].(map[string]any); ok {
-			out = append(out, map[string]any{"pmid": i, "title": m["title"], "year": m["pubdate"], "journal": m["source"]})
-		}
-	}
-	return out, nil
-}
-
 // ---- calendar (Google Calendar API shape)
 
 func (ad *Adapters) calBusy(ctx context.Context, from, to string) ([]map[string]string, error) {
@@ -224,18 +194,4 @@ func (a *App) suppressed(email, mobile string) bool {
 
 func (a *App) llmAvailable() bool {
 	return a.cred("ANTHROPIC_API_KEY", "") != "" || env("LLM_BASE", "") != ""
-}
-
-// authorSearch: people in a publication database (OpenAlex authors) with their last known institution (SRC-22). Doctors only.
-func (ad *Adapters) authorSearch(ctx context.Context, q string) ([]map[string]any, error) {
-	res, err := ad.do(ctx, "publications", q, "GET", fmt.Sprintf("%s/openalex/authors?search=%s", ad.base["publications"], url.QueryEscape(q)), nil)
-	if err != nil {
-		return nil, err
-	}
-	var out []map[string]any
-	for _, r := range list(res.JSON["results"]) {
-		inst, _ := r["last_known_institution"].(map[string]any)
-		out = append(out, map[string]any{"name": r["display_name"], "orcid": r["orcid"], "employer": inst["display_name"]})
-	}
-	return out, nil
 }

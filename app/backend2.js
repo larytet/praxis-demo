@@ -171,8 +171,9 @@ BE.poolCard = function () {
   if (P.ext) {
     c += '<h3 style="margin-top:12px">' + L('Außerhalb des Pools (nichts gespeichert, bis Sie es hinzufügen)', 'Outside the pool (nothing is saved until you add it)') + '</h3><p class="small">' + P.ext.sources.map(function (s) { return U.tag(srcLabel(s) + ': ' + (s.status === 'ok' ? s.count : s.status), s.status === 'ok' ? 'ok' : ''); }).join(' ') + ' ' + U.tag(L('Kosten ', 'Cost ') + P.ext.estimated_cents + ' ct', '') + '</p>' +
       P.ext.sources.filter(function (s) { return BE.SEARCH_MSG[s.status]; }).map(function (s) { return '<div class="note warn small" id="ext-web-err" role="status">' + h(srcLabel(s) + ': ' + BE.searchMsg(s.status)) + '</div>'; }).join('') +
+      P.ext.sources.filter(function (s) { return s.source === 'publications' && BE.PUB_MSG[s.status]; }).map(function (s) { return '<div class="note warn small" id="ext-pub-err" role="status">' + h(L('Publikationen: ', 'Publications: ') + BE.pubMsg(s.status, s.error)) + '</div>'; }).join('') +
       (P.ext.results.length ? '<table><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Gefunden in', 'Found in') + '</th><th></th></tr></thead><tbody>' + P.ext.results.map(function (x, i) {
-        return '<tr><td>' + h(x.name) + (x.employer ? '<div class="small muted">' + h(x.employer) + '</div>' : '') + '</td><td>' + x.badges.map(function (b) { return U.tag(b, 'info'); }).join(' ') + '</td><td>' + (x.in_pool ? U.tag(L('schon im Pool', 'already in pool'), '') : U.btn(L('Zum Pool hinzufügen', 'Add to pool'), 'bExtAdd', { i: i }, 'sm')) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine externen Treffer.', 'No outside matches.') + '</p>');
+        return '<tr><td>' + h(x.name) + (x.employer ? '<div class="small muted">' + h(x.employer) + '</div>' : '') + '</td><td>' + x.badges.map(function (b) { return U.tag(b, 'info'); }).join(' ') + (x.uncertain ? ' <span class="tag warn" data-uncertain="1" tabindex="0" title="' + h(L('Nur der gleiche Name wurde gefunden. Vor dem Hinzufügen prüfen, ob es dieselbe Person ist.', 'Only the same name was found. Check that it is the same person before adding.')) + '">' + L('nur gleicher Name', 'same name only') + '</span>' : '') + '</td><td>' + (x.in_pool ? U.tag(L('schon im Pool', 'already in pool'), '') : U.btn(L('Zum Pool hinzufügen', 'Add to pool'), 'bExtAdd', { i: i }, 'sm')) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">' + L('Keine externen Treffer.', 'No outside matches.') + '</p>');
   }
   if (P.info && P.info.length) c += '<h3 style="margin-top:12px">' + L('Informationspflicht offen', 'Information duty open') + ' (' + P.info.length + ')</h3><table><tbody>' + P.info.map(function (x) {
     return '<tr><td>' + h(x.name) + '</td><td>' + U.tag(x.overdue ? L('überfällig', 'overdue') : x.days_left + ' ' + L('Tage', 'days'), x.overdue ? 'bad' : 'warn') + '</td><td>' + U.btn(L('Information erteilt', 'Information given'), 'bInfoGiven', { id: x.id }, 'sm ghost') + '</td></tr>'; }).join('') + '</tbody></table>';
@@ -725,6 +726,53 @@ RM.ACT.bWsLimits = function (el) {
   if (!Object.keys(body).length) return RM.toast('warn', L('Bitte ein Limit oder ein Budget eintragen', 'Please enter a limit or a budget'));
   wsRefresh(BE.api('POST', '/api/settings', body), L('Gespeichert', 'Saved'));
 };
+/* ---------- publication sources (Settings, replaces the mock's list; spec SRC-35): the server's real state of PubMed and OpenAlex, a
+   switch that turns a source on or off on the server (owner), a test with a well-known public name, and the optional OpenAlex key
+   (stored encrypted, never shown again). Sources that are not built say so and have no working switch. */
+BE.pubSrc = null; BE.pubTest = {};
+var pubLoad = function () {
+  if (!BE.token || BE.pubSrc || BE.pubLoading) return; BE.pubLoading = true;
+  BE.api('GET', '/api/pubsources').then(function (r) { BE.pubSrc = r; BE.pubLoading = false; RM.render(); }).catch(function () { BE.pubLoading = false; BE.pubSrc = []; });
+};
+BE.PUB_MSG = { off: ['In den Einstellungen ausgeschaltet.', 'Switched off in Settings.'], limit_reached: ['Limit des Dienstes erreicht. Später erneut versuchen; bei OpenAlex hilft ein eigener kostenloser Schlüssel.', 'The service\'s limit is reached. Try again later; for OpenAlex a free key of your own helps.'],
+  budget: ['Das eigene Budget für Publikationen ist aufgebraucht.', 'The own budget for publications is used up.'], timeout: ['Keine Antwort in der Zeit.', 'No answer in time.'], unreachable: ['Dienst nicht erreichbar.', 'The service cannot be reached.'],
+  http_error: ['Der Dienst hat einen Fehler gemeldet.', 'The service reported an error.'], bad_answer: ['Unerwartete Antwort des Dienstes.', 'Unexpected answer from the service.'], error: ['Fehler.', 'Error.'] };
+BE.pubMsg = function (code, detail) { var m = BE.PUB_MSG[code] || BE.PUB_MSG.error; return L(m[0], m[1]) + (detail && code !== 'off' ? ' (' + detail + ')' : ''); };
+var PUB_INFO = {
+  pubmed: function () { return L('Artikel einer Ärztin oder eines Arztes, für eine persönliche erste Nachricht. Kein Schlüssel nötig; höchstens 3 Anfragen pro Sekunde (NCBI-Regel), die Engine hält Abstand. Titel wie „Dr. med.“ werden vor der Suche entfernt.', 'A doctor\'s articles, for a personal first message. No key needed; at most 3 requests a second (NCBI rule), the engine keeps a gap. Titles such as "Dr. med." are removed before the search.'); },
+  openalex: function () { return L('Autorinnen und Autoren mit ihrer aktuellen Einrichtung, für „Auch außerhalb suchen“. Ohne Schlüssel teilen sich alle Nutzer einer IP-Adresse ein kleines Tagesbudget (0,10 $, etwa 100 Suchen); ein kostenloser eigener Schlüssel gibt 1 $ am Tag. Schlüssel: openalex.org → Konto → API-Schlüssel.', 'Authors with their current institution, for "Search outside too". Without a key all users of one IP address share a small daily budget ($0.10, about 100 searches); a free key of your own gives $1 a day. Key: openalex.org → account → API key.'); }
+};
+BE.pubCard = function () {
+  pubLoad(); var own = isOwner(BE.data), dis = own ? '' : ' disabled';
+  var rows = (BE.pubSrc || []).map(function (p) {
+    if (!p.built) return '<tr data-pub="' + h(p.id) + '"><td><input type="checkbox" class="switch" disabled aria-label="' + h(p.name) + '"></td><td>' + h(p.name) + '</td><td colspan="2">' + U.tag(L('noch nicht verfügbar', 'not available yet'), '') + '</td></tr>';
+    var s = p.state, t = BE.pubTest[p.id];
+    var st = !p.on ? U.tag(L('aus', 'off'), '') : !s ? U.tag(L('an, noch nicht benutzt', 'on, not used yet'), 'info')
+      : s.ok ? U.tag(L('zuletzt erfolgreich: ', 'last success: ') + RM.fmtDT(s.at), 'ok') : U.tag(L('Fehler am ', 'error at ') + RM.fmtDT(s.at), 'bad') + ' <span class="small">' + h(BE.pubMsg(s.code, s.error)) + '</span>';
+    return '<tr data-pub="' + h(p.id) + '"><td><input type="checkbox" class="switch" id="pub-on-' + h(p.id) + '" data-c="bPubOn" data-id="' + h(p.id) + '"' + (p.on ? ' checked' : '') + dis + ' aria-label="' + h(p.name + ' ' + L('an', 'on')) + '"' + (own ? '' : ' title="' + h(L('Nur der Inhaber', 'Owner only')) + '"') + '></td>' +
+      '<td><b>' + h(p.name) + '</b> <a class="small" href="' + h(p.docs) + '" target="_blank" rel="noopener noreferrer">' + L('Dokumentation', 'Documentation') + '</a><div class="small muted">' + h(PUB_INFO[p.id] ? PUB_INFO[p.id]() : '') + '</div>' +
+      (p.id === 'openalex' ? '<div class="row" style="margin-top:4px;align-items:center">' + (p.key_set ? U.tag(L('Schlüssel gespeichert', 'Key stored') + (p.key_in_env ? ' ' + L('(aus der Server-Konfiguration)', '(from the server configuration)') : ''), 'ok') : U.tag(L('ohne Schlüssel', 'no key'), '')) +
+        '<input type="password" id="pub-key-openalex" autocomplete="off" aria-label="' + h(L('OpenAlex-Schlüssel (optional)', 'OpenAlex key (optional)')) + '" placeholder="' + h(L('Schlüssel (optional)', 'key (optional)')) + '" style="flex:1;min-width:10em"' + dis + '>' +
+        (own ? U.btn(L('Speichern', 'Save'), 'bPubKey', {}, 'sm') + (p.key_set && !p.key_in_env ? ' ' + U.btn(L('Schlüssel entfernen', 'Remove key'), 'bPubKeyDel', {}, 'sm danger') : '') : '') + '</div>' : '') +
+      (t ? '<div class="note ' + (t.ok ? 'ok' : 'warn') + ' small" role="status" id="pub-test-' + h(p.id) + '">' + h(t.ok ? L('Test erfolgreich: ', 'Test passed: ') + t.count + L(' Treffer für „Robert Koch“', ' results for "Robert Koch"') : BE.pubMsg(t.code, t.error)) + '</div>' : '') + '</td>' +
+      '<td>' + st + '</td><td>' + (own ? U.btn(L('Testen', 'Test'), 'bPubTest', { id: p.id }, 'sm') : '') + '</td></tr>';
+  }).join('');
+  return '<div class="card" id="set-pub"><h2>' + L('Publikationsquellen', 'Publication sources') + '</h2>' +
+    '<p class="small muted">' + L('Eine Suche läuft nur, wenn eine Person sie startet. Die Anfrage enthält nur den Namen (ohne Titel) und einen allgemeinen Programmnamen, keine Daten der Praxis. Ein Treffer heißt nur: gleicher Name. Er bleibt unsicher, bis eine Person ihn bestätigt.',
+      'A search runs only when a person starts it. The request holds only the name (without titles) and a generic client name, nothing about the practice. A hit only means: the same name. It stays uncertain until a person confirms it.') + '</p>' +
+    (BE.pubSrc ? '<table><tbody>' + rows + '</tbody></table>' : '<p class="small muted">' + L('Lädt …', 'Loading …') + '</p>') + (own ? '' : '<p class="small muted">' + L('Nur der Inhaber kann das ändern.', 'Only the owner can change this.') + '</p>') + '</div>';
+};
+var pubRefresh = function (p, msg) { return p.then(function () { if (msg) RM.toast('ok', msg); BE.pubSrc = null; RM.render(); }).catch(function (e) { RM.toast('bad', e.message); BE.pubSrc = null; RM.render(); }); };
+RM.CHG.bPubOn = function (el) { var b = {}; b['pub_' + el.dataset.id] = el.checked ? 1 : 0; BE.pubTest[el.dataset.id] = null; pubRefresh(BE.api('POST', '/api/settings', b), el.checked ? L('Quelle eingeschaltet', 'Source switched on') : L('Quelle ausgeschaltet', 'Source switched off')); };
+RM.ACT.bPubKey = function () {
+  var e = document.getElementById('pub-key-openalex'), v = e ? e.value.trim() : ''; if (!v) return RM.toast('warn', L('Bitte den Schlüssel einfügen', 'Please paste the key'));
+  e.value = ''; BE.pubTest.openalex = null; pubRefresh(BE.api('PUT', '/api/secrets/OPENALEX_API_KEY', { value: v }), L('Schlüssel gespeichert. Er wird nicht wieder angezeigt.', 'Key saved. It is not shown again.'));
+};
+RM.ACT.bPubKeyDel = function () { BE.pubTest.openalex = null; pubRefresh(BE.api('DELETE', '/api/secrets/OPENALEX_API_KEY'), L('Schlüssel entfernt', 'Key removed')); };
+RM.ACT.bPubTest = function (el) {
+  var id = el.dataset.id; RM.toast('info', L('Test läuft …', 'Testing …'));
+  BE.api('POST', '/api/pubsources/' + id + '/test', {}).then(function (r) { BE.pubTest[id] = r; BE.pubSrc = null; RM.render(); }).catch(function (e) { BE.pubTest[id] = { ok: false, code: 'error', error: e.message }; RM.render(); });
+};
 /* ---------- retention period (spec SET-18): the owner sets it; shortening it first shows what the next clean-up would delete */
 BE.ret = null; // {months, applications, candidates} while a shorter period waits for confirmation
 BE.retCard = function () {
@@ -888,6 +936,8 @@ var st0 = RM.V.settings;
 RM.V.settings = function () {
   var out = st0.apply(this, arguments); if (!BE.token || !BE.data) return out;
   out = intoTab(out, 'set-timers', BE.retCard()) || BE.retCard() + out;
+  var ps = out.indexOf('<div class="card" id="set-pub">');                      // the mock's list of publication sources gives way to the server's state (SRC-35)
+  if (ps >= 0) { var pe = out.indexOf('</div>', ps) + 6; out = out.slice(0, ps) + BE.pubCard() + out.slice(pe); }
   var hi = out.indexOf('<details class="inner"'), rki = BE.rkiCard() + BE.wsCard() + BE.prCard();
   return hi >= 0 ? out.slice(0, hi) + rki + out.slice(hi) : out + rki;
 };
@@ -1009,6 +1059,11 @@ var BT = {
   bWsProv: ['Wählt den Suchanbieter für alle Websuchen. „Aus“ schaltet die Websuche ab. Nur der Inhaber.', 'Chooses the search provider for every web search. "Off" switches web search off. Owner only.'],
   bWsKey: ['Speichert den Schlüssel verschlüsselt auf dem Server. Er wird nie wieder angezeigt.', 'Stores the key encrypted on the server. It is never shown again.'],
   bWsTest: ['Eine Testsuche („Hausarztpraxis Düsseldorf“, kein Personenname). Kostet eine Suche.', 'One test search ("Hausarztpraxis Düsseldorf", no person\'s name). Costs one search.'],
+  bPubTest: ['Eine Testsuche nach „Robert Koch“ (ein bekannter öffentlicher Name) bei dieser Quelle. Nichts wird gespeichert außer dem Ergebnis des Tests.', 'A test search for "Robert Koch" (a well-known public name) at this source. Nothing is stored but the outcome of the test.'],
+  bPubKey: ['Speichert den OpenAlex-Schlüssel verschlüsselt auf dem Server. Er wird nicht wieder angezeigt.', 'Stores the OpenAlex key encrypted on the server. It is not shown again.'],
+  bPubKeyDel: ['Entfernt den OpenAlex-Schlüssel. Danach gilt das kleine gemeinsame Tagesbudget.', 'Removes the OpenAlex key. Then the small shared daily budget applies.'],
+  bPubOk: ['Diese Veröffentlichung gehört zu dieser Person.', 'This publication belongs to this person.'],
+  bPubNo: ['Nicht diese Person: der Treffer wird entfernt.', 'Not this person: the hit is removed.'],
   bWsDel: ['Löscht den gespeicherten Schlüssel. Danach sucht dieser Anbieter nicht mehr.', 'Deletes the stored key. This provider then searches no more.'],
   bWsLimits: ['Speichert das Tageslimit und das Monatsbudget. Ist eins erreicht, startet keine Suche mehr.', 'Saves the daily limit and the monthly budget. Once one is reached, no search starts.'],
   bDupAI: ['Fragt das Modell nach einer zweiten Meinung. Es führt nichts zusammen.', 'Asks the model for a second opinion. It merges nothing.'],

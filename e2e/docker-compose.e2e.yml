@@ -60,6 +60,7 @@ services:
       VAULT_BASE: http://sim:9000
       REGISTERS_BASE: http://sim:9000
       PUBLICATIONS_BASE: http://sim:9000
+      OPENALEX_BASE: http://sim:9000/oa
       EMAILFINDER_BASE: http://sim:9000
       PHONEDIR_BASE: http://sim:9000
       RECRUITINGKI_BASE: http://sim:9000/recruitingki/v1

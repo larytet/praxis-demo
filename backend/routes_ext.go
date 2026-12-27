@@ -140,9 +140,17 @@ func (a *App) routesExt() []route {
 	add("GET", "/api/candidates/:id/publications", ANY, func(r *Req) any {
 		c := a.candOr404(r.P["id"])
 		pubs, err := a.adapters.pubSearch(r.Ctx, str(c, "name"))
-		if err != nil {
+		if err != nil { // SRC-35: the reason, never "nothing found"
+			if pe, ok := err.(*PubErr); ok {
+				st := 502
+				if pe.Code == "off" {
+					st = 409
+				}
+				bad(st, "pubmed: "+pe.Msg)
+			}
 			panic(err)
 		}
+		keepConfirmed(str(c, "pubs_json"), pubs)
 		raw, _ := jsonMarshal(pubs)
 		a.run("UPDATE candidate SET pubs_json=? WHERE id=?", string(raw), num(c, "id"))
 		return Row{"publications": pubs}

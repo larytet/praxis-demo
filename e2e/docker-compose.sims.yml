@@ -35,6 +35,7 @@ services:
       VAULT_BASE: http://sim-vault:9000
       REGISTERS_BASE: http://sim-registers:9000
       PUBLICATIONS_BASE: http://sim-publications:9000
+      OPENALEX_BASE: http://sim-publications:9000/oa
       EMAILFINDER_BASE: http://sim-emailfinder:9000
       PHONEDIR_BASE: http://sim-phonedir:9000
       RECRUITINGKI_BASE: http://sim-recruitingki:9000/recruitingki/v1

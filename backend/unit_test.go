@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -439,5 +440,47 @@ func TestFillSender(t *testing.T) {
 	}
 	if _, ok := cleanSignature("a\x00b"); ok {
 		t.Error("control character accepted")
+	}
+}
+
+// SRC-35: titles go before a name search; double names, particles and umlauts stay; initials are not titles
+func TestStripTitles(t *testing.T) {
+	for in, want := range map[string]string{
+		"Robert Koch":           "Robert Koch",
+		"Dr. med. Robert Koch":  "Robert Koch",
+		"Prof. Dr. Robert Koch": "Robert Koch",
+		"Prof. Dr. med. habil. Anna von Müller-Lüdenscheidt": "Anna von Müller-Lüdenscheidt",
+		"PD Dr. Jörg Fehling":                                "Jörg Fehling",
+		"Priv.-Doz. Dr.med. Özlem Şahin":                     "Özlem Şahin",
+		"Dipl.-Med. Uwe van der Berg":                        "Uwe van der Berg",
+		"Dr. rer. nat. Aylin Demir, PhD":                     "Aylin Demir",
+		"Prof. Dr. Dr. h.c. mult. Max Mustermann":            "Max Mustermann",
+		"Robert C. Koch":                                     "Robert C. Koch",
+		"Dr Hans Dr":                                         "Hans",
+		"Medea Med":                                          "Medea Med",
+		"Dr. med. dent. Lena Ingwersen":                      "Lena Ingwersen",
+	} {
+		if got := stripTitles(in); got != want {
+			t.Errorf("stripTitles(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// SRC-35: OpenAlex's employer from today's list field, then the old single field, then the affiliations
+func TestOpenAlexInst(t *testing.T) {
+	cases := []struct {
+		js, want string
+	}{
+		{`{"last_known_institutions":[{"display_name":"Uni A"},{"display_name":"Uni B"}]}`, "Uni A"},
+		{`{"last_known_institutions":[],"last_known_institution":{"display_name":"Alt"}}`, "Alt"},
+		{`{"last_known_institutions":null,"affiliations":[{"institution":{"display_name":"Klinik C"},"years":[2024]}]}`, "Klinik C"},
+		{`{}`, ""},
+	}
+	for _, c := range cases {
+		var m map[string]any
+		json.Unmarshal([]byte(c.js), &m)
+		if got := openAlexInst(m); got != c.want {
+			t.Errorf("openAlexInst(%s) = %q, want %q", c.js, got, c.want)
+		}
 	}
 }

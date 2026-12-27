@@ -17,6 +17,7 @@ import (
 type extResult struct {
 	Name, Link, Snippet, Employer string
 	Badges                        []string
+	Uncertain                     bool // found by the same name only (publications): a person checks before adding (SRC-35)
 }
 
 type srcStatus struct {
@@ -55,15 +56,19 @@ func (a *App) runSource(ctx context.Context, src, q, prof string) ([]extResult, 
 			return nil, srcStatus{Source: src, Status: "not_supported", Error: "publication databases apply to doctors only"}
 		}
 		authors, err := a.adapters.authorSearch(cctx, q)
-		if err != nil {
-			return nil, srcStatus{Source: src, Status: statusOf(err), Error: err.Error(), MS: time.Since(t0).Milliseconds()}
+		if err != nil { // a failed source says why (SRC-35): never shown as "nothing found"
+			code := "error"
+			if pe, ok := err.(*PubErr); ok {
+				code = pe.Code
+			}
+			return nil, srcStatus{Source: src, Status: code, Error: err.Error(), MS: time.Since(t0).Milliseconds()}
 		}
 		for _, au := range authors {
 			name, _ := au["name"].(string)
 			emp, _ := au["employer"].(string)
 			link, _ := au["orcid"].(string)
 			if name != "" {
-				out = append(out, extResult{Name: name, Link: link, Employer: emp, Badges: []string{"publications"}})
+				out = append(out, extResult{Name: name, Link: link, Employer: emp, Badges: []string{"publications"}, Uncertain: true})
 			}
 		}
 	case "linkedin":
@@ -193,6 +198,9 @@ func (a *App) routesExternal() []route {
 					}
 				}
 				row["badges"] = b
+				if x.Uncertain {
+					row["uncertain"] = true
+				}
 				if row["employer"] == "" && x.Employer != "" {
 					row["employer"] = x.Employer
 				}
@@ -202,7 +210,7 @@ func (a *App) routesExternal() []route {
 				continue
 			}
 			idx2[key] = append(idx2[key], len(merged))
-			row := Row{"name": x.Name, "link": x.Link, "snippet": x.Snippet, "employer": x.Employer, "badges": append([]string{}, x.Badges...)}
+			row := Row{"name": x.Name, "link": x.Link, "snippet": x.Snippet, "employer": x.Employer, "badges": append([]string{}, x.Badges...), "uncertain": x.Uncertain}
 			if c := a.one("SELECT id FROM candidate WHERE name_key=? LIMIT 1", key); c != nil {
 				row["in_pool"] = num(c, "id")
 			}

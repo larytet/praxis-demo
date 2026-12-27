@@ -12,6 +12,7 @@ services:
       META_BASE: ""
       CALENDAR_BASE: ""
       PUBLICATIONS_BASE: ""   # PubMed E-utilities need no key
+      OPENALEX_BASE: ""       # api.openalex.org; an optional key is stored in Settings
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
       GOOGLE_KEY: ${GOOGLE_KEY:-}

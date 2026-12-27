@@ -54,7 +54,7 @@ const REGISTER = [
   { name: 'Dr. med. Jörg Fehling', specialty: 'Allgemeinmedizin', address: 'Marktplatz 3, 41460 Neuss', phone: '02131 555 0102', status: 'active' },
   { name: 'Dr. med. Aylin Demir', specialty: 'Kardiologie', address: 'Domstraße 5, 50667 Köln', phone: '0221 555 0103', status: 'active' },
 ];
-const PUBS = { 'aylin demir': [{ pmid: '1001', title: 'Strain-Echokardiographie in der Praxis', year: 2025, journal: 'Beispiel-Journal Kardiologie' }], 'jörg fehling': [{ pmid: '1002', title: 'Diabetes-Versorgung in Hausarztpraxen', year: 2023, journal: 'Beispiel-Journal Allgemeinmedizin' }] };
+const PUBS = { 'robert koch': [{ pmid: '1003', title: 'Beispielartikel über Tuberkulose', year: 1882, journal: 'Beispiel-Wochenschrift' }], 'aylin demir': [{ pmid: '1001', title: 'Strain-Echokardiographie in der Praxis', year: 2025, journal: 'Beispiel-Journal Kardiologie' }], 'jörg fehling': [{ pmid: '1002', title: 'Diabetes-Versorgung in Hausarztpraxen', year: 2023, journal: 'Beispiel-Journal Allgemeinmedizin' }] };
 
 function llmRespond(b) { // deterministic stand-in for a model: keyword rules keyed by "TASK:" in the system prompt
   const sys = String(b.system || ''), user = (b.messages || []).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n'), t = user.toLowerCase();
@@ -221,9 +221,19 @@ async function handle(svc, req, res, p, b, q) {
       if (m) { const n = (q.get('name') || '').toLowerCase().replace(/dr\.|med\./g, '').trim(); return send(res, 200, { register: m[1], results: REGISTER.filter((r) => n && r.name.toLowerCase().includes(n.split(' ').pop())) }); }
       break; }
     case 'publications': {
-      if (p === '/entrez/eutils/esearch.fcgi') { const t = (q.get('term') || '').toLowerCase(); const hit = Object.keys(PUBS).find((k) => t.includes(k.split(' ')[1])); return send(res, 200, { esearchresult: { count: hit ? String(PUBS[hit].length) : '0', idlist: hit ? PUBS[hit].map((x) => x.pmid) : [] } }); }
+      if (p === '/entrez/eutils/esearch.fcgi') { const t = (q.get('term') || '').toLowerCase(); if (t.includes('zzlimit')) return send(res, 429, { error: 'API rate limit exceeded' }, { 'retry-after': '0' });
+        if (/(^|\s)(dr|prof|med)\./.test(t)) return send(res, 200, { esearchresult: { count: '0', retmax: '0', idlist: [] } });   // PubMed finds nobody with a title in the name
+        const hit = Object.keys(PUBS).find((k) => t.includes(k.split(' ')[1])); return send(res, 200, { esearchresult: { count: hit ? String(PUBS[hit].length) : '0', idlist: hit ? PUBS[hit].map((x) => x.pmid) : [] } }); }
       if (p === '/entrez/eutils/esummary.fcgi') { const ids = (q.get('id') || '').split(','); const all = [].concat(...Object.values(PUBS)); return send(res, 200, { result: Object.fromEntries(ids.map((i) => { const x = all.find((y) => y.pmid === i); return [i, x ? { uid: i, title: x.title, pubdate: String(x.year), source: x.journal } : { uid: i }]; })) }); }
-      if (p === '/openalex/authors') { const s = (q.get('search') || '').toLowerCase(); if (s.includes('beispiel')) return send(res, 200, { results: [{ display_name: 'Dr. Anna Beispiel', orcid: 'https://orcid.org/0000-0002-0000-0002', last_known_institution: { display_name: 'Praxis Beispiel' } }] }); return send(res, 200, { results: s.includes('demir') ? [{ display_name: 'Aylin Demir', orcid: 'https://orcid.org/0000-0001-0000-0001', last_known_institution: { display_name: 'Herzzentrum Rheinbogen' } }, { display_name: 'Aylin Demir', orcid: null, last_known_institution: { display_name: 'Universität Beispiel' } }] : [] }); }
+      // OpenAlex has its own address (https://api.openalex.org/authors): here under /oa. Today's fields: last_known_institutions (a list)
+      // and affiliations; the old single last_known_institution is gone. "zzlimit" answers 429 like a used-up budget.
+      if (p === '/oa/authors') { const s = (q.get('search') || '').toLowerCase(); if (s.includes('zzlimit')) return send(res, 429, { error: 'Rate limit exceeded' }, { 'retry-after': '0' });
+        const au = (n, orcid, inst, id) => ({ id: 'https://openalex.org/A' + id, display_name: n, orcid, works_count: 3, last_known_institutions: inst ? [{ id: 'https://openalex.org/I' + id, display_name: inst, country_code: 'DE' }] : [], affiliations: inst ? [{ institution: { display_name: inst }, years: [2025] }] : [] });
+        if (s.includes('beispiel')) return send(res, 200, { meta: { count: 1 }, results: [au('Dr. Anna Beispiel', 'https://orcid.org/0000-0002-0000-0002', 'Praxis Beispiel', 2)] });
+        if (s.includes('koch')) return send(res, 200, { meta: { count: 1 }, results: [au('Robert Koch', null, 'Beispiel-Institut', 9)] });
+        return send(res, 200, { meta: { count: s.includes('demir') ? 2 : 0 }, results: s.includes('demir') ? [au('Aylin Demir', 'https://orcid.org/0000-0001-0000-0001', 'Herzzentrum Rheinbogen', 1), au('Aylin Demir', null, 'Universität Beispiel', 3)] : [] }); }
+      // like NCBI: an unknown path is an HTML 404 page, not JSON
+      res.writeHead(404, { 'content-type': 'text/html' }); return res.end('<html><body>404 Not Found</body></html>');
       break; }
   }
   return send(res, 404, { error: 'not simulated: ' + svc + ' ' + p });
@@ -241,7 +251,7 @@ function classify(p) { // when several services share one port ("all")
   if (p.startsWith('/emailfinder')) return 'emailfinder';
   if (p.startsWith('/phonedir')) return 'phonedir';
   if (p.startsWith('/recruitingki')) return 'recruitingki';
-  if (p.startsWith('/entrez') || p.startsWith('/openalex')) return 'publications';
+  if (p.startsWith('/entrez') || p.startsWith('/oa/') || p.startsWith('/openalex')) return 'publications';
   if (p.startsWith('/v21.0') || p.startsWith('/meta')) return 'meta';
   if (p.startsWith('/linkedin') || p.startsWith('/v2/') || p.startsWith('/rest/')) return 'linkedin';
   if (p.startsWith('/jobboards')) return 'jobboards';
@@ -280,7 +290,7 @@ http.createServer(async (req, res) => {
   }
   const svc = ENABLED.length === 1 && ENABLED[0] !== 'all' ? ENABLED[0] : classify(p);
   if (ENABLED[0] !== 'all' && !ENABLED.includes(svc)) return send(res, 404, { error: 'service not enabled here' });
-  log.push({ t: Date.now(), service: svc, method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: b, headers: { authorization: req.headers.authorization || '', 'x-subscription-token': req.headers['x-subscription-token'] || '' } });
+  log.push({ t: Date.now(), service: svc, method: req.method, path: p, query: Object.fromEntries(u.searchParams), body: b, headers: { authorization: req.headers.authorization || '', 'x-subscription-token': req.headers['x-subscription-token'] || '', 'user-agent': req.headers['user-agent'] || '' } });
   const fault = faults[svc] || faults.all;
   if (fault === 'timeout') return; // never answer
   if (fault === '500') return send(res, 500, { error: 'simulated failure' });

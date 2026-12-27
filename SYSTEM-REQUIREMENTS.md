@@ -665,6 +665,50 @@ the engine suggests switching that rule off.
     in the browser (no API, no cost).
 
 ### 5.4 Contact and follow-up [P1]
+- SRC-35 **Publication sources that work, with their real state.** PubMed
+  (NCBI E-utilities) finds a doctor's articles; OpenAlex finds authors with
+  their current institution (SRC-22).
+  - Each source has its own address (`PUBMED_BASE`, default
+    eutils.ncbi.nlm.nih.gov; `OPENALEX_BASE`, default api.openalex.org).
+    OpenAlex's institution comes from `last_known_institutions` (a list),
+    then the old single field, then `affiliations`.
+  - Every answer is checked: a wrong status, an answer that is not JSON, a
+    limit (HTTP 429), a time-out or an unreachable service is reported as
+    such ("Limit des Dienstes erreicht", "Dienst nicht erreichbar", …),
+    never as "nothing found". The error text never holds the address (it
+    can hold a key).
+  - Titles are removed before a name search (Dr., med., Prof., PD,
+    Priv.-Doz., Dipl.-Med., habil., h.c., PhD, …); double names,
+    particles (von, van, de), initials and umlauts stay. PubMed finds
+    nobody for "Dr. med. <name>".
+  - The same name is not the same person: a publication hit is marked
+    "gleicher Name – nicht bestätigt" until a person confirms it or removes
+    it ("Nicht diese Person"); a new search keeps a confirmation. Outside
+    search marks author hits "nur gleicher Name".
+  - Settings → "Publikationsquellen" shows the server's state per source:
+    on or off, last success or the last error with its time, a "Testen"
+    button (owner; a search for the well-known public name "Robert Koch")
+    and a switch that turns the source on or off on the server (owner;
+    settings `pub_pubmed`, `pub_openalex`). A switched-off source is not
+    called. Sources not built (Europe PMC, Crossref, ORCID, Semantic
+    Scholar) say "noch nicht verfügbar" and have no working switch. The old
+    label "live im Mock" is gone.
+  - OpenAlex's optional key (`OPENALEX_API_KEY`) is stored encrypted like
+    the other keys, never shown again, sent only to OpenAlex as `api_key`,
+    and never in a log, a state or an error.
+  - The services' rules: a generic client name (`recruiting-engine/1.0`,
+    PubMed's `tool=recruiting-engine`), no Authorization header, no contact
+    address and nothing about the practice or a person other than the
+    searched name. The usage log gets a fixed label, not the name. A gap of
+    350 ms between PubMed calls (NCBI: at most 3 a second without a key)
+    and 110 ms between OpenAlex calls (10 a second without a key). Checked
+    27 Dec 2026: NCBI E-utilities usage guidelines,
+    https://www.ncbi.nlm.nih.gov/books/NBK25497/ ; OpenAlex authentication
+    and pricing, https://help.openalex.org/api/authentication/ (without a
+    key a daily budget of 0.10 $ shared per IP address, a search costs
+    0.001 $; a free key 1 $ a day). NCBI asks for an `email` parameter
+    too: left out on purpose (no contact address of the practice); to be
+    decided by the owner.
 - CON-1 Sending channels: email when an address exists (marked **verified by a
   third party** or not), WhatsApp when a verified or plausible mobile number
   exists. Never fax.

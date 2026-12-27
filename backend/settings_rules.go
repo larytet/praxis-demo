@@ -26,9 +26,10 @@ var settingRules = map[string]settingSpec{
 	"rki_sync_minutes": {kind: "int", min: 0, max: 1440}, "mailbox_applications": {kind: "int", min: 0, max: 1}, "notice_reminder_days": {kind: "int", min: 0, max: 365},
 	"talent_recontact_months": {kind: "int", min: 1, max: 60}, "source_min_sample": {kind: "int", min: 1, max: 1000}, "source_min_accuracy": {kind: "num", min: 0, max: 1},
 	"search_approval_cents": {kind: "num", min: 0, max: 1000000},
-	"practice_name":         {kind: "line", max: 80, owner: true},                                             // SET-19: shown in every header and on the login page; empty = the default
-	"search_provider":       {kind: "oneof", words: []string{"brave", "staan", "google", "off"}, owner: true}, // SRC-34: which provider, the owner's choice
-	"default_search":        {kind: "oneof", words: []string{"most_used", "recent", "none"}}, "saved_search_order": {kind: "oneof", words: []string{"uses", "recent"}},
+	"practice_name":         {kind: "line", max: 80, owner: true},                                                                   // SET-19: shown in every header and on the login page; empty = the default
+	"pub_pubmed":            {kind: "int", min: 0, max: 1, owner: true}, "pub_openalex": {kind: "int", min: 0, max: 1, owner: true}, // SRC-35: publication sources on/off
+	"search_provider": {kind: "oneof", words: []string{"brave", "staan", "google", "off"}, owner: true}, // SRC-34: which provider, the owner's choice
+	"default_search":  {kind: "oneof", words: []string{"most_used", "recent", "none"}}, "saved_search_order": {kind: "oneof", words: []string{"uses", "recent"}},
 	"waterfall_stop": {kind: "oneof", words: []string{"first_hit", "all"}}, "waterfall_order": {kind: "waterfall"},
 }
 

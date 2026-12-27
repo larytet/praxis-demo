@@ -41,7 +41,8 @@ func newAdapters(app *App) *Adapters {
 		"jobboards": env("JOBBOARDS_BASE", "https://jobboards.invalid"), "emailfinder": env("EMAILFINDER_BASE", "https://emailfinder.invalid"), "phonedir": env("PHONEDIR_BASE", "https://phonedir.invalid"), "recruitingki": env("RECRUITINGKI_BASE", "https://connect.recruiting.ki/v1"),
 		"llm": env("LLM_BASE", "https://api.anthropic.com"), "calendar": env("CALENDAR_BASE", "https://www.googleapis.com"), "vault": env("VAULT_BASE", "https://vault.invalid"),
 		"brave": env("BRAVE_BASE", "https://api.search.brave.com"), "staan": env("STAAN_BASE", "https://api.staan.ai"),
-		"registers": env("REGISTERS_BASE", "https://registers.invalid"), "publications": env("PUBLICATIONS_BASE", "https://eutils.ncbi.nlm.nih.gov")}}
+		"registers": env("REGISTERS_BASE", "https://registers.invalid"), "pubmed": env("PUBMED_BASE", env("PUBLICATIONS_BASE", "https://eutils.ncbi.nlm.nih.gov")),
+		"openalex": env("OPENALEX_BASE", "https://api.openalex.org")}} // SRC-35: OpenAlex has its own address, not under PubMed's
 }
 
 type HTTPResult struct {
