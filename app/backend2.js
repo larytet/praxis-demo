@@ -286,7 +286,7 @@ var fixMark = function (x, f) {
     (BE.appView === 'both' ? ' <span class="small muted orig" data-orig="' + f + '">' + L('Original: ', 'original: ') + h(f === 'prof' ? profName(o) : (o || '–')) + '</span>' : '');
 };
 var fixForm = function (x) {
-  return '<tr class="fixrow" data-fix="' + x.id + '"><td colspan="3"><div class="fixform">' + FIXF.map(function (d) {
+  return '<tr class="fixrow" data-fix="' + x.id + '"><td colspan="6"><div class="fixform">' + FIXF.map(function (d) {
     var f = d[0], v = BE.fixDraft && BE.fixDraft[f] != null ? BE.fixDraft[f] : fixVal(x, d[1]), id = 'bf-' + f + '-' + x.id, lab = L(d[2][0], d[2][1]);
     var input = f === 'prof'
       ? '<select id="' + id + '" aria-label="' + h(lab) + '">' + [['', L('unbekannt', 'unknown')], ['doctor', L('Ärztin/Arzt', 'Doctor')], ['mfa', 'MFA']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
@@ -315,7 +315,7 @@ var iconBtn = function (icon, label, act, data, tipExtra, pre) {
 /* The applicant's status in recruiting.ki (spec INB-13), read from there and kept apart from our own state. Known values in German and
    English, an unknown one as it is (escaped). The filter hides those rejected there; the choice is kept like the other view settings. */
 var RKI_ST = { neu: ['Neu', 'New', 'info'], 'new': ['Neu', 'New', 'info'], interview: ['Interview', 'Interview', 'info'], eingestellt: ['Eingestellt', 'Hired', 'ok'], hired: ['Eingestellt', 'Hired', 'ok'],
-  abgelehnt: ['Abgelehnt', 'Rejected', 'bad'], rejected: ['Abgelehnt', 'Rejected', 'bad'] };
+  abgelehnt: ['Abgelehnt', 'Rejected', 'bad'], rejected: ['Abgelehnt', 'Rejected', 'bad'], 'in prüfung': ['In Prüfung', 'In review', 'info'], review: ['In Prüfung', 'In review', 'info'] };
 var rkiKey = function (x) { return String(x && x.rki_status || '').trim().toLowerCase(); };
 BE.rkiRejected = function (x) { var k = rkiKey(x); return !!x && x.source === 'recruiting.ki' && (x.rki_status_type === 'rejected' || k === 'abgelehnt' || k === 'rejected'); };
 var rkiStTag = function (x) {
@@ -325,15 +325,6 @@ var rkiStTag = function (x) {
   var tip = L('Status in recruiting.ki, gelesen am ', 'Status in recruiting.ki, read at ') + (x.rki_status_at ? RM.fmtDT(x.rki_status_at) : '–');
   return ' <span class="tag rkist ' + (m ? m[2] : '') + '" tabindex="0" data-rkist="' + h(rkiKey(x)) + '" title="' + h(tip) + '" aria-label="' + h('recruiting.ki: ' + t + '. ' + tip) + '">' + h(t) + '</span>';
 };
-BE.rkiHide = localStorage.getItem('praxis.rkiHide') === '1';
-var rkiFilter = function (all, hidden) {
-  if (!all.some(function (x) { return x.source === 'recruiting.ki'; })) return '';
-  var b = function (v, t) { return '<button type="button" data-a="bRkiHide" data-v="' + v + '" class="' + (BE.rkiHide === (v === '1') ? 'on' : '') + '" aria-pressed="' + (BE.rkiHide === (v === '1')) + '">' + t + '</button>'; };
-  return '<div class="row small" id="rki-filter" style="justify-content:flex-end;align-items:center;gap:6px">' + L('Bewerbungen:', 'Applications:') + ' <div class="seg" role="group" aria-label="' + h(L('Filter nach Status in recruiting.ki', 'Filter by status in recruiting.ki')) + '">' +
-    b('0', L('Alle', 'All')) + b('1', L('Ohne in recruiting.ki abgelehnte', 'Without those rejected in recruiting.ki')) + '</div>' +
-    (BE.rkiHide ? ' <span class="muted" id="rki-hidden">' + hidden + L(' ausgeblendet', ' hidden') + '</span>' : '') + '</div>';
-};
-RM.ACT.bRkiHide = function (el) { BE.rkiHide = el.dataset.v === '1'; localStorage.setItem('praxis.rkiHide', BE.rkiHide ? '1' : '0'); RM.render(); };
 BE.appConfirm = null; BE.acceptProf = {};
 var DISMISS = { not_suitable: ['Passt nicht', 'Not suitable'], spam: ['Spam', 'Spam'], duplicate: ['Dublette', 'Duplicate'], other: ['Sonstiges', 'Other'] };
 BE.appsGone = null; BE.appsGoneOpen = false;
@@ -357,31 +348,117 @@ BE.rkiLink = function (x) {
 var goneCard = function () {
   goneLoad(); var g = BE.appsGone || [];
   return '<details id="apps-gone" style="margin-top:8px"' + (BE.appsGoneOpen ? ' open' : '') + '><summary data-a="bGoneToggle">' + L('Abgelehnt', 'Dismissed') + ' (' + g.length + ')</summary>' +
-    (g.length ? '<table><tbody>' + g.map(function (x) {
+    (g.length ? '<table class="apptab gonetab"><thead><tr><th scope="col">' + L('Name', 'Name') + '</th><th scope="col">' + L('Quelle', 'Source') + '</th><th scope="col">' + L('Status', 'Status') + '</th><th scope="col">' + L('Grund', 'Reason') + '</th><th scope="col">' + L('Abgelehnt am', 'Dismissed on') + '</th><th scope="col"><span class="sr">' + L('Aktion', 'Action') + '</span></th></tr></thead><tbody>' + g.map(function (x) {
       var why = DISMISS[x.dismiss_reason] || [x.dismiss_reason || '', x.dismiss_reason || ''];
-      return '<tr data-gone="' + x.id + '"><td>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + (x.source === 'recruiting.ki' ? ' ' + BE.rkiLink(x) + rkiStTag(x) : '') + '</td><td>' + U.tag(L(why[0], why[1]), x.dismiss_reason === 'spam' ? 'warn' : 'bad') + '</td><td class="small muted">' + h(x.decided_at ? RM.fmtDT(x.decided_at) : '') + '</td><td>' +
+      return '<tr data-gone="' + x.id + '"><td>' + h(x.from_name || x.from_email || L('(ohne Namen)', '(no name)')) + '</td><td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + rkiStTag(x) + '</td><td>' + U.tag(L(why[0], why[1]), x.dismiss_reason === 'spam' ? 'warn' : 'bad') + '</td><td class="small muted">' + h(x.decided_at ? RM.fmtDT(x.decided_at) : '') + '</td><td>' +
         '<button type="button" class="btn sm ghost" data-a="bAppRestore" data-id="' + x.id + '">' + ICON.back + ' ' + L('Zurückholen', 'Put back') + '</button></td></tr>';
     }).join('') + '</tbody></table>' : '<p class="small muted">' + L('Nichts abgelehnt.', 'Nothing dismissed.') + '</p>') +
     '<p class="small muted">' + L('Abgelehnte Bewerbungen (auch Spam) behalten ihre Daten bis zum Ende der Aufbewahrungsfrist; dann werden sie gelöscht.', 'Dismissed applications (spam too) keep their data until the end of the retention period; then they are erased.') + '</p></details>';
 };
+/* ---------- Source and Status as columns of their own, sortable, with filters (spec INB-14). Sort and filters are view settings, kept in
+   localStorage. A filter is the list of values picked, or null for all: a value not picked (also one that turns up later) is hidden, and
+   the page always says how many are hidden, with one click to show everyone. A row with an open form, panel or question stays. */
+var APP_SRC = { 'recruiting.ki': ['recruiting.ki', 'recruiting.ki'], mailbox: ['Postfach (E-Mail)', 'Mailbox (email)'], 'ch:email': ['E-Mail (eingefügt)', 'Email (pasted)'],
+  'ch:whatsapp': ['WhatsApp', 'WhatsApp'], 'ch:web': ['Webformular', 'Web form'], 'ch:post': ['Post', 'Letter'] };
+var srcKey = function (x) { return x.source ? String(x.source) : 'ch:' + (x.channel || ''); };
+var appSrcLabel = function (k) { var m = APP_SRC[k]; return m ? L(m[0], m[1]) : k.indexOf('ch:') === 0 ? (k.slice(3) || L('unbekannt', 'unknown')) : k; };
+var srcCell = function (x) { var k = srcKey(x); return k === 'recruiting.ki' ? BE.rkiLink(x) + ' <span class="small">recruiting.ki</span>' : h(appSrcLabel(k)); };
+var stKey = function (x) { return x.source === 'recruiting.ki' ? rkiKey(x) : ''; };
+var ST_RANK = { neu: 0, 'new': 0, interview: 1, 'in prüfung': 2, review: 2, eingestellt: 3, hired: 3, abgelehnt: 4, rejected: 4 };
+var stRank = function (x) { var k = stKey(x); if (!k) return 6; if (ST_RANK[k] != null) return ST_RANK[k]; return x.rki_status_type === 'hired' ? 3 : x.rki_status_type === 'rejected' ? 4 : 5; };
+var stLabel = function (x) { var k = stKey(x), m = RKI_ST[k]; return !k ? L('ohne Status', 'no status') : m ? L(m[0], m[1]) : String(x.rki_status).trim(); };
+var appName = function (x) { return String(x.from_name || x.from_email || '').trim(); };
+var lsJSON = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+BE.appSort = lsJSON('praxis.appSort');     // {k: name|src|st|recv, d: 1|-1}; null: as received (the order of today)
+BE.appFilter = lsJSON('praxis.appFilter') || { src: null, st: null };
+BE.afOpen = {};                             // which filter boxes are open
+var afSave = function () { localStorage.setItem('praxis.appFilter', JSON.stringify(BE.appFilter)); };
+// the old switch "Without those rejected in recruiting.ki" (praxis.rkiHide) is carried over once into the Status filter
+var afMigrate = function (all) {
+  if (localStorage.getItem('praxis.rkiHide') == null) return;
+  if (localStorage.getItem('praxis.rkiHide') === '1' && !localStorage.getItem('praxis.appFilter')) {
+    var keep = {}; all.forEach(function (x) { if (!BE.rkiRejected(x)) keep[stKey(x)] = 1; });
+    BE.appFilter.st = Object.keys(keep); afSave();
+  }
+  localStorage.removeItem('praxis.rkiHide');
+};
+var afId = function (dim, k) { return 'af-' + dim + '-' + String(k).replace(/[^a-z0-9]/gi, function (c) { return '_' + c.charCodeAt(0).toString(16); }); };
+var afPass = function (x, dim) { var f = BE.appFilter[dim]; return !f || f.indexOf(dim === 'src' ? srcKey(x) : stKey(x)) >= 0; };
+BE.appPinned = function (x) { return BE.appEdit === x.id || BE.appConfirm === x.id || !!(BE.waOpen && BE.waOpen.id === x.id); };
+var CMP = { name: function (a, b) { return appName(a).localeCompare(appName(b), 'de', { sensitivity: 'base' }); },
+  src: function (a, b) { return appSrcLabel(srcKey(a)).localeCompare(appSrcLabel(srcKey(b)), 'de', { sensitivity: 'base' }); },
+  st: function (a, b) { return stRank(a) - stRank(b) || stLabel(a).localeCompare(stLabel(b), 'de', { sensitivity: 'base' }); },
+  recv: function (a, b) { return String(a.created_at || '').localeCompare(String(b.created_at || '')) || a.id - b.id; } };
+BE.appsSorted = function (list) {
+  var o = BE.appSort, c = o && CMP[o.k]; if (!c) return list.slice();
+  return list.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return o.d * c(a[0], b[0]) || a[1] - b[1]; }).map(function (p) { return p[0]; });   // equal rows keep their order
+};
+// the values of one filter, from the data; a picked value that is gone stays listed with 0, so it never hides anyone without a hint
+var afValues = function (all, dim) {
+  var m = {}, order = [];
+  all.forEach(function (x) { var k = dim === 'src' ? srcKey(x) : stKey(x); if (!m[k]) { m[k] = { k: k, n: 0, label: dim === 'src' ? appSrcLabel(k) : stLabel(x), x: x }; order.push(m[k]); } m[k].n++; });
+  (BE.appFilter[dim] || []).forEach(function (k) { if (!m[k]) { m[k] = { k: k, n: 0, label: dim === 'src' ? appSrcLabel(k) : (RKI_ST[k] ? L(RKI_ST[k][0], RKI_ST[k][1]) : k || L('ohne Status', 'no status')), gone: true }; order.push(m[k]); } });
+  return order.sort(function (a, b) { return dim === 'st' ? (a.x ? stRank(a.x) : 7) - (b.x ? stRank(b.x) : 7) || a.label.localeCompare(b.label, 'de') : a.label.localeCompare(b.label, 'de'); });
+};
+var afBox = function (all, dim, title) {
+  var f = BE.appFilter[dim], vals = afValues(all, dim), on = function (k) { return !f || f.indexOf(k) >= 0; };
+  var sum = !f ? L('alle', 'all') : f.length + ' ' + L('von', 'of') + ' ' + vals.length;
+  return '<details class="afbox" id="af-' + dim + '"' + (BE.afOpen[dim] ? ' open' : '') + '><summary data-a="bAfToggle" data-dim="' + dim + '" id="af-' + dim + '-sum" title="' + h(L('Filter: ', 'Filter: ') + title) + '">' + h(title) + ': <b>' + h(sum) + '</b></summary>' +
+    '<fieldset><legend class="sr">' + h(title) + '</legend><label class="small"><input type="checkbox" id="' + afId(dim, '*all') + '" data-c="bAfAll" data-dim="' + dim + '"' + (!f ? ' checked' : '') + '> <b>' + L('Alle', 'All') + '</b></label>' +
+    vals.map(function (v) { return '<label class="small' + (v.gone ? ' muted' : '') + '"><input type="checkbox" id="' + afId(dim, v.k) + '" data-c="bAf" data-dim="' + dim + '" data-k="' + h(v.k) + '"' + (on(v.k) ? ' checked' : '') + '> ' + h(v.label) + ' <span class="muted">(' + v.n + ')</span>' + (v.gone ? ' <span class="muted">' + L('– zur Zeit niemand', '– nobody at the moment') + '</span>' : '') + '</label>'; }).join('') +
+    '</fieldset></details>';
+};
+var afBar = function (all, hidden) {
+  return '<div class="row small afbar" id="app-filter" role="group" aria-label="' + h(L('Bewerbungen filtern', 'Filter applications')) + '">' + afBox(all, 'src', L('Quelle', 'Source')) + afBox(all, 'st', L('Status', 'Status')) +
+    (hidden ? '<span id="app-hidden" role="status"><b>' + hidden + L(' ausgeblendet', ' hidden') + '</b> ' + U.btn(L('Alle zeigen', 'Show everyone'), 'bAfReset', {}, 'sm ghost') + '</span>' : '') + '</div>';
+};
+// sort buttons in real table headers; aria-sort on the sorted one
+var thSort = function (k, label) {
+  var o = BE.appSort, cur = o && o.k === k, dir = cur ? (o.d > 0 ? 'ascending' : 'descending') : 'none';
+  return '<th scope="col" aria-sort="' + dir + '"><button type="button" class="thsort" id="as-' + k + '" data-a="bAppSort" data-k="' + k + '" title="' + h(L('Sortieren nach ', 'Sort by ') + label + (cur ? L(' – noch einmal klicken: umgekehrt', ' – click again to reverse') : '')) + '">' + h(label) + ' <span aria-hidden="true">' + (cur ? (o.d > 0 ? '▲' : '▼') : '↕') + '</span></button></th>';
+};
+// redraw the page but keep what is typed (by id) and the focus where it was
+BE.redraw = function (focusId) {
+  var snap = {}; document.querySelectorAll('#applications input[id],#applications textarea[id],#applications select[id]').forEach(function (e) { if (e.type !== 'checkbox') snap[e.id] = e.value; });
+  RM.render();
+  Object.keys(snap).forEach(function (id) { var e = document.getElementById(id); if (e && e.value !== snap[id]) e.value = snap[id]; });
+  var f = focusId && document.getElementById(focusId); if (f && f.focus) f.focus();
+};
+RM.ACT.bAppSort = function (el) {
+  var k = el.dataset.k, o = BE.appSort; BE.appSort = { k: k, d: o && o.k === k ? -o.d : 1 };
+  localStorage.setItem('praxis.appSort', JSON.stringify(BE.appSort)); BE.redraw('as-' + k);
+};
+RM.ACT.bAfToggle = function (el, ev) { if (ev) ev.preventDefault(); var d = el.dataset.dim; BE.afOpen[d] = !BE.afOpen[d]; BE.redraw('af-' + d + '-sum'); };
+RM.CHG.bAf = function (el) {
+  var d = el.dataset.dim, k = el.dataset.k, f = BE.appFilter[d];
+  if (!f) f = afValues(BE.apps || [], d).map(function (v) { return v.k; });
+  f = f.filter(function (q) { return q !== k; }); if (el.checked) f.push(k);
+  var all = afValues(BE.apps || [], d).filter(function (v) { return !v.gone; }).every(function (v) { return f.indexOf(v.k) >= 0; });
+  BE.appFilter[d] = all && f.length === afValues(BE.apps || [], d).filter(function (v) { return !v.gone; }).length ? null : f; afSave(); BE.redraw(el.id);
+};
+RM.CHG.bAfAll = function (el) { var d = el.dataset.dim; BE.appFilter[d] = el.checked ? null : []; afSave(); BE.redraw(el.id); };
+RM.ACT.bAfReset = function () { BE.appFilter = { src: null, st: null }; afSave(); BE.redraw('af-src-sum'); };
 BE.appsCard = function () {
-  appsLoad(); var all = BE.apps || [], list = BE.rkiHide ? all.filter(function (x) { return !BE.rkiRejected(x); }) : all, hidden = all.length - list.length;
+  appsLoad(); var all = BE.apps || []; if (BE.apps) afMigrate(all);
+  var list = BE.appsSorted(all.filter(function (x) { return (afPass(x, 'src') && afPass(x, 'st')) || BE.appPinned(x); })), hidden = all.length - list.length;
   var rows = list.map(function (x) {
     var e = x.extracted || {}, miss = (x.missing || []).filter(function (m) { return m !== 'Kontakt'; }), rej = BE.rkiRejected(x) ? L('Bereits in recruiting.ki abgelehnt', 'Already rejected in recruiting.ki') : '';
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') +
       ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' +
-      '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + ' · ' + h(x.channel) + (x.source ? ' · ' + (x.source === 'recruiting.ki' ? BE.rkiLink(x) + rkiStTag(x) : U.tag(x.source, 'info')) : '') + '</div></td>' +
+      '<div class="small muted">' + h(x.from_email || '') + fixMark(x, 'email') + (x.from_email || (x.fixed && x.fixed.email) ? ' · ' : '') + h(x.from_mobile || '') + fixMark(x, 'mobile') + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + ' · ' + h(x.channel) + '</div>' + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
+      '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + rkiStTag(x) + '</td>' +
+      '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
       '<td>' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
       (miss.length ? '<div class="small">' + U.tag(L('Fehlt: ', 'Missing: ') + miss.join(', '), 'warn') + '</div>' : '') + '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div></td>' +
       '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
         iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
         iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) + '</td></tr>' +
-        BE.waPanel(x) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="3"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
+        BE.waPanel(x) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="6"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
           L('Unsere Entscheidung bleibt unsere; recruiting.ki wird nicht geändert.', 'Our decision is our own; recruiting.ki is not changed.') + '<div style="margin-top:6px">' + U.btn(L('Ja, übernehmen', 'Yes, accept'), 'bAppAcceptSure', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppAcceptNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>' : '') + (BE.appEdit === x.id ? fixForm(x) : '');
   }).join('');
-  return viewSwitch() + rkiFilter(all, hidden) + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + ')</h2>' +
+  return viewSwitch() + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + (hidden ? ' ' + L('von', 'of') + ' ' + all.length : '') + ')</h2>' +
     '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') + '</p>' +
     (BE.rki && BE.rki.connected ? (function (k) {
       var when = k.last_sync ? RM.fmtDT(k.last_sync) : L('noch nie', 'never');
@@ -391,7 +468,10 @@ BE.appsCard = function () {
           '. <span class="muted">' + h(k.last_error) + '</span> ' + U.btn(L('Erneut versuchen', 'Try again'), 'bRkiSync', {}, 'sm ghost') + '</div>'
         : '<p class="small" id="rki-line">recruiting.ki: ' + U.tag(L('verbunden', 'connected'), 'ok') + ' · ' + L('zuletzt erfolgreich gelesen: ', 'last successful read: ') + h(when) + ' ' + U.btn(L('Jetzt lesen', 'Read now'), 'bRkiSync', {}, 'sm ghost') + '</p>';
     })(BE.rki) : '') +
-    (rows ? '<table><tbody>' + rows + '</tbody></table>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
+    (all.length ? afBar(all, hidden) : '') +
+    (rows ? '<table class="apptab"><caption class="sr">' + L('Neue Bewerbungen; die Spaltenköpfe sortieren', 'New applications; the column headers sort') + '</caption><thead><tr>' + thSort('name', L('Name', 'Name')) + thSort('src', L('Quelle', 'Source')) + thSort('st', L('Status', 'Status')) + thSort('recv', L('Eingang', 'Received')) +
+      '<th scope="col">' + L('Angaben', 'Details') + '</th><th scope="col">' + L('Entscheidung', 'Decision') + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      : all.length ? '<p class="small muted" id="app-allhidden">' + L('Alle Bewerbungen sind durch den Filter ausgeblendet.', 'All applications are hidden by the filter.') + '</p>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
     goneCard() +
     '<details style="margin-top:8px"><summary>' + L('Nachricht einfügen', 'Paste a message') + '</summary><div class="row"><input id="ba-email" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
     '<textarea id="ba-text" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
@@ -473,7 +553,7 @@ RM.ACT.bAppWa = function (el) {
 };
 BE.waPanel = function (x) {
   var w = BE.waOpen; if (!w || w.id !== x.id) return '';
-  return '<tr class="confirmrow" data-wa="' + x.id + '"><td colspan="3"><div class="note" role="group" aria-label="' + h(L('WhatsApp-Nachricht', 'WhatsApp message')) + '">' +
+  return '<tr class="confirmrow" data-wa="' + x.id + '"><td colspan="6"><div class="note" role="group" aria-label="' + h(L('WhatsApp-Nachricht', 'WhatsApp message')) + '">' +
     BE.senderSelect('bWaSender', x.id, w.sender) + '<textarea id="wa-text-' + x.id + '" data-c="bWaText" data-id="' + x.id + '" rows="5" style="width:100%;margin-top:6px">' + h(w.text) + '</textarea>' +
     '<div class="row" style="margin-top:6px">' + U.btn(L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bWaGo', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bWaNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>';
 };
@@ -921,7 +1001,7 @@ var BT = {
   bPrDel: ['Entfernt dieses Logo; fragt zuerst.', 'Removes this logo; asks first.'],
   bPrDelSure: ['Entfernt das Logo endgültig.', 'Removes the logo for good.'],
   bPrDelNo: ['Nicht entfernen.', 'Do not remove.'],
-  bRkiHide: ['Zeigt alle Bewerbungen, oder blendet die in recruiting.ki abgelehnten aus. Unsere eigene Entscheidung ändert das nicht.', 'Shows all applications, or hides those rejected in recruiting.ki. Our own decision is not changed by this.'],
+  bAfReset: ['Hebt beide Filter auf und zeigt alle neuen Bewerbungen.', 'Clears both filters and shows all new applications.'],
   bAppAcceptSure: ['Übernimmt die Person trotzdem. In recruiting.ki ändert sich nichts.', 'Accepts the person anyway. Nothing changes in recruiting.ki.'],
   bAppAcceptNo: ['Nicht übernehmen; nichts ändert sich.', 'Do not accept; nothing changes.'],
   bAppWa: ['Öffnet WhatsApp mit einem kurzen Textvorschlag. Gesendet wird erst, wenn Sie dort auf Senden drücken.', 'Opens WhatsApp with a short suggested text. Nothing is sent until you press send there.'],

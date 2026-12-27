@@ -236,3 +236,26 @@ a.brandlink .pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sndtext{white-space:pre-wrap;word-break:break-word;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px;margin:4px 0;font:inherit}
 .sndrow{padding:6px;border:1px solid var(--line);border-radius:8px;margin-top:6px}.sndrow.on{border-color:var(--accent)}
 .sndrow textarea,.sndrow input{width:100%;max-width:32em}
+
+/* INB-14: Source and Status columns, sortable headers, filters; on a phone the columns stack under the name */
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.apptab th{text-align:left;white-space:nowrap}
+.thsort{background:none;border:0;padding:2px 0;font:inherit;font-weight:600;color:inherit;cursor:pointer}
+.thsort:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.afbar{align-items:flex-start;gap:8px;flex-wrap:wrap;margin:6px 0}
+.afbox{border:1px solid var(--line);border-radius:8px;padding:3px 8px}
+.afbox summary{cursor:pointer}
+.afbox fieldset{border:0;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:3px}
+.afbox label{display:flex;gap:6px;align-items:center}
+#app-hidden{align-self:center}
+@media (max-width:700px){
+  .apptab,.apptab tbody,.apptab tr,.apptab td{display:block;width:auto}
+  .apptab thead tr{display:flex;flex-wrap:wrap;gap:4px 12px}
+  .apptab thead th{display:block}
+  .apptab tbody tr{border-top:1px solid var(--line);padding:6px 0}
+  .apptab td{border:0;padding:2px 0}
+  .apptab td[data-l]:not(:empty)::before{content:attr(data-l) ": ";color:var(--muted);font-size:12px}
+  .apptab td[data-l]:empty{display:none}
+  .gonetab thead{display:none}
+}
+@media (max-width:700px){.top{flex-wrap:wrap;row-gap:6px}.top .seg{flex-wrap:wrap}}   /* the app header wraps on a phone: no sideways page scroll (INB-14) */

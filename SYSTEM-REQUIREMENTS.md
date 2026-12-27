@@ -939,12 +939,14 @@ more frequent than outbound search. It is not confirmed with the owner.
     means the type rejected, or the word. An id that cannot be looked up, or
     any other value, is shown as it is, escaped, never as an error; the read
     itself goes on.
-  - Replies list and dismissed list: a small label right by the logo, tooltip
+  - Replies list and dismissed list: a small label in the Status column
+    (INB-14; first it sat right by the logo), tooltip
     "Status in recruiting.ki, gelesen am <Zeit>" / "read at <time>". Our own
     state is shown as before.
   - A filter above the list: "Alle" / "Ohne in recruiting.ki abgelehnte"
     (default all), with the number hidden. The choice is kept in the browser
-    like the other view settings.
+    like the other view settings. Replaced by the Status filter of INB-14; a
+    choice made here is carried over once.
   - For an applicant rejected there, "Passt nicht" and "Spam" look muted but
     still work; their tooltip starts "Bereits in recruiting.ki abgelehnt".
     "Übernehmen" first asks in the page: "Bereits in recruiting.ki abgelehnt.
@@ -953,6 +955,40 @@ more frequent than outbound search. It is not confirmed with the owner.
     schema version, so the previous build still opens the file (DESIGN 3).
     Existing rows start empty; the next read fills them. The person's export
     (Art. 15) includes both; the purge clears both.
+- INB-14 **Source and Status as columns of their own, sortable, with
+  filters.** The list of new applications on the Replies page is a table
+  with real column headers: Name, Quelle/Source, Status, Eingang/Received,
+  Angaben/Details, Entscheidung/Decision. Our own decision needs no column,
+  as the list shows only undecided people.
+  - Source: recruiting.ki with its logo link (INB-12), the others by name:
+    "Postfach (E-Mail)", "E-Mail (eingefügt)", "Webformular", "WhatsApp",
+    "Post"; an unknown value as it is, escaped. Status: the status in
+    recruiting.ki as in INB-13; empty for other sources.
+  - Sort by Name, Source, Status and date received by a click on the header;
+    a second click reverses. Status sorts in the order of the process (new,
+    interview, in review, hired, rejected; a custom stage by its type), then
+    unknown values, then no status. Equal rows keep the order received. The
+    default order is as received, as before. The sorted header carries
+    aria-sort; the sort buttons work by keyboard and keep the focus.
+  - Filters for Source and Status: each value comes from the data, with its
+    count, so a new stage name appears by itself; "ohne Status" / "no
+    status" is one of them. Several values can be picked; both filters work
+    together. A filter is the list of values picked, or all: a value not
+    picked, also one that turns up later, is hidden.
+  - Whenever rows are hidden, the page says "N ausgeblendet" / "N hidden"
+    with "Alle zeigen" / "Show everyone", also when the whole list is
+    hidden. A stored value that no longer exists stays listed with 0 and
+    "zur Zeit niemand" / "nobody at the moment".
+  - Sort and filters are kept in the browser (localStorage). The INB-13
+    switch, if it was on, is carried over once into the Status filter.
+  - A row whose correction form, WhatsApp panel or Accept question is open
+    stays visible despite the filters, marked "Offen, darum trotz Filter
+    sichtbar"; typed text survives sorting and filtering. Closed, the filter
+    applies again.
+  - On a phone the columns stack under the name with their label; the page
+    does not scroll sideways (the app header wraps).
+  - The dismissed list has the same Source and Status columns, without
+    sorting and filters.
 - SCR-1 Propose a short first call with a booking link.
 - SCR-2 Call checklist: availability, notice period, salary expectation, hours,
   language, Approbation or specialty confirmation.

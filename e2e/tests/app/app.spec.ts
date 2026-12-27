@@ -867,7 +867,8 @@ test('APP-50 the status in recruiting.ki (INB-13): a label by the logo with the 
   await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveAttribute('data-tip', /^Status in recruiting\.ki, gelesen am \S/);
   await expect(row('Testbewerber Unbekannt').locator('.rkist')).toHaveText('<i>Warteliste</i>');            // as it is, escaped
   await expect(row('Testbewerber Unbekannt').locator('.rkist i')).toHaveCount(0);
-  await expect(row('Testbewerber Abgelehnt').locator('a.rkilink + .rkist')).toHaveCount(1);                  // right by the logo
+  await expect(row('Testbewerber Abgelehnt').locator('td.csrc a.rkilink')).toHaveCount(1);                   // INB-14: the logo in Source, the status in its own column
+  await expect(row('Testbewerber Abgelehnt').locator('td.cst .rkist')).toHaveCount(1);
   await expect(row('Testbewerberin Absage').locator('.rkist')).toHaveText('Absage');                         // a custom stage: its name, rejected by its type
   await expect(row('Testbewerberin Absage').locator('.rkist')).toHaveClass(/bad/);
   await expect(row('Testbewerberin Absage').locator('[data-a="bAppDismiss"][data-r="spam"]')).toHaveClass(/muted/);
@@ -876,16 +877,17 @@ test('APP-50 the status in recruiting.ki (INB-13): a label by the logo with the 
   await expect(ns).toHaveClass(/muted/); await expect(ns).toHaveAttribute('data-tip', /^Bereits in recruiting\.ki abgelehnt – Passt nicht/);
   await expect(row('Testbewerber Abgelehnt').locator('[data-a="bAppDismiss"][data-r="spam"]')).toHaveClass(/muted/);
   await expect(row('Testbewerberin Neu').locator('[data-a="bAppDismiss"][data-r="not_suitable"]')).not.toHaveClass(/muted/);
-  // the filter: default all; the choice is kept; the count hidden is shown
-  await expect(page.locator('#rki-filter [data-v="0"]')).toHaveAttribute('aria-pressed', 'true');
+  // the Status filter (INB-14, it replaced the switch): default all; the choice is kept; the count hidden is shown
+  await expect(page.locator('#af-st-sum')).toContainText('alle');
   await expect(page.locator('#applications tr[data-app]')).toHaveCount(5);
-  await page.locator('#rki-filter [data-v="1"]').click();
+  await page.locator('#af-st-sum').click();
+  await page.locator('#af-st input[data-k="abgelehnt"]').uncheck();
+  await page.locator('#af-st input[data-k="absage"]').uncheck();
   await expect(page.locator('#applications tr[data-app]')).toHaveCount(2);
-  await expect(page.locator('#rki-hidden')).toHaveText('3 ausgeblendet');
+  await expect(page.locator('#app-hidden')).toContainText('3 ausgeblendet');
   await page.reload(); await go(page, 'replies');
-  await expect(page.locator('#rki-filter [data-v="1"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#applications tr[data-app]')).toHaveCount(2);
-  await page.locator('#rki-filter [data-v="0"]').click();
+  await page.locator('#app-hidden [data-a="bAfReset"]').click();
   await expect(page.locator('#applications tr[data-app]')).toHaveCount(5);
   // Not suitable still works on a muted button; recruiting.ki keeps its status, we keep ours
   await ns.click();
@@ -1056,4 +1058,116 @@ test('APP-53 senders (SET-20): entries in Settings; a draft picks who it goes ou
   // English
   await page.locator('[data-a="lang"][data-l="en"]').click(); await page.goto(URL + '#/settings/set-practice');
   await expect(page.locator('#set-senders')).toHaveText('Senders: name and signature');
+});
+
+test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortable by keyboard with aria-sort, filters with counts that work together, kept across reloads; hidden rows always counted; open forms survive; the old switch carried over; escaped; phone width; DE/EN @p1', async ({ page, request, context }) => {
+  await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));   // never the real site
+  const ap = (n: number, name: string, st: string) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-2b2b3c4d5e6f`, name, email: `inb14-${n}@mail.example`, phone: '+49 170 555100' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
+  const rki = [ap(1, 'Testbewerberin Dora', 'Interview'), ap(2, 'Testbewerber Anton', 'Abgelehnt'), ap(3, 'Testbewerberin Cleo', 'neu'), ap(4, 'Testbewerber Bert', '<b>Warteliste</b>')];
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: rki } });
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(4);
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_email: 'inb14-e@mail.example', from_name: 'Testbewerberin Emma', channel: 'email' });
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Düsseldorf.', from_email: 'inb14-f@mail.example', from_name: 'Testbewerber Fritz', channel: 'web' });
+  const apps = (await call(request, 'GET', '/api/applications')).json; const id = (n: string) => apps.find((x: any) => x.from_name === n).id;
+  const rows = page.locator('#applications tr[data-app]');
+  const names = async () => (await rows.locator('a.gname').allTextContents()).map((t) => t.replace('Testbewerber', '').replace(/^in /, '').trim());
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  // real table headers; the default order is as received
+  await expect(page.locator('#applications thead th[scope="col"]')).toHaveCount(6);
+  await expect(page.locator('#applications thead th[aria-sort="none"]')).toHaveCount(4);
+  expect(await names()).toEqual(['Dora', 'Anton', 'Cleo', 'Bert', 'Emma', 'Fritz']);
+  const r = (n: string) => page.locator(`#applications tr[data-app="${id(n)}"]`);
+  await expect(r('Testbewerberin Dora').locator('td.csrc a.rkilink')).toHaveCount(1);
+  await expect(r('Testbewerberin Dora').locator('td.cst .rkist')).toHaveText('Interview');
+  await expect(r('Testbewerberin Emma').locator('td.csrc')).toHaveText('E-Mail (eingefügt)');
+  await expect(r('Testbewerberin Emma').locator('td.cst')).toHaveText('');                                   // no status for other sources
+  await expect(r('Testbewerber Fritz').locator('td.csrc')).toHaveText('Webformular');
+  // Status sorts in the order of the process, then unknown, then no status; equal rows keep their order; again: reversed
+  await page.locator('#as-st').click();
+  await expect(page.locator('#applications thead th:has(#as-st)')).toHaveAttribute('aria-sort', 'ascending');
+  await expect(page.locator('#as-st')).toBeFocused();
+  expect(await names()).toEqual(['Cleo', 'Dora', 'Anton', 'Bert', 'Emma', 'Fritz']);
+  await page.keyboard.press('Enter');                                                                         // by keyboard, the focus stayed
+  await expect(page.locator('#applications thead th:has(#as-st)')).toHaveAttribute('aria-sort', 'descending');
+  expect(await names()).toEqual(['Emma', 'Fritz', 'Bert', 'Anton', 'Dora', 'Cleo']);
+  await page.locator('#as-name').focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#as-name')).toBeFocused();
+  expect(await names()).toEqual(['Anton', 'Bert', 'Fritz', 'Cleo', 'Dora', 'Emma']);                         // the whole name: "Testbewerber …" before "Testbewerberin …"
+  await page.locator('#as-src').click();                                                                      // E-Mail…, recruiting.ki ×4 (in the order received), Webformular
+  expect(await names()).toEqual(['Emma', 'Dora', 'Anton', 'Cleo', 'Bert', 'Fritz']);
+  await page.locator('#as-recv').click(); expect(await names()).toEqual(['Dora', 'Anton', 'Cleo', 'Bert', 'Emma', 'Fritz']);
+  await page.locator('#as-name').click(); await page.locator('#as-name').click();                             // name, descending
+  await page.reload(); await go(page, 'replies');
+  expect(await names()).toEqual(['Emma', 'Dora', 'Cleo', 'Fritz', 'Bert', 'Anton']);                         // kept
+  await expect(page.locator('#applications thead th:has(#as-name)')).toHaveAttribute('aria-sort', 'descending');
+  // filters: values from the data, each with its count; escaped; several picked; both together; the focus stays
+  await page.locator('#af-src-sum').click();
+  await expect(page.locator('#af-src label')).toHaveText(['Alle', 'E-Mail (eingefügt) (1)', 'recruiting.ki (4)', 'Webformular (1)']);
+  await page.locator('#af-st-sum').click();
+  await expect(page.locator('#af-st label')).toHaveText(['Alle', 'Neu (1)', 'Interview (1)', 'Abgelehnt (1)', '<b>Warteliste</b> (1)', 'ohne Status (2)']);
+  await expect(page.locator('#af-st b:text("Warteliste")')).toHaveCount(0);
+  await page.locator('#af-src input[data-k="ch:web"]').uncheck();
+  await expect(page.locator('#af-src input[data-k="ch:web"]')).toBeFocused();
+  await expect(rows).toHaveCount(5); await expect(page.locator('#app-hidden')).toContainText('1 ausgeblendet');
+  await page.locator('#af-st input[data-k=""]').uncheck(); await page.locator('#af-st input[data-k="abgelehnt"]').uncheck();
+  expect(await names()).toEqual(['Dora', 'Cleo', 'Bert']);                                                   // recruiting.ki, not rejected; Emma has no status
+  await expect(page.locator('#app-hidden')).toContainText('3 ausgeblendet');
+  await expect(page.locator('#af-st-sum')).toContainText('3 von 5');
+  // a new applicant with a status not picked: hidden, and counted
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [...rki, ap(5, 'Testbewerberin Gina', 'Probearbeit')] } });
+  await call(request, 'POST', '/api/recruitingki/sync', {});
+  await page.reload(); await go(page, 'replies');
+  expect(await names()).toEqual(['Dora', 'Cleo', 'Bert']);
+  await expect(page.locator('#app-hidden')).toContainText('4 ausgeblendet');
+  await page.locator('#af-st-sum').click();
+  await expect(page.locator('#af-st input[data-k="probearbeit"]')).not.toBeChecked();
+  // an open pencil form and an open Accept question survive sorting and filtering; typed text stays
+  await page.locator('#af-st input[data-k="abgelehnt"]').check();
+  await r('Testbewerber Anton').locator('select').selectOption('mfa'); await r('Testbewerber Anton').locator('[data-a="bAppAccept"]').click();
+  await expect(page.locator(`tr[data-confirm="${id('Testbewerber Anton')}"]`)).toHaveCount(1);
+  await r('Testbewerberin Dora').locator('[data-a="bAppEdit"]').click();
+  await page.locator(`#bf-town-${id('Testbewerberin Dora')}`).fill('Neuss-Mitte');
+  await page.locator('#as-st').click();
+  await expect(page.locator(`#bf-town-${id('Testbewerberin Dora')}`)).toHaveValue('Neuss-Mitte');
+  await page.locator('#af-st input[data-k="abgelehnt"]').uncheck(); await page.locator('#af-st input[data-k="interview"]').uncheck();
+  await expect(r('Testbewerber Anton')).toHaveCount(1); await expect(page.locator(`tr[data-confirm="${id('Testbewerber Anton')}"]`)).toHaveCount(1);
+  await expect(r('Testbewerberin Dora')).toContainText('Offen, darum trotz Filter sichtbar');
+  await expect(page.locator(`#bf-town-${id('Testbewerberin Dora')}`)).toHaveValue('Neuss-Mitte');
+  await page.locator(`tr[data-confirm="${id('Testbewerber Anton')}"] [data-a="bAppAcceptNo"]`).click();
+  await page.locator(`[data-a="bAppFixCancel"][data-id="${id('Testbewerberin Dora')}"]`).click();
+  await expect(r('Testbewerber Anton')).toHaveCount(0); await expect(r('Testbewerberin Dora')).toHaveCount(0);  // closed: the filter applies again
+  // a stored value that no longer exists hides nobody without a hint
+  await page.evaluate(() => localStorage.setItem('praxis.appFilter', JSON.stringify({ src: null, st: ['gibt-es-nicht'] })));
+  await page.reload(); await go(page, 'replies');
+  await expect(rows).toHaveCount(0); await expect(page.locator('#app-allhidden')).toBeVisible();
+  await expect(page.locator('#app-hidden')).toContainText('7 ausgeblendet');
+  await page.locator('#af-st-sum').click();
+  await expect(page.locator('#af-st label.muted')).toContainText('gibt-es-nicht (0) – zur Zeit niemand');
+  await page.locator('#app-hidden [data-a="bAfReset"]').click();
+  await expect(rows).toHaveCount(7); await expect(page.locator('#app-hidden')).toHaveCount(0);
+  // the old switch "without those rejected" is carried over once
+  await page.evaluate(() => { localStorage.removeItem('praxis.appFilter'); localStorage.setItem('praxis.rkiHide', '1'); });
+  await page.reload(); await go(page, 'replies');
+  await expect(rows).toHaveCount(6); await expect(r('Testbewerber Anton')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('praxis.rkiHide'))).toBeNull();
+  await page.locator('#app-hidden [data-a="bAfReset"]').click();
+  // English
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await expect(page.locator('#applications thead th')).toHaveText([/^Name/, /^Source/, /^Status/, /^Received/, 'Details', 'Decision']);
+  await page.locator('#af-src-sum').click(); await page.locator('#af-src input[data-k="ch:email"]').uncheck();   // after a reload the boxes start closed
+  await expect(page.locator('#app-hidden')).toContainText('1 hidden'); await expect(page.locator('#app-hidden [data-a="bAfReset"]')).toHaveText('Show everyone');
+  await expect(page.locator('#app-hidden [data-a="bAfReset"]')).toHaveAttribute('data-tip', /Clears both filters/);
+  // the Dismissed list has the same Source and Status columns
+  await call(request, 'POST', `/api/applications/${id('Testbewerber Anton')}/dismiss`, { reason: 'not_suitable' });
+  await page.reload(); await go(page, 'replies'); await page.locator('#apps-gone summary').click();
+  const gone = page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Anton')}"]`);
+  await expect(gone.locator('td.csrc a.rkilink')).toHaveCount(1); await expect(gone.locator('td.cst .rkist')).toHaveText('Rejected');
+  await expect(page.locator('#apps-gone thead th[scope="col"]')).toHaveCount(6);
+  // a phone: the columns stack under the name, no sideways scroll
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.locator('#as-name')).toBeVisible();
+  expect(await page.evaluate(() => { const t = document.querySelector('#applications table') as HTMLElement; return [t.scrollWidth <= t.clientWidth + 1, document.documentElement.scrollWidth <= window.innerWidth + 1]; })).toEqual([true, true]);
+  const box = async (sel: string) => (await r('Testbewerberin Cleo').locator(sel).boundingBox())!;
+  expect((await box('td.csrc')).y).toBeGreaterThan((await box('td:first-child')).y);                         // under the name
 });
