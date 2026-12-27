@@ -142,7 +142,8 @@ golang.org/x/image.
 | Simulated sending | `Mailer` adapter (SMTP/Gmail). `mailto:` and `wa.me` links stay as a fallback |
 | Simulated AI | `LlmClient` with provider and model per task (SET-5) |
 | Fictional registers | Real adapters only after terms are checked (spec section 7). Until then, fictional adapter stays |
-| Reset demo data | Exists only in a demo practice (`practice.is_demo=1`) |
+| Reset demo data | Exists only in a demo practice (`practice.is_demo=1`); not in `app/` |
+| Show me scenarios, "A day in 60 seconds", Guide me "do it for me" | Not in `app/`: its side panel has What's new, Show me (links to real pages) and Inner works read from `GET /api/connections` (UI-8, UI-9). Every feature for users adds an entry to `RM.NEWS` in the same commit |
 | Recruiting.ki connection, job ad channels (Settings, simulated) | `recruitingki` adapter (planned), job ad channels as settings; Google Jobs needs JobPosting data on the career page |
 | Unsolicited applications on the Replies page (simulated by rules) | `inbound` table and `/api/applications/*` (built); `app/` shows the same card wired to it |
 | JSON export and import | Export and deletion of rules and decisions (NFR-13). Full candidate export on request |

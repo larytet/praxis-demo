@@ -664,6 +664,7 @@ func (a *App) routes() []route {
 	rs = append(rs, a.routesWaterfall()...)
 	rs = append(rs, a.routesInbound()...)
 	rs = append(rs, a.routesPublications()...)
+	rs = append(rs, a.routesConnections()...)
 	rs = append(rs, a.routesInboundFix()...)
 	rs = append(rs, a.routesRecruitingKi()...)
 	return rs

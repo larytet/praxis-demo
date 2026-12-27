@@ -484,3 +484,12 @@ func TestOpenAlexInst(t *testing.T) {
 		}
 	}
 }
+
+// UI-8: a local or test mail host is not a real mail server
+func TestMailHostReal(t *testing.T) {
+	for h, want := range map[string]bool{"": false, "localhost": false, "127.0.0.1": false, "mail.praxis.test": false, "smtp.invalid": false, "greenmail": true, "smtp.mailbox.org": true, "mail.example.com": false} {
+		if got := mailHostReal(h); got != want {
+			t.Errorf("mailHostReal(%q) = %v, want %v", h, got, want)
+		}
+	}
+}

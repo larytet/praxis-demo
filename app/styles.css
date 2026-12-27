@@ -259,3 +259,19 @@ a.brandlink .pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .gonetab thead{display:none}
 }
 @media (max-width:700px){.top{flex-wrap:wrap;row-gap:6px}.top .seg{flex-wrap:wrap}}   /* the app header wraps on a phone: no sideways page scroll (INB-14) */
+/* side panel and tour: close button, What's new, unseen dot, simulated tags (spec UI-8) */
+.sidehead{display:flex;align-items:stretch;position:sticky;top:0;background:var(--panel);z-index:3;border-bottom:1px solid var(--line)}
+.sidehead .tabs{flex:1;border-bottom:0;position:static}
+.xclose{min-width:32px;min-height:32px;border:0;background:none;color:var(--muted);font-size:22px;line-height:1;border-radius:8px;cursor:pointer;padding:0 6px}
+.xclose:hover,.xclose:focus-visible{color:var(--text);background:var(--panel2)}
+.guide .xclose{position:absolute;top:6px;right:6px}
+.guide h2{padding-right:34px}
+.ndot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-left:6px;vertical-align:middle}
+ol.news{list-style:none;padding:0;margin:0}
+ol.news li{padding:8px 0;border-bottom:1px solid var(--line)}
+ol.news li a{font-size:13px}
+ul.showme{padding-left:18px;margin:0}
+ul.showme li{margin:4px 0}
+.simtag{font-size:11px;font-weight:500;vertical-align:middle}
+#inner-conn td{padding:4px 6px 4px 0;vertical-align:top}
+@media (max-width:700px){.side{position:fixed;left:0;right:0;bottom:0;max-height:60vh;z-index:60;border-left:0;border-top:1px solid var(--line);box-shadow:var(--shadow)}}

@@ -296,21 +296,22 @@ func (a *App) pubMark(r *Req, confirm bool) any {
 	c := a.candOr404(r.P["id"])
 	var pubs []map[string]any
 	json.Unmarshal([]byte(str(c, "pubs_json")), &pubs)
-	out, hit := []map[string]any{}, false
+	hit := false
 	for _, p := range pubs {
 		if fmt.Sprint(p["pmid"]) == r.P["pmid"] {
 			hit = true
-			if !confirm {
-				continue
+			if confirm {
+				p["confirmed"], p["rejected"] = true, false
+			} else { // kept, marked: a new search does not bring it back (SRC-36)
+				p["rejected"], p["confirmed"] = true, false
 			}
-			p["confirmed"] = true
 		}
-		out = append(out, p)
 	}
 	if !hit {
 		bad(404, "publication")
 	}
-	raw, _ := jsonMarshal(out)
+	out := visiblePubs(pubs)
+	raw, _ := jsonMarshal(pubs)
 	a.run("UPDATE candidate SET pubs_json=? WHERE id=?", string(raw), num(c, "id"))
 	act := "publication_confirmed"
 	if !confirm {
@@ -320,19 +321,38 @@ func (a *App) pubMark(r *Req, confirm bool) any {
 	return Row{"publications": out}
 }
 
-// keepConfirmed carries a person's earlier confirmations over to a new search
-func keepConfirmed(old string, pubs []map[string]any) {
+// keepMarks carries a person's earlier decisions over to a new search: confirmed stays confirmed, "not this person" stays rejected
+// (stored, not shown), so the next search does not bring it back.
+func keepMarks(old string, pubs []map[string]any) {
 	var prev []map[string]any
 	json.Unmarshal([]byte(old), &prev)
-	done := map[string]bool{}
+	done, rej := map[string]bool{}, map[string]bool{}
 	for _, p := range prev {
 		if b, _ := p["confirmed"].(bool); b {
 			done[fmt.Sprint(p["pmid"])] = true
 		}
-	}
-	for _, p := range pubs {
-		if done[fmt.Sprint(p["pmid"])] {
-			p["confirmed"] = true
+		if b, _ := p["rejected"].(bool); b {
+			rej[fmt.Sprint(p["pmid"])] = true
 		}
 	}
+	for _, p := range pubs {
+		id := fmt.Sprint(p["pmid"])
+		if done[id] {
+			p["confirmed"] = true
+		}
+		if rej[id] {
+			p["rejected"] = true
+		}
+	}
+}
+
+// visiblePubs: the hits a person sees; rejected ones stay stored only
+func visiblePubs(pubs []map[string]any) []map[string]any {
+	out := []map[string]any{}
+	for _, p := range pubs {
+		if b, _ := p["rejected"].(bool); !b {
+			out = append(out, p)
+		}
+	}
+	return out
 }

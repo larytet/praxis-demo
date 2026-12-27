@@ -709,6 +709,11 @@ the engine suggests switching that rule off.
     0.001 $; a free key 1 $ a day). NCBI asks for an `email` parameter
     too: left out on purpose (no contact address of the practice); to be
     decided by the owner.
+- SRC-36 **"Not this person" is remembered.** [added, 27 Dec 2026] A
+  publication a person removed with "Nicht diese Person" stays stored with
+  the person, marked as rejected, and is never shown again: a new search
+  does not bring it back, like a confirmation (SRC-35) is kept. Confirming
+  it later is not offered; the hit is simply gone from the list.
 - CON-1 Sending channels: email when an address exists (marked **verified by a
   third party** or not), WhatsApp when a verified or plausible mobile number
   exists. Never fax.
@@ -1471,6 +1476,8 @@ a hire costs. The mock simulates everything (view "Ads").
 
 ### 8.2 Show me and Guide me
 
+(This section describes the mock. The live app has its own, see UI-8 and UI-9.)
+
 - **Guide me:** a step-by-step tour with a short explanation of each step. It
   highlights the control and can "do it for me". It follows the pipeline order.
 - **Show me:** a side panel with scenario buttons that simulate events and show
@@ -1533,6 +1540,48 @@ a hire costs. The mock simulates everything (view "Ads").
   panel for touch use.
 - UI-6 **Mock honesty.** Anything simulated says so on screen, and the Show me
   and Guide me panels (8.2) cover each scenario.
+- UI-8 **Help in the live app.** [added, 27 Dec 2026] The app connected to the
+  server has its own Guide me and side panel; the mock keeps its own.
+  - Guide me is a tour of about 10 to 14 steps over the real pages, in the
+    order of daily work: applications with Source and Status, correcting
+    details, accept / not suitable / spam, WhatsApp and the sender, approval
+    before sending, replies, then the main settings (recruiting.ki, practice
+    and senders, web search, publication sources, retention). It only opens
+    pages and marks spots: it changes nothing and sends nothing, and every
+    step points to something that exists, also with an empty list (then the
+    list itself).
+  - The side panel has the tabs "Neu" (UI-9), "Show me" (each tour step as a
+    link that opens the page and marks the spot) and "Innenleben". There are
+    no sample-data scenarios, no "A day in 60 seconds" and no "Reset demo
+    data" in the live app; no button in the panel changes server data.
+  - "Innenleben" says per page where the data comes from, and shows what is
+    really connected, read from the server (`GET /api/connections` plus the
+    recruiting.ki, web search and publication states): recruiting.ki,
+    sending email, the mailbox, the WhatsApp Business API, web search, each
+    publication source, the AI model. A mail host that is empty, local or a
+    test name counts as "not set up", one that does not resolve as "not
+    reachable". States only: no key, no host name, no applicant data. Nothing
+    real is called simulated.
+  - The note "Simuliert" stands only on what is simulated: whole pages that
+    are (overview, pipeline, ads), the lower part of Search and Metrics below
+    their real cards, and single Settings cards (registers, boards, Google &
+    MCP, AI model, tuning, autopilot sample, timers sample). The top bar's
+    Autopilot button shows the server's state and opens the card where the
+    owner switches it.
+  - A small × at the top right of the side panel and of the Guide me box
+    (accessible name, at least 24 px); Esc closes too, and the focus goes
+    back to the button that opened it. A closed panel stays closed over page
+    changes and reloads. On a phone (≤ 700 px) the panel starts closed and,
+    when opened, covers at most 60 % of the screen.
+- UI-9 **What's new.** [added, 27 Dec 2026] The side panel's tab "Neu" lists
+  the changes for users, newest first: a date, one or two plain sentences in
+  German and English, and a link that opens the page with the feature. The
+  Show me button carries a small dot (with a text for screen readers) while
+  the newest entry is unseen; seen is kept in the browser. **Rule: every
+  feature for users adds an entry** (`RM.NEWS` in `app/ui3.js`) in the same
+  commit, with no names of people or of the practice and no applicant
+  details. A test checks that each entry has both languages and a link that
+  opens a page where the feature is.
 
 ### 8.2.2 Home screen and menu
 

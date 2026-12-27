@@ -162,9 +162,18 @@ test('APP-12 usage page lists provider calls with identifiers only @p1', async (
   expect(await page.locator('#usagelog').innerText()).not.toContain('Secret Name');
 });
 
-test('APP-13 pages that are not connected say so @p1', async ({ page }) => {
+test('APP-13 simulated parts say so, and only they (UI-8): whole pages, the lower part of Search and Metrics, single Settings cards @p1', async ({ page }) => {
   await open(page);
-  for (const v of ['overview', 'search', 'settings', 'metrics', 'pipeline', 'ads']) { await go(page, v); await expect(page.locator('#main')).toContainText(/Simulated page|Simulierte Seite/); }
+  for (const v of ['overview', 'pipeline', 'ads']) { await go(page, v); await expect(page.locator('#main #sim-page')).toContainText('Simulated page'); }
+  for (const v of ['search', 'metrics']) { await go(page, v); await expect(page.locator('#main #sim-page')).toHaveCount(0); await expect(page.locator('#main #sim-part')).toContainText('Simulated from here on'); }
+  await go(page, 'metrics'); expect(await page.evaluate(() => { const l = document.getElementById('live-metrics'), s = document.getElementById('sim-part'); return !!l && !!s && !!(l.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); })).toBe(true);   // the real card comes first
+  for (const v of ['contact', 'replies', 'decisions', 'usage', 'roles']) { await go(page, v); await expect(page.locator('#main')).not.toContainText(/Simulated|Simuliert/); }
+  await go(page, 'settings');
+  for (const [k, sim] of [['set-rki', false], ['set-practice', false], ['set-search', false], ['set-pub', false], ['set-theme', false], ['set-nets', true], ['set-ai', true], ['set-auto', true]] as [string, boolean][]) {
+    await tab(page, 'settings', ({ 'set-pub': 'set-reg' } as any)[k] || k); const h2 = page.locator(`#${k} h2`).first();
+    if (sim) await expect(h2.locator('.simtag')).toHaveText('Simulated'); else await expect(page.locator(`#${k} .simtag`)).toHaveCount(0);
+  }
+  await tab(page, 'settings', 'set-timers'); await expect(page.locator('#set-retention .simtag')).toHaveCount(0);
 });
 
 test('APP-14 German interface and the bell shows backend alerts @p2', async ({ page, request }) => {
@@ -1219,4 +1228,131 @@ test('APP-55 publication sources (SRC-35): Settings shows the server\'s real sta
   await page.evaluate((t) => localStorage.setItem('praxis.token', t), MANAGER); await page.goto(URL + '#/settings/set-pub'); await page.reload();
   await expect(card).toBeVisible(); await expect(card.locator('tr[data-pub="pubmed"]')).toContainText(/last success|zuletzt erfolgreich/);
   await expect(card.locator('#pub-on-pubmed')).toBeDisabled(); await expect(card.locator('[data-a="bPubTest"]')).toHaveCount(0);
+});
+
+// ---------- side panel, What's new and Guide me on the live app (UI-8, UI-9)
+const NEWS_ID = /^n-[a-z]+$/;
+test('APP-56 side panel (UI-8): What\'s new, Show me, Inner works; x and Esc close it with focus back on the opener; stays closed over pages and reloads; starts closed on a phone; nothing in it changes data @p1', async ({ page, request }) => {
+  await open(page);
+  const side = page.locator('#sidepanel'), opener = page.locator('header [data-a="toggleSide"]');
+  await expect(side).toBeVisible();
+  await expect(side.locator('[data-a="sideTab"]')).toHaveText(['What\'s new', 'Show me', 'Inner works']);
+  await expect(page.locator('#app [data-a="scn"], #app [data-a="demoStart"], #app [data-a="reset"], #app [data-a="gAuto"]')).toHaveCount(0);   // the sample-data scenarios are only in the mock
+  const x = side.locator('[data-a="sideClose"]');
+  await expect(x).toHaveAttribute('aria-label', 'Close the side panel');
+  const box = await x.boundingBox(); expect(box!.width).toBeGreaterThanOrEqual(24); expect(box!.height).toBeGreaterThanOrEqual(24);
+  await x.click(); await expect(side).toHaveCount(0); await expect(opener).toBeFocused(); await expect(opener).toHaveAttribute('aria-pressed', 'false');
+  await go(page, 'replies'); await expect(side).toHaveCount(0);
+  await page.reload(); await expect(page.locator('nav.nav')).toBeVisible(); await expect(side).toHaveCount(0);
+  await opener.click(); await expect(side).toBeVisible();
+  await side.locator('[data-a="sideTab"][data-t="show"]').click(); await expect(side.locator('[data-a="sideTab"][data-t="show"]')).toBeFocused();
+  await page.keyboard.press('Escape'); await expect(side).toHaveCount(0); await expect(opener).toBeFocused();
+  await opener.click();
+  // Show me only opens pages: nothing on the server changes
+  const before = JSON.stringify([(await call(request, 'GET', '/api/applications')).json, (await call(request, 'GET', '/api/messages')).json.length, (await call(request, 'GET', '/api/candidates')).json.length]);
+  await side.locator('[data-a="sideTab"][data-t="show"]').click();
+  const n = await side.locator('[data-a="showMe"]').count(); expect(n).toBeGreaterThanOrEqual(10);
+  for (let i = 0; i < n; i++) { await page.locator('#sidepanel [data-a="showMe"]').nth(i).click(); await expect(page.locator('#main .hl')).toHaveCount(1); }
+  // Inner works: read from the server, states only
+  await page.locator('#sidepanel [data-a="sideTab"][data-t="inner"]').click();
+  const inner = page.locator('#inner-conn');
+  await expect(inner.locator('tr[data-conn]')).toHaveCount(9);
+  await expect(inner.locator('[data-conn="recruitingki"]')).toContainText('not connected');
+  await expect(inner.locator('[data-conn="ai"]')).toContainText(/connected|not connected/);
+  await expect(inner.locator('[data-conn="websearch"]')).toBeVisible();
+  await expect(inner.locator('[data-conn="pub-pubmed"]')).toContainText(/on|off/);
+  await expect(page.locator('#sidepanel')).not.toContainText(/simulated in the browser|is simulated/i);   // nothing real is called simulated there
+  const conn = (await call(request, 'GET', '/api/connections')).json;
+  expect(Object.keys(conn).sort()).toEqual(['ai_available', 'ai_on', 'email_inbox', 'email_send', 'recruitingki', 'whatsapp_api']);
+  expect(JSON.stringify(conn)).not.toMatch(/greenmail|localhost|:\d{2,5}|key|secret/i);
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key-ui8' });
+  expect((await call(request, 'GET', '/api/connections')).json.recruitingki).toBe(true);
+  await expect(page.locator('#sidepanel')).not.toContainText('rki-test-key-ui8');
+  const after = JSON.stringify([(await call(request, 'GET', '/api/applications')).json, (await call(request, 'GET', '/api/messages')).json.length, (await call(request, 'GET', '/api/candidates')).json.length]);
+  expect(after).toBe(before);
+  // a phone starts with the panel closed, until a person opens it
+  const ctx = await page.context().browser()!.newContext({ viewport: { width: 390, height: 800 }, baseURL: test.info().project.use.baseURL });
+  const ph = await ctx.newPage(); await open(ph);
+  await expect(ph.locator('#sidepanel')).toHaveCount(0);
+  await ph.locator('header [data-a="toggleSide"]').click(); await expect(ph.locator('#sidepanel')).toBeVisible();
+  const pb = await ph.locator('#sidepanel').boundingBox(); expect(pb!.height).toBeLessThanOrEqual(800 * 0.61);   // never the whole page
+  await ph.locator('#sidepanel [data-a="sideClose"]').click(); await expect(ph.locator('#sidepanel')).toHaveCount(0);
+  await ctx.close();
+});
+
+test('APP-57 What\'s new (UI-9): newest first, dated, German and English, every link opens a page where the feature is; a dot with screen-reader text until seen @p1', async ({ page }) => {
+  await open(page);
+  const news = await page.evaluate(() => (window as any).RM.NEWS);
+  expect(news.length).toBeGreaterThanOrEqual(8);
+  const ids = new Set();
+  for (const n of news) {
+    expect(n.id).toMatch(NEWS_ID); expect(ids.has(n.id)).toBe(false); ids.add(n.id);
+    expect(n.d).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    for (const t of [n.de, n.en]) { expect(t.length).toBeGreaterThan(20); expect(t.length).toBeLessThan(400); expect(t.split(/[.!?](\s|$)/).filter((x: string) => x && x.trim()).length).toBeLessThanOrEqual(3); }
+    expect(n.de).not.toBe(n.en);
+    expect(n.link).toMatch(/^#\/[a-z]+(\/[\w-]+)?$/); expect(n.sel).toMatch(/^#[\w-]+$/);
+  }
+  expect(news.map((n: any) => n.d)).toEqual([...news.map((n: any) => n.d)].sort().reverse());   // newest first
+  // the dot: shown until the tab has been seen, kept in the browser
+  const opener = page.locator('header [data-a="toggleSide"]');
+  await page.evaluate(() => localStorage.removeItem('praxis.newsSeen')); await page.reload(); await expect(page.locator('nav.nav')).toBeVisible();
+  await expect(opener.locator('.ndot')).toHaveCount(1); await expect(opener.locator('.sr')).toHaveText(/news available/);
+  await page.locator('#sidepanel [data-a="sideTab"][data-t="new"]').click();
+  await expect(page.locator('#sidepanel ol.news li')).toHaveCount(news.length);
+  await expect(opener.locator('.ndot')).toHaveCount(0);
+  await page.reload(); await expect(page.locator('nav.nav')).toBeVisible(); await expect(opener.locator('.ndot')).toHaveCount(0);
+  // every link opens its page with the feature on it, in both languages
+  for (const lang of ['en', 'de']) {
+    await page.locator(`[data-a="lang"][data-l="${lang}"]`).click();
+    await page.locator('#sidepanel [data-a="sideTab"][data-t="new"]').click();
+    for (const n of news) {
+      await expect(page.locator(`#sidepanel li[data-news="${n.id}"]`)).toContainText(lang === 'de' ? n.de.slice(0, 30) : n.en.slice(0, 30));
+      await page.locator(`#sidepanel li[data-news="${n.id}"] a`).click();
+      await expect(page).toHaveURL(new RegExp(n.link.replace(/[/#]/g, (c: string) => '\\' + c) + '$'));
+      await expect(page.locator(`#main ${n.sel}`)).toBeVisible();
+    }
+  }
+});
+
+async function tourSteps(page: Page, request: any) {
+  const before = JSON.stringify([(await call(request, 'GET', '/api/applications')).json, (await call(request, 'GET', '/api/messages')).json, (await call(request, 'GET', '/api/candidates')).json.length]);
+  await page.locator('header [data-a="guide"]').click();
+  const g = page.locator('.guide[role="dialog"]'); await expect(g).toBeVisible();
+  const steps = await page.evaluate(() => (window as any).RM.GUIDE.length);
+  expect(steps).toBeGreaterThanOrEqual(10); expect(steps).toBeLessThanOrEqual(14);
+  const used: string[] = [];
+  for (let i = 0; i < steps; i++) {
+    await expect(g.locator('.st')).toHaveText(`Step ${i + 1} / ${steps}`);
+    const s = await page.evaluate((k) => { const st = (window as any).RM.GUIDE[k]; return { v: st.v, anchor: st.anchor, sel: st.sel }; }, i);
+    await expect(page.locator(`nav [data-v="${s.v}"]`)).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator(`#main ${s.anchor}`)).toBeVisible();   // the card the step is about is there and its tab is open
+    await expect(page.locator('#main .hl')).toHaveCount(1);
+    used.push(await page.evaluate((sel) => sel.find((q: string) => document.querySelector(q)) || '', s.sel));
+    if (i < steps - 1) await g.locator('[data-a="gNext"]').click();
+  }
+  await g.locator('[data-a="gPrev"]').click(); await expect(g.locator('.st')).toHaveText(`Step ${steps - 1} / ${steps}`);
+  await g.locator('[data-a="gEnd"]').click(); await expect(g).toHaveCount(0);
+  await expect(page.locator('header [data-a="guide"]')).toBeFocused();
+  await page.locator('header [data-a="guide"]').click(); await expect(g).toBeVisible(); await page.keyboard.press('Escape'); await expect(g).toHaveCount(0);
+  const after = JSON.stringify([(await call(request, 'GET', '/api/applications')).json, (await call(request, 'GET', '/api/messages')).json, (await call(request, 'GET', '/api/candidates')).json.length]);
+  expect(after, 'the tour changes nothing').toBe(before);
+  return used;
+}
+test('APP-58 Guide me (UI-8): every step points to something that exists, on an empty and on a filled database; x and Esc end it; it changes and sends nothing @p1', async ({ page, request, context }) => {
+  await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));
+  await open(page);
+  await expect(page.locator('.guide')).toHaveCount(0);
+  const x = async () => { await page.locator('header [data-a="guide"]').click(); const b = page.locator('.guide [data-a="gEnd"]'); await expect(b).toHaveAttribute('aria-label', 'End the tour'); const bb = await b.boundingBox(); expect(bb!.width).toBeGreaterThanOrEqual(24); await b.click(); await expect(page.locator('.guide')).toHaveCount(0); };
+  await x();
+  const empty = await tourSteps(page, request);
+  expect(empty.every((s) => s !== '')).toBe(true);
+  // filled: applications from recruiting.ki with a mobile number, and one by email
+  const ap = (n: number) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-2b2b3c4d5e70`, name: 'Testbewerberin Tour ' + n, email: `ui8-${n}@mail.example`, phone: '+49 170 555200' + n, location: 'Neuss', source: 'Facebook', pipeline_status: 'neu', additional_data: {} });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1), ap(2)] } });
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(2);
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_email: 'ui8-e@mail.example', from_name: 'Testbewerber Tour E', channel: 'email' });
+  await page.reload(); await expect(page.locator('nav.nav')).toBeVisible(); await page.waitForLoadState('networkidle');
+  const filled = await tourSteps(page, request);
+  for (const s of ['#applications .pencil', '#applications [data-a="bAppAccept"]', '#applications [data-a="bAppWa"]']) expect(filled, 'filled database points at ' + s).toContain(s);
 });

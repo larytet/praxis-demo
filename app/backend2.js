@@ -773,6 +773,37 @@ RM.ACT.bPubTest = function (el) {
   var id = el.dataset.id; RM.toast('info', L('Test läuft …', 'Testing …'));
   BE.api('POST', '/api/pubsources/' + id + '/test', {}).then(function (r) { BE.pubTest[id] = r; BE.pubSrc = null; RM.render(); }).catch(function (e) { BE.pubTest[id] = { ok: false, code: 'error', error: e.message }; RM.render(); });
 };
+/* ---------- Inner works (side panel, spec UI-8): what is really connected, read from the server. States only: no key, no host name,
+   no applicant data. Loaded when the tab is shown, again after a minute. */
+BE.conn = null; BE.connAt = 0;
+RM.innerStatus = function () {
+  if (BE.token && Date.now() - BE.connAt > 60000) {
+    BE.connAt = Date.now();
+    Promise.all([BE.api('GET', '/api/connections'), BE.api('GET', '/api/recruitingki').catch(function () { return null; }), BE.api('GET', '/api/websearch').catch(function () { return null; }), BE.api('GET', '/api/pubsources').catch(function () { return null; })])
+      .then(function (r) { BE.conn = { c: r[0], rki: r[1], ws: r[2], pub: r[3] }; RM.render(); }).catch(function () { BE.conn = { err: true }; RM.render(); });
+  }
+  var x = BE.conn; if (!x) return '<p class="small muted">' + L('Lädt …', 'Loading …') + '</p>';
+  if (x.err) return '<p class="small muted">' + L('Der Stand konnte nicht gelesen werden.', 'The state could not be read.') + '</p>';
+  var c = x.c, row = function (k, name, tone, txt) { return '<tr data-conn="' + k + '"><td>' + name + '</td><td>' + U.tag(txt, tone) + '</td></tr>'; };
+  var mail = function (st, ok, no, un) { return st === 'set_up' ? ['ok', ok] : st === 'unreachable' ? ['bad', un] : ['warn', no]; };
+  var es = mail(c.email_send, L('Mailserver eingerichtet: freigegebene E-Mails gehen wirklich hinaus', 'mail server set up: approved emails really go out'), L('kein Mailserver eingerichtet: freigegebene E-Mails können nicht zugestellt werden', 'no mail server set up: approved emails cannot be delivered'), L('Mailserver eingetragen, aber nicht erreichbar: E-Mails werden nicht zugestellt', 'mail server set but not reachable: emails are not delivered'));
+  var ei = mail(c.email_inbox, L('Postfach eingerichtet: Bewerbungen per E-Mail werden gelesen', 'mailbox set up: applications by email are read'), L('kein Postfach eingerichtet', 'no mailbox set up'), L('Postfach eingetragen, aber nicht erreichbar', 'mailbox set but not reachable'));
+  var rk = x.rki || {}, ws = x.ws || {}, pubs = (x.pub || []).filter(function (p) { return p.built; });
+  var pubTxt = function (p) { return !p.on ? ['', L('aus', 'off')] : !p.state ? ['info', L('an, noch nicht benutzt', 'on, not used yet')] : p.state.ok ? ['ok', L('an, zuletzt erfolgreich ', 'on, last success ') + RM.fmtDT(p.state.at)] : ['bad', L('an, letzter Aufruf fehlgeschlagen ', 'on, last call failed ') + RM.fmtDT(p.state.at)]; };
+  var prov = { brave: 'Brave Search', staan: 'Staan', google: 'Google Custom Search' };
+  return '<table class="small" id="inner-conn"><tbody>' +
+    row('recruitingki', 'recruiting.ki', rk.connected ? (rk.last_error ? 'bad' : 'ok') : 'warn', rk.connected ? (rk.last_error ? L('verbunden, zuletzt nicht erreichbar', 'connected, last read failed') : L('verbunden', 'connected') + (rk.last_sync ? ', ' + L('zuletzt gelesen ', 'last read ') + RM.fmtDT(rk.last_sync) : '')) : L('nicht verbunden', 'not connected')) +
+    row('email_send', L('E-Mail senden', 'Sending email'), es[0], es[1]) + row('email_inbox', L('E-Mail-Postfach', 'Email mailbox'), ei[0], ei[1]) +
+    row('whatsapp', 'WhatsApp', c.whatsapp_api ? 'ok' : '', c.whatsapp_api ? L('Business-API verbunden', 'Business API connected') : L('Business-API nicht verbunden; der WhatsApp-Knopf öffnet WhatsApp, gesendet wird dort von einer Person', 'Business API not connected; the WhatsApp button opens WhatsApp, a person sends there')) +
+    row('websearch', L('Websuche', 'Web search'), ws.provider && ws.provider !== 'off' ? 'ok' : '', ws.provider && ws.provider !== 'off' ? (prov[ws.provider] || ws.provider) : L('aus', 'off')) +
+    pubs.map(function (p) { var t = pubTxt(p); return row('pub-' + p.id, h(p.name), t[0], t[1]); }).join('') +
+    row('ai', L('KI (Sprachmodell)', 'AI (language model)'), c.ai_available && c.ai_on ? 'ok' : '', c.ai_available ? (c.ai_on ? L('verbunden und eingeschaltet', 'connected and switched on') : L('verbunden, ausgeschaltet: feste Regeln', 'connected, switched off: fixed rules')) : L('nicht verbunden: feste Regeln statt KI', 'not connected: fixed rules instead of AI')) +
+    row('data', L('Daten', 'Data'), 'ok', L('in der Datenbank auf dem Server; simulierte Teile nur in diesem Browser', 'in the database on the server; simulated parts only in this browser')) +
+    '</tbody></table>';
+};
+// the top bar's Autopilot button shows the server's state and opens the card where the owner switches it; it changes nothing
+RM.apTop = function () { return !!(BE.data && BE.data.state && BE.data.state.autopilot); };
+RM.ACT.apToggle = function () { var S = RM.S; S.view = 'decisions'; S.ui.vt = S.ui.vt || {}; S.ui.vt.decisions = 'kill'; RM.render(); var a = document.getElementById('autopilot'); if (a) { try { a.scrollIntoView({ block: 'center' }); } catch (e) {} var i = a.querySelector('input,button'); if (i) i.focus(); } };
 /* ---------- retention period (spec SET-18): the owner sets it; shortening it first shows what the next clean-up would delete */
 BE.ret = null; // {months, applications, candidates} while a shorter period waits for confirmation
 BE.retCard = function () {
@@ -974,6 +1005,11 @@ RM.render = function () { render0.apply(this, arguments); BE.addEyes(); if (BE.a
    tips.js sets native titles for the mock's actions; here the backend actions get theirs, then every title moves into data-tip so the
    browser does not show its own tooltip as well. */
 var BT = {
+  gNext: ['Nächster Schritt der Tour. Ändert nichts.', 'Next step of the tour. Changes nothing.'],
+  gPrev: ['Voriger Schritt der Tour.', 'Previous step of the tour.'],
+  sideInner: ['Öffnet im Seitenfeld, was wirklich verbunden ist.', 'Opens in the side panel what is really connected.'],
+  newsGo: ['Öffnet die Seite mit dieser Neuerung.', 'Opens the page with this feature.'],
+  showMe: ['Öffnet die Seite und markiert die Stelle. Ändert nichts.', 'Opens the page and marks the spot. Changes nothing.'],
   blogin: ['Meldet dich mit dem Zugangsschlüssel an. Der Schlüssel bleibt nur in diesem Browser.', 'Signs you in with the access token. The token stays only in this browser.'],
   blogout: ['Meldet dich ab und löscht den Schlüssel aus diesem Browser.', 'Signs you out and removes the token from this browser.'],
   bposNew: ['Legt eine neue Stelle an.', 'Creates a new role.'],

@@ -71,7 +71,7 @@ var reasonTxt = { do_not_contact: ['Auf der Nicht-kontaktieren-Liste', 'On the d
   first_contact_done: ['Erste Nachricht wurde schon gesendet', 'First message was already sent'], role_not_open: ['Stelle ist nicht offen', 'Role is not open'], no_channel: ['Kein Kontaktweg (E-Mail oder Handynummer fehlt)', 'No channel (email or mobile number missing)'],
   kill_switch: ['Notausschalter ist an', 'Kill switch is on'], metering_failed: ['Verbrauchserfassung fehlgeschlagen, nichts gesendet', 'Metering failed, nothing sent'], budget_exceeded: ['Monatsbudget erreicht', 'Monthly budget reached'], provider_error: ['Fehler beim Anbieter', 'Provider error'] };
 var rsn = function (r) { var x = reasonTxt[r]; return x ? L(x[0], x[1]) : r; };
-var simNote = function () { return '<div class="note">' + L('Simulierte Seite: noch nicht mit dem Backend verbunden. Alle Daten hier sind Beispieldaten.', 'Simulated page: not connected to the backend yet. All data here is sample data.') + '</div>'; };
+var simNote = function () { return '<div class="note" id="sim-page">' + L('Simulierte Seite: noch nicht mit dem Server verbunden. Alle Daten hier sind Beispieldaten aus diesem Browser; nichts wird gesendet.', 'Simulated page: not connected to the server yet. All data here is sample data from this browser; nothing is sent.') + '</div>'; };
 var loading = function (title) { return '<h1>' + title + '</h1><div class="card">' + (BE.err ? '<div class="note bad">' + h(BE.err) + '</div>' : L('Lädt …', 'Loading …')) + '</div>'; };
 var isOwner = function () { return BE.data && BE.data.state.user.role === 'owner'; };
 /* web search messages (spec SRC-34): the server sends a code; the page says what it means and what to do. A failed search never
@@ -111,6 +111,7 @@ RM.V.contact = function () {
     (D.cands.length ? '<table style="margin-top:10px"><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Status', 'Status') + '</th><th>' + L('Quelle', 'Source') + '</th><th></th></tr></thead><tbody>' + D.cands.map(function (c) {
       var reg = c.register_status ? U.tag(c.register_status === 'verified' ? L('Register: bestätigt', 'Register: verified') : c.register_status === 'inactive' ? L('Register: inaktiv', 'Register: inactive') : L('Register: nicht gefunden', 'Register: not found'), c.register_status === 'verified' ? 'ok' : 'warn') : '';
       var pl = BE.pubs[c.id]; if (!pl && c.pubs_json) { try { pl = JSON.parse(c.pubs_json); } catch (e) { pl = null; } }
+      if (pl) pl = pl.filter(function (x) { return !x.rejected; });                                   // "not this person": stored, never shown again
       var pubs = pl ? '<div class="small pubs" data-pubs="' + c.id + '">' + (pl.length ? pl.map(function (x) {   // SRC-35: same name, not yet the same person
         return '<div class="pubrow">' + h(x.title) + ' (' + h(x.year) + ') ' + (x.confirmed ? U.tag(L('bestätigt', 'confirmed'), 'ok') : '<span class="tag warn" title="' + h(L('Gefunden über den gleichen Namen. Bitte prüfen, ob es dieselbe Person ist.', 'Found by the same name. Please check that it is the same person.')) + '">' + L('gleicher Name – nicht bestätigt', 'same name – not confirmed') + '</span> ' +
           U.btn(L('Bestätigen', 'Confirm'), 'bPubOk', { id: c.id, p: x.pmid }, 'sm ghost') + U.btn(L('Nicht diese Person', 'Not this person'), 'bPubNo', { id: c.id, p: x.pmid }, 'sm ghost')) + '</div>'; }).join('') : '<span class="muted">' + L('Keine Veröffentlichungen gefunden', 'No publications found') + '</span>') + '</div>' : '';
@@ -295,10 +296,25 @@ RM.ACT.bContractExport = function (el) {
   BE.api('POST', '/api/contracts/' + el.dataset.id + '/export', {}).then(function (r) { var a = document.createElement('a'); a.href = 'data:text/plain;base64,' + r.content_b64; a.download = 'contract-' + el.dataset.id + '.txt'; a.click(); RM.toast('ok', L('Exportiert: ', 'Exported: ') + r.watermark); return BE.sync(); }).catch(function (e) { RM.toast('bad', e.message); });
 };
 
-/* ---------- the other pages stay simulated, and say so */
-['overview', 'search', 'ads', 'pipeline', 'metrics', 'settings'].forEach(function (v) {
+/* ---------- simulated parts say so, and only they (spec UI-8): whole pages, the lower part of Search and Metrics (their real cards come
+   first), and single cards in Settings. Never on what is real. */
+['overview', 'ads', 'pipeline'].forEach(function (v) {
   var f = RM.V[v]; if (!f) return; RM.V[v] = function () { return simNote() + f.apply(this, arguments); };
 });
+var simPart = function () { return '<div class="note" id="sim-part">' + L('Ab hier simuliert: Beispieldaten aus diesem Browser. Nichts davon kommt vom Server, nichts wird gesendet.', 'Simulated from here on: sample data from this browser. None of it comes from the server, nothing is sent.') + '</div>'; };
+['search', 'metrics'].forEach(function (v) {
+  var f = RM.V[v]; if (!f) return; RM.V[v] = function () { return simPart() + f.apply(this, arguments); };
+});
+BE.SIM_CARDS = ['set-reg', 'set-nets', 'set-google', 'set-mcp', 'set-ai', 'set-tune', 'set-auto', 'set-timers'];
+var setF = RM.V.settings;
+if (setF) RM.V.settings = function () {
+  var out = setF.apply(this, arguments);
+  BE.SIM_CARDS.forEach(function (id) {
+    var k = '<div class="card" id="' + id + '"><h2>', i = out.indexOf(k); if (i < 0) return; var e = out.indexOf('</h2>', i);
+    out = out.slice(0, e) + ' <span class="tag simtag" title="' + h(L('Wirkt nur auf Beispieldaten in diesem Browser, nicht auf den Server.', 'Acts only on sample data in this browser, not on the server.')) + '">' + L('Simuliert', 'Simulated') + '</span>' + out.slice(e);
+  });
+  return out;
+};
 
 /* ---------- keep data fresh: on navigation, and every 15 s while nothing is being typed */
 var nav = RM.ACT.nav; RM.ACT.nav = function (el, e) { nav(el, e); if (BE.token) BE.sync(true); };

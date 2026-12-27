@@ -150,10 +150,10 @@ func (a *App) routesExt() []route {
 			}
 			panic(err)
 		}
-		keepConfirmed(str(c, "pubs_json"), pubs)
+		keepMarks(str(c, "pubs_json"), pubs)
 		raw, _ := jsonMarshal(pubs)
 		a.run("UPDATE candidate SET pubs_json=? WHERE id=?", string(raw), num(c, "id"))
-		return Row{"publications": pubs}
+		return Row{"publications": visiblePubs(pubs)}
 	})
 
 	// ---- appointments with the calendar (SCH)

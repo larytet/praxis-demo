@@ -23,6 +23,9 @@ test('E2E-PUB-1 PubMed: titles are removed before the search; each hit is "same 
   expect((await call(request, 'POST', `/api/candidates/${c.id}/publications/9999/confirm`, {})).status).toBe(404);
   // not this person
   expect((await call(request, 'DELETE', `/api/candidates/${c.id}/publications/1003`)).json.publications).toHaveLength(0);
+  expect((await call(request, 'GET', `/api/candidates/${c.id}/publications`)).json.publications).toHaveLength(0);   // a new search does not bring it back
+  const stored = JSON.parse((await call(request, 'GET', `/api/candidates/${c.id}`)).json.pubs_json);
+  expect(stored[0]).toMatchObject({ pmid: '1003', rejected: true, confirmed: false });
   const audit = (await call(request, 'GET', '/api/audit')).json.map((x: any) => x.action);
   expect(audit).toEqual(expect.arrayContaining(['publication_confirmed', 'publication_rejected']));
   expect(JSON.stringify((await call(request, 'GET', '/api/usage')).json)).not.toContain('Koch');            // the usage log has a fixed label, not the name
