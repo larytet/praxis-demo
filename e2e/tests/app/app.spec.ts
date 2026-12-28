@@ -860,51 +860,56 @@ test('APP-49 recruiting.ki as the source (INB-12): its stored logo is a real lin
   await expect(page.locator(`#apps-gone a.rkilink`)).toHaveAttribute('data-tip', 'recruiting.ki – opens this applicant in recruiting.ki');
 });
 
-test('APP-50 the status in recruiting.ki (INB-13): a label by the logo with the time read, DE/EN, unknown values escaped; filter with a hidden count kept across reloads; muted buttons still work; Accept asks in the page first @p1', async ({ page, request, context }) => {
+test('APP-50 the status in recruiting.ki (INB-13, INB-25): rejected or hired there moves to the list "Decided in recruiting.ki" with its count; in review, new, unknown and no status stay open; one visible status, ours, with the stage there and its read time in the tooltip (keyboard, screen reader), DE/EN, escaped; muted buttons still work there; Accept asks first @p1', async ({ page, request, context }) => {
   await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));   // never the real site
   const ap = (n: number, name: string, st: string) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-1a2b3c4d5e6f`, name, email: `rks${n}@mail.example`, phone: '+49 170 555000' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
-  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1, 'Testbewerberin Neu', 'neu'), ap(2, 'Testbewerber Abgelehnt', 'Abgelehnt'), ap(3, 'Testbewerber Zwei', 'abgelehnt'), ap(4, 'Testbewerber Unbekannt', '<i>Warteliste</i>'), ap(5, 'Testbewerberin Absage', '764705ab-503c-45cd-b7d0-6078a51e89ea')] } });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1, 'Testbewerberin Neu', 'neu'), ap(2, 'Testbewerber Abgelehnt', 'Abgelehnt'), ap(3, 'Testbewerber Zwei', 'abgelehnt'), ap(4, 'Testbewerber Unbekannt', '<i>Warteliste</i>'), ap(5, 'Testbewerberin Absage', '764705ab-503c-45cd-b7d0-6078a51e89ea'), ap(6, 'Testbewerberin Pruefung', 'In Prüfung'), ap(7, 'Testbewerber Eingestellt', 'Eingestellt')] } });
   await request.post(simBase('recruitingki') + '/__sim/recruitingki/processes', { data: { processes: [{ id: 'aaaaaaaa-1111-4222-8333-444444444444', stages: [{ id: '764705ab-503c-45cd-b7d0-6078a51e89ea', name: 'Absage', type: 'rejected', position: 7 }] }] } });
   await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
-  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(5);
+  expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(7);
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Ohne', from_email: 'ohne50@mail.example' });
   const apps = (await call(request, 'GET', '/api/applications')).json; const id = (n: string) => apps.find((x: any) => x.from_name === n).id;
+  expect(apps.every((x: any) => x.state === 'new')).toBe(true);                                                // a view only: our state stays
+  expect(apps.filter((x: any) => x.rki_decided).map((x: any) => x.from_name).sort()).toEqual(['Testbewerber Abgelehnt', 'Testbewerber Eingestellt', 'Testbewerber Zwei', 'Testbewerberin Absage']);
+  const open1 = page.locator('#apps-open tr[data-app]'), dec = page.locator('#apps-rki tr[data-app]');
   const row = (n: string) => page.locator(`#applications tr[data-app="${id(n)}"]`);
   await open(page, OWNER, 'de'); await go(page, 'replies');
-  // the label by the logo; our own state is not shown as recruiting.ki's
-  await expect(row('Testbewerberin Neu').locator('.rkist')).toHaveText('Neu');
-  await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveText('Abgelehnt');
-  await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveClass(/bad/);
-  await expect(row('Testbewerber Abgelehnt').locator('.rkist')).toHaveAttribute('data-tip', /^Nur „Abgelehnt“ zeigen\. Status in recruiting\.ki, gelesen am \S/);
-  await expect(row('Testbewerber Unbekannt').locator('.rkist')).toHaveText('<i>Warteliste</i>');            // as it is, escaped
-  await expect(row('Testbewerber Unbekannt').locator('.rkist i')).toHaveCount(0);
-  await expect(row('Testbewerber Abgelehnt').locator('td.csrc a.rkilink')).toHaveCount(1);                   // INB-14: the logo in Source, the status in its own column
-  await expect(row('Testbewerber Abgelehnt').locator('td.cst .rkist')).toHaveCount(1);
-  await expect(row('Testbewerberin Absage').locator('.rkist')).toHaveText('Absage');                         // a custom stage: its name, rejected by its type
-  await expect(row('Testbewerberin Absage').locator('.rkist')).toHaveClass(/bad/);
-  await expect(row('Testbewerberin Absage').locator('[data-a="bAppDismiss"][data-r="spam"]')).toHaveClass(/muted/);
-  // muted but working: Not suitable and Spam
+  await expect(open1).toHaveCount(4);                                                                         // neu, unknown, in review, no status
+  await expect(page.locator('#applications h2')).toContainText('(4)');
+  await expect(page.locator('#apps-rki summary')).toHaveText('In recruiting.ki entschieden (4)');
+  await expect(page.locator('#apps-rki')).not.toHaveAttribute('open', '');                                      // collapsed
+  await expect(page.locator('nav [data-v="replies"] .tag')).toHaveText('4');   // the menu badge counts the open list
+  // one visible status: ours; the stage there in the tooltip, with the time it was read; escaped
+  const st = (n: string) => row(n).locator('td.cst button');
+  await expect(st('Testbewerberin Neu')).toHaveText('Offen'); await expect(st('Testbewerberin Neu')).toHaveAccessibleName('Status: Offen');
+  await expect(st('Testbewerberin Neu')).toHaveAttribute('data-tip', /^recruiting\.ki: Neu \(gelesen am \d\d\.\d\d\.\d{4}.*\)\. Klick: nur „Offen“ zeigen$/);
+  await expect(st('Testbewerberin Neu')).toHaveAttribute('aria-description', /^recruiting\.ki: Neu \(gelesen am /);   // named for screen readers
+  await expect(st('Testbewerberin Pruefung')).toHaveAttribute('data-tip', /^recruiting\.ki: In Prüfung /);
+  await expect(st('Testbewerber Unbekannt')).toHaveAttribute('data-tip', /^recruiting\.ki: <i>Warteliste<\/i> /);
+  await expect(row('Testbewerber Unbekannt').locator('i')).toHaveCount(0);
+  await expect(st('Testbewerberin Ohne')).toHaveText('Offen'); await expect(st('Testbewerberin Ohne')).toHaveAttribute('data-tip', 'Klick: nur „Offen“ zeigen');   // no stage there: no recruiting.ki part
+  await expect(page.locator('#applications .rkist')).toHaveCount(0);                                           // the old label is gone
+  await st('Testbewerberin Pruefung').focus(); await expect(page.locator('#tipbox')).toHaveText(/^recruiting\.ki: In Prüfung/);   // by keyboard too
+  // the filter "without those rejected in recruiting.ki" is gone; the Status filter holds our states
+  await page.locator('#af-st-sum').click(); await expect(page.locator('#af-st label')).toHaveText(['Alle', 'Offen (4)']);
+  // the separate list: same columns, the stage in the tooltip, the decisions and "Back to the open list"
+  await page.locator('#apps-rki summary').click(); await expect(dec).toHaveCount(4);
+  await expect(page.locator('#apps-rki thead th')).toHaveText(['Name', 'Quelle', 'Status', 'Eingang', 'Angaben', 'Entscheidung']);
+  await expect(st('Testbewerber Abgelehnt')).toHaveText('Offen'); await expect(st('Testbewerber Abgelehnt')).toHaveAttribute('data-tip', /^recruiting\.ki: Abgelehnt \(gelesen am /);
+  await expect(st('Testbewerberin Absage')).toHaveAttribute('data-tip', /^recruiting\.ki: Absage /);            // a custom stage of type rejected
+  await expect(st('Testbewerber Eingestellt')).toHaveAttribute('data-tip', /^recruiting\.ki: Eingestellt /);
+  await expect(row('Testbewerber Abgelehnt').locator('[data-a="bRkiBack"]')).toHaveText('Zurück in die offene Liste');
+  await expect(row('Testbewerber Eingestellt').locator('[data-a="bAppDismiss"][data-r="spam"]')).not.toHaveClass(/muted/);   // hired: no "already rejected" mark
+  // muted but working: Not suitable from the separate list; the dismissed list shows our status, the stage there in its tooltip
   const ns = row('Testbewerber Abgelehnt').locator('[data-a="bAppDismiss"][data-r="not_suitable"]');
   await expect(ns).toHaveClass(/muted/); await expect(ns).toHaveAttribute('data-tip', /^Bereits in recruiting\.ki abgelehnt – Passt nicht/);
-  await expect(row('Testbewerber Abgelehnt').locator('[data-a="bAppDismiss"][data-r="spam"]')).toHaveClass(/muted/);
-  await expect(row('Testbewerberin Neu').locator('[data-a="bAppDismiss"][data-r="not_suitable"]')).not.toHaveClass(/muted/);
-  // the Status filter (INB-14, it replaced the switch): default all; the choice is kept; the count hidden is shown
-  await expect(page.locator('#af-st-sum')).toContainText('alle');
-  await expect(page.locator('#applications tr[data-app]')).toHaveCount(5);
-  await page.locator('#af-st-sum').click();
-  await page.locator('#af-st input[data-k="abgelehnt"]').uncheck();
-  await page.locator('#af-st input[data-k="absage"]').uncheck();
-  await expect(page.locator('#applications tr[data-app]')).toHaveCount(2);
-  await expect(page.locator('#app-hidden')).toContainText('3 ausgeblendet');
-  await page.reload(); await go(page, 'replies');
-  await expect(page.locator('#applications tr[data-app]')).toHaveCount(2);
-  await page.locator('#app-hidden [data-a="bAfReset"]').click();
-  await expect(page.locator('#applications tr[data-app]')).toHaveCount(5);
-  // Not suitable still works on a muted button; recruiting.ki keeps its status, we keep ours
   await ns.click();
   await expect.poll(async () => ((await call(request, 'GET', '/api/applications?state=all')).json.find((x: any) => x.id === id('Testbewerber Abgelehnt')) || {}).state).toBe('dismissed');
+  await expect(page.locator('#apps-rki summary')).toHaveText('In recruiting.ki entschieden (3)');
   await page.locator('#apps-gone summary').click();
-  await expect(page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] .rkist`)).toHaveText('Abgelehnt');
-  // Accept on one rejected there: asked in the page; Cancel changes nothing; Yes accepts
+  const goneSt = page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] td.cst .tag`);
+  await expect(goneSt).toHaveText('Abgelehnt'); await expect(goneSt).toHaveAttribute('data-tip', /^recruiting\.ki: Abgelehnt \(gelesen am /);
+  // Accept from the separate list on one rejected there: asked in the page; Cancel changes nothing; Yes accepts
   const r3 = row('Testbewerber Zwei');
   await r3.locator('select').selectOption('mfa');
   await r3.locator('[data-a="bAppAccept"]').click();
@@ -924,9 +929,11 @@ test('APP-50 the status in recruiting.ki (INB-13): a label by the logo with the 
   await expect.poll(async () => ((await call(request, 'GET', '/api/applications?state=all')).json.find((x: any) => x.id === id('Testbewerberin Neu')) || {}).state).toBe('accepted');
   // English
   await page.locator('[data-a="lang"][data-l="en"]').click();
-  await expect(page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] .rkist`)).toHaveText('Rejected');
-  await expect(page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Abgelehnt')}"] .rkist`)).toHaveAttribute('data-tip', /^Status in recruiting\.ki, read at \S/);
-  await expect(row('Testbewerber Unbekannt').locator('.rkist')).toHaveText('<i>Warteliste</i>');
+  await expect(page.locator('#apps-rki summary')).toHaveText('Decided in recruiting.ki (2)');
+  await expect(st('Testbewerberin Pruefung')).toHaveText('Open'); await expect(st('Testbewerberin Pruefung')).toHaveAttribute('data-tip', /^recruiting\.ki: In review \(read at .*\)\. Click: show only "Open"$/);
+  await expect(goneSt).toHaveText('Dismissed'); await expect(goneSt).toHaveAttribute('data-tip', /^recruiting\.ki: Rejected \(read at /);
+  await page.locator('#apps-rki summary').click();
+  await expect(row('Testbewerberin Absage').locator('[data-a="bRkiBack"]')).toHaveText('Back to the open list');
 });
 
 test('APP-51 the practice name and logo (SET-19): set in Settings by the owner, top left on every page and on the sign-in page, tooltip the name, a link home that reloads at home, escaped, several logos, one active, switch and remove @p1', async ({ page, browser }) => {
@@ -1077,7 +1084,7 @@ test('APP-53 senders (SET-20): entries in Settings; a draft picks who it goes ou
   await expect(page.locator('#set-senders')).toHaveText('Senders: name and signature');
 });
 
-test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortable by keyboard with aria-sort, filters with counts that work together, kept across reloads; hidden rows always counted; open forms survive; the old switch carried over; escaped; phone width; DE/EN @p1', async ({ page, request, context }) => {
+test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortable by keyboard with aria-sort, filters with counts that work together, kept across reloads; hidden rows always counted; open forms survive; the old switch and old stage filters dropped (INB-25); escaped; phone width; DE/EN @p1', async ({ page, request, context }) => {
   await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));   // never the real site
   const ap = (n: number, name: string, st: string) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-2b2b3c4d5e6f`, name, email: `inb14-${n}@mail.example`, phone: '+49 170 555100' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
   const rki = [ap(1, 'Testbewerberin Dora', 'Interview'), ap(2, 'Testbewerber Anton', 'Abgelehnt'), ap(3, 'Testbewerberin Cleo', 'neu'), ap(4, 'Testbewerber Bert', '<b>Warteliste</b>')];
@@ -1087,7 +1094,8 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_email: 'inb14-e@mail.example', from_name: 'Testbewerberin Emma', channel: 'email' });
   await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Düsseldorf.', from_email: 'inb14-f@mail.example', from_name: 'Testbewerber Fritz', channel: 'web' });
   const apps = (await call(request, 'GET', '/api/applications')).json; const id = (n: string) => apps.find((x: any) => x.from_name === n).id;
-  const rows = page.locator('#applications tr[data-app]');
+  await call(request, 'POST', `/api/applications/${id('Testbewerber Anton')}/rki-back`, {});                   // INB-25: rejected there, put back into the open list by hand
+  const rows = page.locator('#apps-open tr[data-app]');
   const names = async () => (await rows.locator('a.gname').allTextContents()).map((t) => t.replace('Testbewerber', '').replace(/^in /, '').trim());
   await open(page, OWNER, 'de'); await go(page, 'replies');
   // real table headers; the default order is as received
@@ -1099,19 +1107,20 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   await expect(r('Testbewerberin Dora').locator('td.csrc')).toHaveText('');                                   // INB-15: only the logo, no words
   await expect(r('Testbewerberin Dora').locator('td.csrc a.rkilink')).toHaveAttribute('aria-label', /^recruiting\.ki – öffnet /);
   await expect(r('Testbewerberin Dora').locator('td.csrc a.rkilink')).toHaveAttribute('data-tip', /^recruiting\.ki – öffnet /);
-  await expect(r('Testbewerberin Dora').locator('td.cst .rkist')).toHaveText('Interview');
+  await expect(r('Testbewerberin Dora').locator('td.cst button')).toHaveText('Offen');                           // INB-25: our own state; the stage there in the tooltip
+  await expect(r('Testbewerberin Dora').locator('td.cst button')).toHaveAttribute('data-tip', /^recruiting\.ki: Interview \(gelesen am /);
   await expect(r('Testbewerberin Emma').locator('td.csrc')).toHaveText('E-Mail (eingefügt)');
-  await expect(r('Testbewerberin Emma').locator('td.cst')).toHaveText('–');                                  // no status for other sources: "–", a filter button (INB-18)
-  await expect(r('Testbewerberin Emma').locator('td.cst button')).toHaveAccessibleName('ohne Status');
+  await expect(r('Testbewerberin Emma').locator('td.cst')).toHaveText('Offen');                                // other sources: our state too, a filter button (INB-18)
+  await expect(r('Testbewerberin Emma').locator('td.cst button')).toHaveAccessibleName('Status: Offen');
   await expect(r('Testbewerber Fritz').locator('td.csrc')).toHaveText('Webformular');
-  // Status sorts in the order of the process, then unknown, then no status; equal rows keep their order; again: reversed
+  // Status sorts by our own state (INB-25): all open here, so equal rows keep their order, both ways
   await page.locator('#as-st').click();
   await expect(page.locator('#applications thead th:has(#as-st)')).toHaveAttribute('aria-sort', 'ascending');
   await expect(page.locator('#as-st')).toBeFocused();
-  expect(await names()).toEqual(['Cleo', 'Dora', 'Anton', 'Bert', 'Emma', 'Fritz']);
+  expect(await names()).toEqual(['Dora', 'Anton', 'Cleo', 'Bert', 'Emma', 'Fritz']);
   await page.keyboard.press('Enter');                                                                         // by keyboard, the focus stayed
   await expect(page.locator('#applications thead th:has(#as-st)')).toHaveAttribute('aria-sort', 'descending');
-  expect(await names()).toEqual(['Emma', 'Fritz', 'Bert', 'Anton', 'Dora', 'Cleo']);
+  expect(await names()).toEqual(['Dora', 'Anton', 'Cleo', 'Bert', 'Emma', 'Fritz']);
   await page.locator('#as-name').focus(); await page.keyboard.press('Enter');
   await expect(page.locator('#as-name')).toBeFocused();
   expect(await names()).toEqual(['Anton', 'Bert', 'Fritz', 'Cleo', 'Dora', 'Emma']);                         // the whole name: "Testbewerber …" before "Testbewerberin …"
@@ -1129,53 +1138,56 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   await page.locator('#af-src-sum').click();
   await expect(page.locator('#af-src label')).toHaveText(['Alle', 'E-Mail (eingefügt) (1)', 'recruiting.ki (4)', 'Webformular (1)']);
   await page.locator('#af-st-sum').click();
-  await expect(page.locator('#af-st label')).toHaveText(['Alle', 'Neu (1)', 'Interview (1)', 'Abgelehnt (1)', '<b>Warteliste</b> (1)', 'ohne Status (2)']);
-  await expect(page.locator('#af-st b:text("Warteliste")')).toHaveCount(0);
+  await expect(page.locator('#af-st label')).toHaveText(['Alle', 'Offen (6)']);
+  await expect(r('Testbewerber Bert').locator('td.cst button')).toHaveAttribute('data-tip', /^recruiting\.ki: <b>Warteliste<\/b> /);
+  await expect(page.locator('#applications b:text("Warteliste")')).toHaveCount(0);                             // escaped
   await page.locator('#af-src input[data-k="ch:web"]').uncheck();
   await expect(page.locator('#af-src input[data-k="ch:web"]')).toBeFocused();
   await expect(rows).toHaveCount(5); await expect(page.locator('#app-hidden')).toContainText('1 ausgeblendet');
-  await page.locator('#af-st input[data-k=""]').uncheck(); await page.locator('#af-st input[data-k="abgelehnt"]').uncheck();
-  expect(await names()).toEqual(['Dora', 'Cleo', 'Bert']);                                                   // recruiting.ki, not rejected; Emma has no status
-  await expect(page.locator('#app-hidden')).toContainText('3 ausgeblendet');
-  await expect(page.locator('#af-st-sum')).toContainText('3 von 5');
-  // a new applicant with a status not picked: hidden, and counted
-  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [...rki, ap(5, 'Testbewerberin Gina', 'Probearbeit')] } });
-  await call(request, 'POST', '/api/recruitingki/sync', {});
+  await page.locator('#af-src input[data-k="ch:email"]').uncheck(); await page.locator('#af-st input[data-c="bAf"][data-k="new"]').uncheck(); await page.locator('#af-st input[data-c="bAf"][data-k="new"]').check();
+  expect(await names()).toEqual(['Dora', 'Cleo', 'Bert', 'Anton']);                                          // recruiting.ki only, by name descending; both filters together
+  await expect(page.locator('#app-hidden')).toContainText('2 ausgeblendet');
+  await expect(page.locator('#af-src-sum')).toContainText('1 von 3');
+  // a new applicant from a source not picked: hidden, and counted
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Gina', from_mobile: '0171 5551234', channel: 'whatsapp' });
   await page.reload(); await go(page, 'replies');
-  expect(await names()).toEqual(['Dora', 'Cleo', 'Bert']);
-  await expect(page.locator('#app-hidden')).toContainText('4 ausgeblendet');
-  await page.locator('#af-st-sum').click();
-  await expect(page.locator('#af-st input[data-k="probearbeit"]')).not.toBeChecked();
+  expect(await names()).toEqual(['Dora', 'Cleo', 'Bert', 'Anton']);
+  await expect(page.locator('#app-hidden')).toContainText('3 ausgeblendet');
+  await page.locator('#af-src-sum').click();
+  await expect(page.locator('#af-src input[data-k="ch:whatsapp"]')).not.toBeChecked();
   // an open pencil form and an open Accept question survive sorting and filtering; typed text stays
-  await page.locator('#af-st input[data-k="abgelehnt"]').check();
   await r('Testbewerber Anton').locator('select').selectOption('mfa'); await r('Testbewerber Anton').locator('[data-a="bAppAccept"]').click();
   await expect(page.locator(`tr[data-confirm="${id('Testbewerber Anton')}"]`)).toHaveCount(1);
   await r('Testbewerberin Dora').locator('[data-a="bAppEdit"]').click();
   await page.locator(`#bf-town-${id('Testbewerberin Dora')}`).fill('Neuss-Mitte');
   await page.locator('#as-st').click();
   await expect(page.locator(`#bf-town-${id('Testbewerberin Dora')}`)).toHaveValue('Neuss-Mitte');
-  await page.locator('#af-st input[data-k="abgelehnt"]').uncheck(); await page.locator('#af-st input[data-k="interview"]').uncheck();
+  await page.locator('#af-src input[data-k="recruiting.ki"]').uncheck();
   await expect(r('Testbewerber Anton')).toHaveCount(1); await expect(page.locator(`tr[data-confirm="${id('Testbewerber Anton')}"]`)).toHaveCount(1);
   await expect(r('Testbewerberin Dora')).toContainText('Offen, darum trotz Filter sichtbar');
   await expect(page.locator(`#bf-town-${id('Testbewerberin Dora')}`)).toHaveValue('Neuss-Mitte');
   await page.locator(`tr[data-confirm="${id('Testbewerber Anton')}"] [data-a="bAppAcceptNo"]`).click();
   await page.locator(`[data-a="bAppFixCancel"][data-id="${id('Testbewerberin Dora')}"]`).click();
   await expect(r('Testbewerber Anton')).toHaveCount(0); await expect(r('Testbewerberin Dora')).toHaveCount(0);  // closed: the filter applies again
-  // a stored value that no longer exists hides nobody without a hint
-  await page.evaluate(() => localStorage.setItem('praxis.appFilter', JSON.stringify({ src: null, st: ['gibt-es-nicht'] })));
+  // a stored Source value that no longer exists hides nobody without a hint
+  await page.evaluate(() => localStorage.setItem('praxis.appFilter', JSON.stringify({ src: ['gibt-es-nicht'], st: null })));
   await page.reload(); await go(page, 'replies');
   await expect(rows).toHaveCount(0); await expect(page.locator('#app-allhidden')).toBeVisible();
   await expect(page.locator('#app-hidden')).toContainText('7 ausgeblendet');
-  await page.locator('#af-st-sum').click();
-  await expect(page.locator('#af-st label.muted')).toContainText('gibt-es-nicht (0) – zur Zeit niemand');
+  await page.locator('#af-src-sum').click();
+  await expect(page.locator('#af-src label.muted')).toContainText('gibt-es-nicht (0) – zur Zeit niemand');
   await page.locator('#app-hidden [data-a="bAfReset"]').click();
   await expect(rows).toHaveCount(7); await expect(page.locator('#app-hidden')).toHaveCount(0);
-  // the old switch "without those rejected" is carried over once
+  // INB-25: a stored Status filter of recruiting.ki stages (the old way) is dropped cleanly: everyone shows
+  await page.evaluate(() => localStorage.setItem('praxis.appFilter', JSON.stringify({ src: null, st: ['neu', 'abgelehnt', ''] })));
+  await page.reload(); await go(page, 'replies');
+  await expect(rows).toHaveCount(7); await expect(page.locator('#app-hidden')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('praxis.appFilter') || '{}').st)).toBeNull();
+  // the old switch "without those rejected" is not needed any more (INB-25): it is removed and hides nobody
   await page.evaluate(() => { localStorage.removeItem('praxis.appFilter'); localStorage.setItem('praxis.rkiHide', '1'); });
   await page.reload(); await go(page, 'replies');
-  await expect(rows).toHaveCount(6); await expect(r('Testbewerber Anton')).toHaveCount(0);
+  await expect(rows).toHaveCount(7); await expect(r('Testbewerber Anton')).toHaveCount(1);
   expect(await page.evaluate(() => localStorage.getItem('praxis.rkiHide'))).toBeNull();
-  await page.locator('#app-hidden [data-a="bAfReset"]').click();
   // English
   await page.locator('[data-a="lang"][data-l="en"]').click();
   await expect(page.locator('#applications thead th')).toHaveText([/^Name/, /^Source/, /^Status/, /^Received/, 'Details', 'Decision']);
@@ -1186,7 +1198,8 @@ test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortab
   await call(request, 'POST', `/api/applications/${id('Testbewerber Anton')}/dismiss`, { reason: 'not_suitable' });
   await page.reload(); await go(page, 'replies'); await page.locator('#apps-gone summary').click();
   const gone = page.locator(`#apps-gone tr[data-gone="${id('Testbewerber Anton')}"]`);
-  await expect(gone.locator('td.csrc a.rkilink')).toHaveCount(1); await expect(gone.locator('td.cst .rkist')).toHaveText('Rejected');
+  await expect(gone.locator('td.csrc a.rkilink')).toHaveCount(1); await expect(gone.locator('td.cst .tag')).toHaveText('Dismissed');
+  await expect(gone.locator('td.cst .tag')).toHaveAttribute('data-tip', /^recruiting\.ki: Rejected \(read at /);
   await expect(gone.locator('td.csrc')).toHaveText('');                                                       // INB-15 in the dismissed list too
   await expect(page.locator('#apps-gone thead th[scope="col"]')).toHaveCount(6);
   // the Source header stays on one line (INB-15)
@@ -1446,47 +1459,41 @@ test('APP-59 logos for light and dark (SET-21): two slots in Settings with label
   await expect(rows.nth(0).getByLabel('Für dunkel verwenden')).toBeDisabled(); await expect(page.locator('#pr-slots')).toHaveCount(0);
 });
 
-test('APP-60 a click on a status shows only that status, a second click all (INB-18): the filter box and "n hidden" agree, keyboard, aria-pressed, rows without a status, no status changes @p1', async ({ page, request, context }) => {
+test('APP-60 a click on a status shows only that status, a second click all (INB-18, INB-25: our own state): the filter box agrees, keyboard, aria-pressed, rows from every source, the stage there only in the tooltip, no status changes @p1', async ({ page, request, context }) => {
   await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));   // never the real site
   const ap = (n: number, name: string, st: string) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-1a2b3c4d5e6f`, name, email: `rkf${n}@mail.example`, phone: '+49 170 555100' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
-  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1, 'Testbewerberin Neu', 'neu'), ap(2, 'Testbewerber Abgelehnt', 'Abgelehnt'), ap(3, 'Testbewerber Zwei', 'abgelehnt')] } });
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1, 'Testbewerberin Neu', 'neu'), ap(2, 'Testbewerber Abgelehnt', 'Abgelehnt'), ap(3, 'Testbewerber Pruefung', 'In Prüfung')] } });
   await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
   expect((await call(request, 'POST', '/api/recruitingki/sync', {})).json.imported).toBe(3);
   await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Ohne', from_email: 'ohne@mail.example' });
   const apps = (await call(request, 'GET', '/api/applications')).json; const id = (n: string) => apps.find((x: any) => x.from_name === n).id;
   const st = (n: string) => page.locator(`#applications tr[data-app="${id(n)}"] td.cst button`);
-  const rows = page.locator('#applications tr[data-app]');
+  const rows = page.locator('#apps-open tr[data-app]');
   await open(page, OWNER, 'de'); await go(page, 'replies');
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(3);                                                                          // the one rejected there is in its own list
   const neu = st('Testbewerberin Neu');
-  await expect(neu).toHaveAttribute('aria-pressed', 'false'); await expect(neu).toHaveAttribute('data-tip', /^Nur „Neu“ zeigen\. Status in recruiting\.ki, gelesen am \S/);
+  await expect(neu).toHaveAttribute('aria-pressed', 'false'); await expect(neu).toHaveAttribute('data-tip', /^recruiting\.ki: Neu \(gelesen am \S.*\)\. Klick: nur „Offen“ zeigen$/);
   await neu.click();
-  await expect(rows).toHaveCount(1); await expect(st('Testbewerberin Neu')).toHaveAttribute('aria-pressed', 'true'); await expect(st('Testbewerberin Neu')).toBeFocused();
-  await expect(st('Testbewerberin Neu')).toHaveAttribute('data-tip', /^Alle zeigen\. Status in recruiting\.ki, gelesen am \S/);
-  await expect(page.locator('#af-st-sum')).toContainText('1 von'); await expect(page.locator('#app-hidden')).toContainText('3 ausgeblendet');   // the same state
-  await page.keyboard.press('Enter'); await expect(rows).toHaveCount(4); await expect(st('Testbewerberin Neu')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#af-st-sum')).toContainText('alle'); await expect(page.locator('#app-hidden')).toHaveCount(0);
-  // keyboard: Space on "Abgelehnt" shows both spellings of it
-  await st('Testbewerber Abgelehnt').focus(); await page.keyboard.press(' ');
-  await expect(rows).toHaveCount(2); await expect(page.locator('#app-hidden')).toContainText('2 ausgeblendet');
-  await st('Testbewerber Zwei').click(); await expect(rows).toHaveCount(4);
-  // a row without a status
-  const ohne = st('Testbewerberin Ohne');
-  await expect(ohne).toHaveText('–'); await expect(ohne).toHaveAccessibleName('ohne Status'); await expect(ohne).toHaveAttribute('data-tip', 'Nur „ohne Status“ zeigen');
-  await ohne.click(); await expect(rows).toHaveCount(1);
-  await page.locator('#af-st-sum').click(); await expect(page.locator(`#af-st input[data-c="bAf"][data-k=""]`)).toBeChecked();
-  await expect(page.locator('#af-st input[data-c="bAf"][data-k="neu"]')).not.toBeChecked();
-  await page.locator('#af-st input[data-c="bAf"][data-k="neu"]').check(); await expect(rows).toHaveCount(2);              // the box and the button share one state
-  await expect(st('Testbewerberin Ohne')).toHaveAttribute('aria-pressed', 'false');
-  await page.locator('#af-st input[data-c="bAfAll"]').check(); await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(3); await expect(st('Testbewerberin Neu')).toHaveAttribute('aria-pressed', 'true'); await expect(st('Testbewerberin Neu')).toBeFocused();
+  await expect(st('Testbewerberin Neu')).toHaveAttribute('data-tip', /\. Klick: alle zeigen$/);
+  await expect(st('Testbewerberin Ohne')).toHaveAttribute('aria-pressed', 'true');                           // the same state for every open row, whatever the source
+  await expect(page.locator('#af-st-sum')).toContainText('1 von 1'); await expect(page.locator('#app-hidden')).toHaveCount(0);   // all are open: nobody hidden
+  await page.keyboard.press('Enter'); await expect(st('Testbewerberin Neu')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#af-st-sum')).toContainText('alle');
+  // keyboard: Space; a row without a stage there has no recruiting.ki part in its tooltip
+  await st('Testbewerberin Ohne').focus(); await page.keyboard.press(' ');
+  await expect(st('Testbewerberin Ohne')).toHaveAttribute('aria-pressed', 'true'); await expect(st('Testbewerberin Ohne')).toHaveAttribute('data-tip', 'Klick: alle zeigen');
+  await expect(st('Testbewerberin Ohne')).toHaveAccessibleName('Status: Offen');
+  await page.locator('#af-st-sum').click(); await expect(page.locator('#af-st input[data-c="bAf"][data-k="new"]')).toBeChecked();   // the box and the button share one state
+  await page.locator('#af-st input[data-c="bAfAll"]').check(); await expect(st('Testbewerberin Ohne')).toHaveAttribute('aria-pressed', 'false');
   // nothing changed in the data; English
   const after = (await call(request, 'GET', '/api/applications')).json;
   expect(after.map((x: any) => [x.id, x.state, x.rki_status])).toEqual(apps.map((x: any) => [x.id, x.state, x.rki_status]));
   await open(page, OWNER, 'en'); await go(page, 'replies');
-  await expect(st('Testbewerberin Neu')).toHaveAttribute('data-tip', /^Show only: New\. Status in recruiting\.ki, read at \S/);
-  await st('Testbewerberin Neu').click(); await expect(st('Testbewerberin Neu')).toHaveAttribute('data-tip', /^Show all\. /);
-  await page.reload(); await go(page, 'replies'); await expect(rows).toHaveCount(1);                                         // kept like the filter
-  await st('Testbewerberin Neu').click(); await expect(rows).toHaveCount(4);
+  await expect(st('Testbewerber Pruefung')).toHaveAttribute('data-tip', /^recruiting\.ki: In review \(read at \S.*\)\. Click: show only "Open"$/);
+  await st('Testbewerber Pruefung').click(); await expect(st('Testbewerber Pruefung')).toHaveAttribute('data-tip', /\. Click: show all$/);
+  await page.reload(); await go(page, 'replies'); await expect(st('Testbewerber Pruefung')).toHaveAttribute('aria-pressed', 'true');   // kept like the filter
+  await st('Testbewerber Pruefung').click(); await expect(st('Testbewerber Pruefung')).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('APP-61 the line under the name: email and mobile only, no channel, no dangling separator (INB-19); it wraps on a phone with the pencil, G, email and WhatsApp @p1', async ({ page, request }) => {
@@ -1788,4 +1795,47 @@ test('APP-68 Replies: the Details column has a width limit and long text wraps o
     expect(m.sideScroll, 'no sideways scrolling').toBe(false);
     expect(m.text).toBe(long.slice(0, 160));   // the excerpt as before: its first 160 characters, not cut further
   }
+});
+
+test('APP-69 "Decided in recruiting.ki" (INB-25): by keyboard into the list and back to the open list; the mark with Undo; it survives a later read; the menu badge and the bell count the open list only; DE/EN; nothing is written to recruiting.ki @p1', async ({ page, request, context }) => {
+  await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));   // never the real site
+  const ap = (n: number, name: string, st: string) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-3c3b3c4d5e6f`, name, email: `rkb${n}@mail.example`, phone: '+49 170 555200' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
+  const feed = [ap(1, 'Testbewerber Zurueck', 'Abgelehnt'), ap(2, 'Testbewerberin Offen', 'neu')];
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: feed } });
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
+  await call(request, 'POST', '/api/recruitingki/sync', {});
+  await advance(request, 2); await tick(request);                                                              // a waiting alert for the open one only
+  const apps = (await call(request, 'GET', '/api/applications')).json; const id = (n: string) => apps.find((x: any) => x.from_name === n).id;
+  const open1 = page.locator('#apps-open tr[data-app]'), badge = page.locator('nav [data-v="replies"] .tag'), bell = page.locator('[data-a="bell"] .badge');
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  await expect(open1).toHaveCount(1); await expect(badge).toHaveText('1'); await expect(bell).toHaveText('1');
+  // by keyboard: open the list, "Back to the open list" with Enter
+  await page.locator('#apps-rki-sum').focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#apps-rki')).toHaveAttribute('open', ''); await expect(page.locator('#apps-rki-sum')).toBeFocused();
+  const back = page.locator(`#apps-rki tr[data-app="${id('Testbewerber Zurueck')}"] [data-a="bRkiBack"]`);
+  await expect(back).toHaveAttribute('data-tip', /nichts entschieden oder geändert; rückgängig machbar/);
+  await back.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#toasts')).toContainText('In die offene Liste geholt. Hier und in recruiting.ki ist nichts geändert.');
+  await expect(open1).toHaveCount(2); await expect(page.locator('#apps-rki-sum')).toHaveText('In recruiting.ki entschieden (0)');
+  await expect(badge).toHaveText('2');
+  const mark = page.locator(`#apps-open [data-back="${id('Testbewerber Zurueck')}"]`);
+  await expect(mark).toContainText(/^Von Hand in die offene Liste geholt; recruiting\.ki: Abgelehnt \(gelesen am /);
+  // a later read does not move the person out again
+  await call(request, 'POST', '/api/recruitingki/sync', {});
+  await page.reload(); await go(page, 'replies'); await expect(open1).toHaveCount(2);
+  // Undo: back in the separate list; the counts follow
+  await mark.locator('[data-a="bRkiBackUndo"]').click();
+  await expect(open1).toHaveCount(1); await expect(page.locator('#apps-rki-sum')).toHaveText('In recruiting.ki entschieden (1)'); await expect(badge).toHaveText('1');
+  await tick(request); await page.reload(); await go(page, 'replies'); await expect(bell).toHaveText('1');      // nobody reminded about the one decided there
+  // English
+  await page.locator('[data-a="lang"][data-l="en"]').click();
+  await expect(page.locator('#apps-rki-sum')).toHaveText('Decided in recruiting.ki (1)');
+  await page.locator('#apps-rki-sum').click();
+  await expect(back).toHaveText('Back to the open list'); await back.click();
+  await expect(page.locator('#toasts')).toContainText('Moved to the open list. Nothing changed, here or in recruiting.ki.');
+  await expect(mark).toContainText(/^Put back into the open list by hand; recruiting\.ki: Rejected \(read at /);
+  await expect(mark.locator('[data-a="bRkiBackUndo"]')).toHaveText('Undo');
+  // our state never changed; only reads went to recruiting.ki
+  expect(((await call(request, 'GET', '/api/applications')).json as any[]).map((x) => x.state)).toEqual(['new', 'new']);
+  expect([...new Set((await simLog(request, 'recruitingki')).filter((x: any) => !x.path.startsWith('/__sim')).map((x: any) => x.method))]).toEqual(['GET']);
 });

@@ -643,7 +643,7 @@ func (a *App) routes() []route {
 		}
 	})
 	add("GET", "/api/audit", ANY, func(r *Req) any { return a.all("SELECT * FROM audit_log") })
-	add("GET", "/api/alerts", ANY, func(r *Req) any { return a.all("SELECT * FROM alert ORDER BY id DESC") })
+	add("GET", "/api/alerts", ANY, func(r *Req) any { return a.alertsShown() }) // INB-25
 	add("GET", "/api/export/decisions", ANY, func(r *Req) any {
 		return Row{"decisions": a.all("SELECT kind,prof,channel,stage,outcome,created_at FROM decision"), "rules": a.all("SELECT * FROM rule")}
 	})

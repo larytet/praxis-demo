@@ -321,12 +321,24 @@ var RKI_ST = { neu: ['Neu', 'New', 'info'], 'new': ['Neu', 'New', 'info'], inter
   abgelehnt: ['Abgelehnt', 'Rejected', 'bad'], rejected: ['Abgelehnt', 'Rejected', 'bad'], 'in prüfung': ['In Prüfung', 'In review', 'info'], review: ['In Prüfung', 'In review', 'info'] };
 var rkiKey = function (x) { return String(x && x.rki_status || '').trim().toLowerCase(); };
 BE.rkiRejected = function (x) { var k = rkiKey(x); return !!x && x.source === 'recruiting.ki' && (x.rki_status_type === 'rejected' || k === 'abgelehnt' || k === 'rejected'); };
+// INB-25: the stage there as words (known names translated, a custom stage as it is) and when it was read; '' without one
+BE.rkiInfo = function (x) {
+  if (!x || x.source !== 'recruiting.ki' || !x.rki_status) return '';
+  var m = RKI_ST[rkiKey(x)], t = m ? L(m[0], m[1]) : String(x.rki_status).trim();
+  return 'recruiting.ki: ' + t + ' (' + L('gelesen am ', 'read at ') + (x.rki_status_at ? RM.fmtDT(x.rki_status_at) : '–') + ')';
+};
+// INB-25: whether the stage there is a decision (rejected or hired): the stage type, or the documented names; the server's rule too
+BE.rkiDecType = function (x) {
+  if (!x || x.source !== 'recruiting.ki') return '';
+  if (x.rki_status_type === 'rejected' || x.rki_status_type === 'hired') return x.rki_status_type;
+  var k = rkiKey(x); return k === 'abgelehnt' || k === 'rejected' ? 'rejected' : k === 'eingestellt' || k === 'hired' ? 'hired' : '';
+};
+// our own state, the one status shown (INB-25); the stage in recruiting.ki only in its tooltip, on hover and on keyboard focus
+var OUR_ST = { 'new': ['Offen', 'Open', 'info'], accepted: ['Übernommen', 'Accepted', 'ok'], dismissed: ['Abgelehnt', 'Dismissed', 'bad'] };
+var ourLabel = function (k) { var m = OUR_ST[k]; return m ? L(m[0], m[1]) : String(k || ''); };
 var rkiStTag = function (x) {
-  if (!x.rki_status) return '';
-  var m = RKI_ST[rkiKey(x)], t = m ? L(m[0], m[1]) : x.rki_status;
-  if (!m && x.rki_status_type === 'rejected') m = ['', '', 'bad']; else if (!m && x.rki_status_type === 'hired') m = ['', '', 'ok'];   // a custom stage: its own name, coloured by its type
-  var tip = L('Status in recruiting.ki, gelesen am ', 'Status in recruiting.ki, read at ') + (x.rki_status_at ? RM.fmtDT(x.rki_status_at) : '–');
-  return ' <span class="tag rkist ' + (m ? m[2] : '') + '" tabindex="0" data-rkist="' + h(rkiKey(x)) + '" title="' + h(tip) + '" aria-label="' + h('recruiting.ki: ' + t + '. ' + tip) + '">' + h(t) + '</span>';
+  var k = x.state || 'new', m = OUR_ST[k] || ['', '', ''], info = BE.rkiInfo(x);
+  return '<span class="tag ' + m[2] + (info ? ' rkist" tabindex="0" title="' + h(info) : '') + '" aria-label="' + h(L('Status: ', 'Status: ') + ourLabel(k)) + '">' + h(ourLabel(k)) + '</span>';
 };
 BE.appConfirm = null; BE.acceptProf = {};
 var DISMISS = { not_suitable: ['Passt nicht', 'Not suitable'], spam: ['Spam', 'Spam'], duplicate: ['Dublette', 'Duplicate'], other: ['Sonstiges', 'Other'] };
@@ -348,6 +360,25 @@ BE.rkiLink = function (x) {
   return '<a class="btn sm ghost ibtn rkilink" href="' + h(BE.rkiUrl(x.ext_id)) + '" target="_blank" rel="noopener noreferrer" aria-label="' + h(tip) + '" title="' + h(tip) + '">' +
     '<img src="' + BE.RKI_LOGO + '" width="22" height="22" alt=""></a>';
 };
+// INB-25: the list "Decided in recruiting.ki" (collapsed): the same rows and decisions as the open list, plus "Back to the open list"
+BE.appsRkiOpen = false;
+var rkiDecCard = function (decd, rowOf) {
+  var th = function (t, c) { return '<th scope="col"' + (c ? ' class="' + c + '"' : '') + '>' + t + '</th>'; };
+  return '<details id="apps-rki" style="margin-top:8px"' + (BE.appsRkiOpen ? ' open' : '') + '><summary data-a="bRkiDecToggle" id="apps-rki-sum" title="' + h(L('Dort abgelehnt oder eingestellt, hier noch nicht entschieden. Nur eine Ansicht: es wird nichts entschieden, gesendet oder in recruiting.ki geändert.', 'Rejected or hired there, not yet decided here. Only a view: nothing is decided, sent or changed in recruiting.ki.')) + '">' +
+    L('In recruiting.ki entschieden', 'Decided in recruiting.ki') + ' (' + decd.length + ')</summary>' +
+    '<p class="small muted">' + L('recruiting.ki sammelt, wir entscheiden hier. Diese Personen sind in recruiting.ki abgelehnt oder eingestellt; hier sind sie noch offen und werden nicht erinnert. Ändert sich der Status dort zurück, stehen sie von selbst wieder in der offenen Liste.',
+      'recruiting.ki collects, we decide here. These people are rejected or hired in recruiting.ki; here they are still open and nobody is reminded about them. If the status there changes back, they are in the open list again by themselves.') + '</p>' +
+    (decd.length ? '<table class="apptab rkitab"><caption class="sr">' + L('In recruiting.ki entschieden', 'Decided in recruiting.ki') + '</caption><thead><tr>' + th(L('Name', 'Name')) + th(L('Quelle', 'Source')) + th(L('Status', 'Status')) + th(L('Eingang', 'Received')) +
+      th(L('Angaben', 'Details'), 'cdet') + th(L('Entscheidung', 'Decision')) + '</tr></thead><tbody>' + decd.map(function (x) { return rowOf(x, true); }).join('') + '</tbody></table>'
+      : '<p class="small muted">' + L('Niemand.', 'No one.') + '</p>') + '</details>';
+};
+RM.ACT.bRkiDecToggle = function (el, ev) { if (ev) ev.preventDefault(); BE.appsRkiOpen = !BE.appsRkiOpen; BE.redraw('apps-rki-sum'); };
+RM.ACT.bRkiBack = function (el) {
+  appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/rki-back', {}), L('In die offene Liste geholt. Hier und in recruiting.ki ist nichts geändert.', 'Moved to the open list. Nothing changed, here or in recruiting.ki.'));
+};
+RM.ACT.bRkiBackUndo = function (el) {
+  appsRefresh(BE.api('POST', '/api/applications/' + el.dataset.id + '/rki-back/undo', {}), L('Wieder unter „In recruiting.ki entschieden“.', 'Back under "Decided in recruiting.ki".'));
+};
 var goneCard = function () {
   goneLoad(); var g = BE.appsGone || [];
   return '<details id="apps-gone" style="margin-top:8px"' + (BE.appsGoneOpen ? ' open' : '') + '><summary data-a="bGoneToggle">' + L('Abgelehnt', 'Dismissed') + ' (' + g.length + ')</summary>' +
@@ -368,24 +399,21 @@ var appSrcLabel = function (k) { var m = APP_SRC[k]; return m ? L(m[0], m[1]) : 
 // INB-15: recruiting.ki shows only its logo (tooltip and name carry the words); other sources have no logo and keep their text.
 // Sorting and the filter go by the source's name (appSrcLabel), not by what the cell shows.
 var srcCell = function (x) { var k = srcKey(x); return k === 'recruiting.ki' ? BE.rkiLink(x) : h(appSrcLabel(k)); };
-var stKey = function (x) { return x.source === 'recruiting.ki' ? rkiKey(x) : ''; };
-var ST_RANK = { neu: 0, 'new': 0, interview: 1, 'in prüfung': 2, review: 2, eingestellt: 3, hired: 3, abgelehnt: 4, rejected: 4 };
-var stRank = function (x) { var k = stKey(x); if (!k) return 6; if (ST_RANK[k] != null) return ST_RANK[k]; return x.rki_status_type === 'hired' ? 3 : x.rki_status_type === 'rejected' ? 4 : 5; };
-var stLabel = function (x) { var k = stKey(x), m = RKI_ST[k]; return !k ? L('ohne Status', 'no status') : m ? L(m[0], m[1]) : String(x.rki_status).trim(); };
+var stKey = function (x) { return x.state || 'new'; };   // INB-25: our own state; sort, filter and click-to-filter go by it
+var ST_RANK = { 'new': 0, accepted: 1, dismissed: 2 };
+var stRank = function (x) { var r = ST_RANK[stKey(x)]; return r == null ? 3 : r; };
+var stLabel = function (x) { return ourLabel(stKey(x)); };
 var appName = function (x) { return String(x.from_name || x.from_email || '').trim(); };
 var lsJSON = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 BE.appSort = lsJSON('praxis.appSort');     // {k: name|src|st|recv, d: 1|-1}; null: as received (the order of today)
 BE.appFilter = lsJSON('praxis.appFilter') || { src: null, st: null };
 BE.afOpen = {};                             // which filter boxes are open
 var afSave = function () { localStorage.setItem('praxis.appFilter', JSON.stringify(BE.appFilter)); };
-// the old switch "Without those rejected in recruiting.ki" (praxis.rkiHide) is carried over once into the Status filter
-var afMigrate = function (all) {
-  if (localStorage.getItem('praxis.rkiHide') == null) return;
-  if (localStorage.getItem('praxis.rkiHide') === '1' && !localStorage.getItem('praxis.appFilter')) {
-    var keep = {}; all.forEach(function (x) { if (!BE.rkiRejected(x)) keep[stKey(x)] = 1; });
-    BE.appFilter.st = Object.keys(keep); afSave();
-  }
+// INB-25: the Status filter now holds our own states. The old switch "Without those rejected in recruiting.ki" (praxis.rkiHide) and a
+// saved Status filter of recruiting.ki stages are not needed any more (those people have their own list): both go, everyone shows.
+var afMigrate = function () {
   localStorage.removeItem('praxis.rkiHide');
+  var f = BE.appFilter.st; if (f && f.some(function (k) { return !OUR_ST[k]; })) { BE.appFilter.st = null; afSave(); }
 };
 var afId = function (dim, k) { return 'af-' + dim + '-' + String(k).replace(/[^a-z0-9]/gi, function (c) { return '_' + c.charCodeAt(0).toString(16); }); };
 var afPass = function (x, dim) { var f = BE.appFilter[dim]; return !f || f.indexOf(dim === 'src' ? srcKey(x) : stKey(x)) >= 0; };
@@ -402,7 +430,7 @@ BE.appsSorted = function (list) {
 var afValues = function (all, dim) {
   var m = {}, order = [];
   all.forEach(function (x) { var k = dim === 'src' ? srcKey(x) : stKey(x); if (!m[k]) { m[k] = { k: k, n: 0, label: dim === 'src' ? appSrcLabel(k) : stLabel(x), x: x }; order.push(m[k]); } m[k].n++; });
-  (BE.appFilter[dim] || []).forEach(function (k) { if (!m[k]) { m[k] = { k: k, n: 0, label: dim === 'src' ? appSrcLabel(k) : (RKI_ST[k] ? L(RKI_ST[k][0], RKI_ST[k][1]) : k || L('ohne Status', 'no status')), gone: true }; order.push(m[k]); } });
+  (BE.appFilter[dim] || []).forEach(function (k) { if (!m[k]) { m[k] = { k: k, n: 0, label: dim === 'src' ? appSrcLabel(k) : ourLabel(k), gone: true }; order.push(m[k]); } });
   return order.sort(function (a, b) { return dim === 'st' ? (a.x ? stRank(a.x) : 7) - (b.x ? stRank(b.x) : 7) || a.label.localeCompare(b.label, 'de') : a.label.localeCompare(b.label, 'de'); });
 };
 var afBox = function (all, dim, title) {
@@ -448,12 +476,10 @@ RM.ACT.bAfReset = function () { BE.appFilter = { src: null, st: null }; afSave()
    "n hidden"; a real button (keyboard too) with aria-pressed; it never changes a status. Rows without a status have one too. */
 var stOnly = function (k) { var f = BE.appFilter.st; return !!f && f.length === 1 && f[0] === k; };
 var stBtn = function (x) {
-  var k = stKey(x), on = stOnly(k), lab = stLabel(x), m = RKI_ST[k];
-  if (k && !m) m = x.rki_status_type === 'rejected' ? ['', '', 'bad'] : x.rki_status_type === 'hired' ? ['', '', 'ok'] : null;
-  var tip = on ? L('Alle zeigen', 'Show all') : L('Nur „' + lab + '“ zeigen', 'Show only: ' + lab);
-  if (k) tip += '. ' + L('Status in recruiting.ki, gelesen am ', 'Status in recruiting.ki, read at ') + (x.rki_status_at ? RM.fmtDT(x.rki_status_at) : '–');
-  return '<button type="button" class="tag stbtn' + (k ? ' rkist ' + (m ? m[2] : '') : ' nost') + '" id="stf-' + x.id + '" data-a="bStOnly" data-k="' + h(k) + '"' + (k ? ' data-rkist="' + h(k) + '"' : '') +
-    ' aria-pressed="' + on + '" aria-label="' + h((k ? 'recruiting.ki: ' : '') + lab) + '" title="' + h(tip) + '">' + (k ? h(lab) : '–') + '</button>';
+  var k = stKey(x), on = stOnly(k), lab = stLabel(x), m = OUR_ST[k] || ['', '', ''], info = BE.rkiInfo(x);
+  var tip = (info ? info + '. ' : '') + (on ? L('Klick: alle zeigen', 'Click: show all') : L('Klick: nur „' + lab + '“ zeigen', 'Click: show only "' + lab + '"'));
+  return '<button type="button" class="tag stbtn ' + m[2] + '" id="stf-' + x.id + '" data-a="bStOnly" data-k="' + h(k) + '"' + (info ? ' data-rki="' + h(rkiKey(x)) + '"' : '') +
+    ' aria-pressed="' + on + '" aria-label="' + h(L('Status: ', 'Status: ') + lab) + '" title="' + h(tip) + '">' + h(lab) + '</button>';
 };
 RM.ACT.bStOnly = function (el) {
   var k = el.dataset.k; BE.appFilter.st = stOnly(k) ? null : [k]; afSave(); BE.redraw(el.id);
@@ -676,14 +702,18 @@ BE.missMark = function (x) {
     '<path d="M8 1.5 15 14.5H1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="12.3" r="1" fill="currentColor"/></svg></span>';
 };
 BE.appsCard = function () {
-  appsLoad(); var all = BE.apps || []; if (BE.apps) afMigrate(all);
+  appsLoad(); var every = BE.apps || []; if (BE.apps) afMigrate();
+  // INB-25: those decided in recruiting.ki (and not put back by hand) have their own list below; counts and filters are the open list's
+  var all = every.filter(function (x) { return !x.rki_decided; }), decd = BE.appsSorted(every.filter(function (x) { return x.rki_decided; }));
   var list = BE.appsSorted(all.filter(function (x) { return (afPass(x, 'src') && afPass(x, 'st')) || BE.appPinned(x); })), hidden = all.length - list.length;
-  var rows = list.map(function (x) {
+  var rowOf = function (x, inDec) {
     var e = x.extracted || {}, rej = BE.rkiRejected(x) ? L('Bereits in recruiting.ki abgelehnt', 'Already rejected in recruiting.ki') : '';
     var det = [['specialty', e.specialty], ['town', e.town], ['languages', e.languages]].filter(function (d) { return d[1] || (x.fixed && x.fixed[d[0]]); });
     return '<tr data-app="' + x.id + '"><td><b>' + BE.googleName(x.from_name, x.prof, (x.extracted || {}).town, x.from_email || L('(ohne Namen)', '(no name)')) + '</b>' + fixMark(x, 'name') + ' ' + BE.missMark(x) +
       ' <button class="btn sm ghost pencil" data-a="bAppEdit" data-id="' + x.id + '" aria-label="' + h(L('Angaben korrigieren', 'Correct the details')) + '">✎</button>' + BE.gBtn(x) + ' ' + BE.smartBtn(x) +
-      '<div class="small muted contactline">' + BE.contactLine(x) + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + '</div>' + BE.mailMark(x) + (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
+      '<div class="small muted contactline">' + BE.contactLine(x) + (x.wa_number ? ' ' + iconBtn('wa', L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bAppWa', { id: x.id }, L('öffnet WhatsApp mit einem Textvorschlag; gesendet wird erst, wenn Sie dort auf Senden drücken', 'opens WhatsApp with a suggested text; nothing is sent until you press send there')) : '') + '</div>' + BE.mailMark(x) + (x.rki_back_at && BE.rkiDecType(x) ? '<div class="small rkiback" data-back="' + x.id + '">' + h(L('Von Hand in die offene Liste geholt; ', 'Put back into the open list by hand; ') + BE.rkiInfo(x)) + ' ' +
+        '<button type="button" class="btn sm ghost" data-a="bRkiBackUndo" data-id="' + x.id + '" title="' + h(L('Zeigt die Person wieder in der Liste „In recruiting.ki entschieden“. Es wird nichts entschieden oder gesendet.', 'Shows the person in the list "Decided in recruiting.ki" again. Nothing is decided or sent.')) + '">' + L('Rückgängig', 'Undo') + '</button></div>' : '') +
+      (BE.appPinned(x) && !(afPass(x, 'src') && afPass(x, 'st')) ? '<div class="small">' + U.tag(L('Offen, darum trotz Filter sichtbar', 'Open, so shown despite the filter'), 'warn') + '</div>' : '') + '</td>' +
       '<td class="csrc" data-l="' + h(L('Quelle', 'Source')) + '">' + srcCell(x) + '</td><td class="cst" data-l="' + h(L('Status', 'Status')) + '">' + stBtn(x) + '</td>' +
       '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
       '<td class="cdet">' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
@@ -691,10 +721,12 @@ BE.appsCard = function () {
       '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div>' + BE.cmtLine(x) + '</td>' +
       '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
         iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
-        iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) + '</td></tr>' +
+        iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
+        (inDec ? '<div><button type="button" class="btn sm ghost" data-a="bRkiBack" data-id="' + x.id + '" title="' + h(L('Zeigt die Person wieder in der offenen Liste, auch wenn recruiting.ki eine Entscheidung zeigt. Hier und dort wird nichts entschieden oder geändert; rückgängig machbar.', 'Shows the person in the open list again, although recruiting.ki shows a decision. Nothing is decided or changed, here or there; can be undone.')) + '">' + ICON.back + ' ' + L('Zurück in die offene Liste', 'Back to the open list') + '</button></div>' : '') + '</td></tr>' +
         BE.waPanel(x) + BE.mailPanel(x) + BE.smartPanel(x, 6) + BE.cmtPanel(x, 6) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="6"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
           L('Unsere Entscheidung bleibt unsere; recruiting.ki wird nicht geändert.', 'Our decision is our own; recruiting.ki is not changed.') + '<div style="margin-top:6px">' + U.btn(L('Ja, übernehmen', 'Yes, accept'), 'bAppAcceptSure', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppAcceptNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>' : '') + (BE.appEdit === x.id ? fixForm(x) : '');
-  }).join('');
+  };
+  var rows = list.map(function (x) { return rowOf(x, false); }).join('');
   return viewSwitch() + '<div class="card" id="applications"><h2>' + L('Bewerbungen ohne Aufforderung', 'Unsolicited applications') + ' (' + list.length + (hidden ? ' ' + L('von', 'of') + ' ' + all.length : '') + ')</h2>' +
     '<p class="small muted">' + L('Das Modell liest die Nachricht und macht einen Vorschlag. Nichts wird angelegt oder gesendet, bis Sie entscheiden. Das Modell sieht keinen Namen und keine Kontaktdaten.', 'The model reads the message and proposes. Nothing is created or sent until you decide. The model sees no name and no contact data.') +
       ' ' + L('Nur die Smart-Google-Suche schickt nach Ihrem Klick Name, Beruf und Ort an Claude.', 'Only the Smart Google search sends the name, profession and town to Claude, after your click.') + '</p>' +
@@ -707,10 +739,10 @@ BE.appsCard = function () {
         : '<p class="small" id="rki-line">recruiting.ki: ' + U.tag(L('verbunden', 'connected'), 'ok') + ' · ' + L('zuletzt erfolgreich gelesen: ', 'last successful read: ') + h(when) + ' ' + U.btn(L('Jetzt lesen', 'Read now'), 'bRkiSync', {}, 'sm ghost') + '</p>';
     })(BE.rki) : '') +
     (all.length ? afBar(all, hidden) : '') +
-    (rows ? '<table class="apptab"><caption class="sr">' + L('Neue Bewerbungen; die Spaltenköpfe sortieren', 'New applications; the column headers sort') + '</caption><thead><tr>' + thSort('name', L('Name', 'Name')) + thSort('src', L('Quelle', 'Source')) + thSort('st', L('Status', 'Status')) + thSort('recv', L('Eingang', 'Received')) +
+    (rows ? '<table class="apptab" id="apps-open"><caption class="sr">' + L('Neue Bewerbungen; die Spaltenköpfe sortieren', 'New applications; the column headers sort') + '</caption><thead><tr>' + thSort('name', L('Name', 'Name')) + thSort('src', L('Quelle', 'Source')) + thSort('st', L('Status', 'Status')) + thSort('recv', L('Eingang', 'Received')) +
       '<th scope="col" class="cdet">' + L('Angaben', 'Details') + '</th><th scope="col">' + L('Entscheidung', 'Decision') + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
       : all.length ? '<p class="small muted" id="app-allhidden">' + L('Alle Bewerbungen sind durch den Filter ausgeblendet.', 'All applications are hidden by the filter.') + '</p>' : '<p class="small muted">' + L('Keine neuen Bewerbungen.', 'No new applications.') + '</p>') +
-    goneCard() + BE.accCard() +
+    rkiDecCard(decd, rowOf) + goneCard() + BE.accCard() +
     '<details style="margin-top:8px" id="ba-paste"><summary title="' + h(L('Für Bewerbungen per E-Mail, WhatsApp, Post oder Website: Text einfügen, die App liest die Angaben heraus. Es wird nichts gesendet.', 'For applications by email, WhatsApp, post or website: paste the text and the app reads out the details. Nothing is sent.')) + '">' + L('Bewerbung von Hand eintragen', 'Add an application by hand') + '</summary><div class="row"><input id="ba-email" aria-label="' + h(L('E-Mail des Absenders', 'Sender email')) + '" placeholder="' + h(L('E-Mail des Absenders', 'Sender email')) + '"><select id="ba-ch" aria-label="' + h(L('Kanal', 'Channel')) + '"><option value="email">email</option><option value="whatsapp">whatsapp</option><option value="web">web</option><option value="post">post</option></select></div>' +
     '<textarea id="ba-text" aria-label="' + h(L('Text der Bewerbung', 'Text of the application')) + '" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
 };
@@ -887,6 +919,7 @@ BE.rkiCard = function () {
     ? U.tag(k.last_error ? L('Fehler beim Lesen', 'Could not be read') : L('verbunden', 'connected'), k.last_error ? 'bad' : 'ok') + ' ' + L('Schlüssel ', 'Key ') + '<code>' + h(k.key_hint || '') + '</code> · ' + L('zuletzt gelesen: ', 'last read: ') + h(k.last_sync ? RM.fmtDT(k.last_sync) : '–') + ' · ' + L('übernommen: ', 'imported: ') + (k.imported || 0) + ' · ' + hook + (k.last_error ? '<div class="small">' + h(k.last_error) + '</div>' : '') + (k.jobs_error ? '<div class="small">' + U.tag(L('Stellen nicht lesbar', 'Jobs not readable'), 'warn') + ' ' + h(k.jobs_error) + L(' – der Beruf wird aus den anderen Feldern geraten.', ' – the profession is guessed from the other fields.') + '</div>' : '')
     : U.tag(L('nicht verbunden', 'not connected'), 'warn');
   return '<div class="card" id="set-rki"><h2>recruiting.ki</h2>' +
+    '<p id="rki-rule"><b>' + L('recruiting.ki sammelt, wir entscheiden hier.', 'recruiting.ki collects, we decide here.') + '</b> ' + L('Die App liest dort nur und schreibt nichts zurück. Wer dort abgelehnt oder eingestellt ist, steht unter „Antworten“ in einer eigenen Liste, bis Sie hier entscheiden.', 'The app only reads there and writes nothing back. Anyone rejected or hired there is shown in a list of its own on Replies until you decide here.') + '</p>' +
     '<p class="small muted">' + L('Bewerber aus recruiting.ki kommen als Vorschläge in „Antworten“. Nichts wird angelegt oder gesendet, bis eine Person entscheidet. Schlüssel anlegen: recruiting.ki → Einstellungen → Integrationen → Neuer API Key, nur mit der Berechtigung candidates:read (für den Webhook zusätzlich webhooks:manage). Der Schlüssel wird verschlüsselt auf dem Server gespeichert und nie wieder angezeigt.', 'Applicants from recruiting.ki arrive as proposals under "Replies". Nothing is created or sent until a person decides. Create a key: recruiting.ki → Settings → Integrations → New API key, with the permission candidates:read only (for the webhook also webhooks:manage). The key is stored encrypted on the server and never shown again.') + '</p>' +
     '<div id="rki-status" style="margin:8px 0">' + status + '</div>' +
     '<div class="row"><input type="password" id="rki-key" aria-label="' + h(L('API-Schlüssel von recruiting.ki', 'recruiting.ki API key')) + '" autocomplete="off" placeholder="rki_live_…" style="flex:1"' + dis + '>' + ob(k.connected ? L('Schlüssel ersetzen', 'Replace key') : L('Speichern und testen', 'Save and test'), 'bRkiKey', 'pri') + '</div>' +
@@ -1673,7 +1706,7 @@ RM.navBadges = function () {
   var n = function (l, f) { return (l || []).filter(f).length; };
   return {
     contact: n(D.msgs, function (m) { return m.state === 'draft'; }) + n(D.tasks, function (t) { return t.kind === 'follow_up'; }) + n(D.cands, function (c) { return c.state === 'verify' || c.state === 'invalid_contact'; }),
-    replies: n(D.tasks, function (t) { return t.kind === 'review_reply' || t.kind === 'review_ooo'; }) + n(D.apps, function (x) { return x.state === 'new'; }),
+    replies: n(D.tasks, function (t) { return t.kind === 'review_reply' || t.kind === 'review_ooo'; }) + n(D.apps, function (x) { return x.state === 'new' && !x.rki_decided; }),   // INB-25: the open list, not those decided in recruiting.ki
     decisions: n(D.suggestions, function (s) { return s.state === 'open'; }),
     search: (D.dups || []).length
   };

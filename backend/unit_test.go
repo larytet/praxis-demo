@@ -664,3 +664,60 @@ func TestSmartFilters(t *testing.T) {
 		t.Errorf("smartClean: %q", got)
 	}
 }
+
+// INB-25: the rule in Go and in SQL agree; NULLs (pasted applications have no source, older rows no stage type) count as "not decided"
+func TestRkiDecidedRule(t *testing.T) {
+	a := testApp(t)
+	type c struct {
+		src, state, st, typ, back any
+		want              bool
+	}
+	cases := []c{
+		{"recruiting.ki", "new", "Abgelehnt", nil, nil, true}, {"recruiting.ki", "new", "rejected", nil, nil, true},
+		{"recruiting.ki", "new", "Eingestellt", nil, nil, true}, {"recruiting.ki", "new", " HIRED ", nil, nil, true},
+		{"recruiting.ki", "new", "Absage nach Gespräch", "rejected", nil, true}, {"recruiting.ki", "new", "Vertrag", "hired", nil, true},
+		{"recruiting.ki", "new", "In Prüfung", "default", nil, false}, {"recruiting.ki", "new", "Neu", nil, nil, false},
+		{"recruiting.ki", "new", nil, nil, nil, false}, {"recruiting.ki", "new", "Eigene Stufe", nil, nil, false},
+		{"recruiting.ki", "new", "Abgelehnt", nil, "2026-12-28T10:00:00Z", false}, {"recruiting.ki", "accepted", "Abgelehnt", nil, nil, false},
+		{"recruiting.ki", "dismissed", "Eingestellt", nil, nil, false}, {nil, "new", "Abgelehnt", nil, nil, false}, {"mailbox", "new", "rejected", "rejected", nil, false},
+	}
+	for i, x := range cases {
+		a.run("INSERT INTO inbound(id,channel,source,state,rki_status,rki_status_type,rki_back_at,created_at) VALUES (?,?,?,?,?,?,?,'2026-12-01T00:00:00Z')", i+1, "web", x.src, x.state, x.st, x.typ, x.back)
+		row := a.one("SELECT * FROM inbound WHERE id=?", i+1)
+		inSQL := a.exists("SELECT 1 x FROM inbound t WHERE id=? AND "+rkiDecidedSQL("t"), i+1)
+		notSQL := a.exists("SELECT 1 x FROM inbound t WHERE id=? AND NOT "+rkiDecidedSQL("t"), i+1)
+		if rkiDecided(row) != x.want || inSQL != x.want || notSQL == x.want {
+			t.Errorf("case %d %v: go %v, sql %v, not-sql %v, want %v", i, x, rkiDecided(row), inSQL, notSQL, x.want)
+		}
+	}
+}
+
+// INB-25: the bell leaves out "waiting" alerts of people decided in recruiting.ki; old alerts without an application id go by the
+// name, but not when an open application has the same name
+func TestAlertsShownRkiDecided(t *testing.T) {
+	a := testApp(t)
+	ins := func(id int, name, st string) {
+		a.run("INSERT INTO inbound(id,channel,source,from_name,state,rki_status,created_at) VALUES (?,'web','recruiting.ki',?,'new',?,'2026-12-01T00:00:00Z')", id, name, st)
+	}
+	ins(1, "Entschieden Eins", "Abgelehnt")
+	ins(2, "Offen Zwei", "neu")
+	ins(3, "Gleicher Name", "Eingestellt")
+	ins(4, "Gleicher Name", "In Prüfung")
+	ins(5, "Mit Id", "Abgelehnt")
+	al := func(text string, inb any) {
+		a.run("INSERT INTO alert(kind,text,candidate_id,created_at,inbound_id) VALUES ('inbound_waiting',?,0,'t',?)", "Application waiting for a decision: "+text, inb)
+	}
+	al("Entschieden Eins", nil)
+	al("Offen Zwei", nil)
+	al("Gleicher Name", nil)
+	al("Mit Id", 5)
+	a.run("INSERT INTO alert(kind,text,candidate_id,created_at) VALUES ('budget_80','Entschieden Eins',0,'t')")
+	got := []string{}
+	for _, r := range a.alertsShown() {
+		got = append(got, str(r, "text"))
+	}
+	want := "Entschieden Eins|Application waiting for a decision: Gleicher Name|Application waiting for a decision: Offen Zwei"
+	if strings.Join(got, "|") != want {
+		t.Fatalf("got %v", got)
+	}
+}

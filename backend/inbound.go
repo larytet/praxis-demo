@@ -281,6 +281,7 @@ func (a *App) inboundView(r Row) Row {
 	out["lang"] = detectLang(str(out, "text"))
 	// INB-22: whether the smart search can act for this row, why not, and its rough cost before the click
 	out["smart_why"], out["smart_est_cents"] = a.smartWhy(out), math.Round(a.smartEst()*100)/100
+	out["rki_decided"] = rkiDecided(r) // INB-25: shown in its own list, left out of the open counts
 	return out
 }
 
@@ -444,7 +445,7 @@ func (a *App) routesInbound() []route {
 		a.audit(actor(r), "inbound_restored", Row{"id": num(in, "id"), "was": str(in, "dismiss_reason")})
 		return a.inboundView(a.inboundOr404(num(in, "id")))
 	})
-	return rs
+	return append(rs, a.routesRkiDecided()...)
 }
 
 // inboundTimers: a message that waits longer than the allowed time raises one alert (a slow reply loses the person).
@@ -457,8 +458,9 @@ func (a *App) inboundTimers() {
 		}
 	}
 	cut := iso(x)
-	for _, x := range a.all("SELECT id,from_name FROM inbound WHERE state='new' AND alerted=0 AND created_at<=?", cut) {
-		a.alert("inbound_waiting", "Application waiting for a decision: "+str(x, "from_name"), 0)
+	// INB-25: not for someone decided in recruiting.ki (if they come back to the open list, the alert follows then)
+	for _, x := range a.all("SELECT id,from_name FROM inbound t WHERE state='new' AND alerted=0 AND created_at<=? AND NOT "+rkiDecidedSQL("t"), cut) {
+		a.run("INSERT INTO alert(kind,text,candidate_id,created_at,inbound_id) VALUES ('inbound_waiting',?,0,?,?)", "Application waiting for a decision: "+str(x, "from_name"), a.clock.ISO(), num(x, "id"))
 		a.run("UPDATE inbound SET alerted=1 WHERE id=?", num(x, "id"))
 	}
 }

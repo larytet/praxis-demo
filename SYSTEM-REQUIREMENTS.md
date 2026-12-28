@@ -1065,14 +1065,15 @@ more frequent than outbound search. It is not confirmed with the owner.
     means the type rejected, or the word. An id that cannot be looked up, or
     any other value, is shown as it is, escaped, never as an error; the read
     itself goes on.
-  - Replies list and dismissed list: a small label in the Status column
-    (INB-14; first it sat right by the logo), tooltip
-    "Status in recruiting.ki, gelesen am <Zeit>" / "read at <time>". Our own
-    state is shown as before.
-  - A filter above the list: "Alle" / "Ohne in recruiting.ki abgelehnte"
-    (default all), with the number hidden. The choice is kept in the browser
-    like the other view settings. Replaced by the Status filter of INB-14; a
-    choice made here is carried over once.
+  - Replies list and dismissed list: since INB-25 the Status column shows
+    our own state only; the status in recruiting.ki, with the time it was
+    read, is in its tooltip: "recruiting.ki: Abgelehnt (gelesen am <Zeit>)" /
+    "recruiting.ki: Rejected (read at <time>)", on hover and on keyboard
+    focus, and as the button's description for screen readers. (Before: a
+    label of its own in the column.)
+  - The filter "Alle" / "Ohne in recruiting.ki abgelehnte" is gone (INB-25:
+    those people have a list of their own). A stored choice is removed and
+    hides nobody.
   - For an applicant rejected there, "Passt nicht" and "Spam" look muted but
     still work; their tooltip starts "Bereits in recruiting.ki abgelehnt".
     "Übernehmen" first asks in the page: "Bereits in recruiting.ki abgelehnt.
@@ -1088,35 +1089,37 @@ more frequent than outbound search. It is not confirmed with the owner.
   as the list shows only undecided people.
   - Source: recruiting.ki with its logo link (INB-12), the others by name:
     "Postfach (E-Mail)", "E-Mail (eingefügt)", "Webformular", "WhatsApp",
-    "Post"; an unknown value as it is, escaped. Status: the status in
-    recruiting.ki as in INB-13; empty for other sources.
+    "Post"; an unknown value as it is, escaped. Status: our own state
+    (INB-25), for every source: "Offen" / "Open" in this list; the status in
+    recruiting.ki only in its tooltip (INB-13).
   - Sort by Name, Source, Status and date received by a click on the header;
-    a second click reverses. Status sorts in the order of the process (new,
-    interview, in review, hired, rejected; a custom stage by its type), then
-    unknown values, then no status. Equal rows keep the order received. The
+    a second click reverses. Status sorts by our own state (open, accepted,
+    dismissed; INB-25). Equal rows keep the order received. The
     default order is as received, as before. The sorted header carries
     aria-sort; the sort buttons work by keyboard and keep the focus.
   - Filters for Source and Status: each value comes from the data, with its
-    count, so a new stage name appears by itself; "ohne Status" / "no
-    status" is one of them. Several values can be picked; both filters work
+    count, so a new source appears by itself; the Status filter holds our own
+    states (INB-25). Several values can be picked; both filters work
     together. A filter is the list of values picked, or all: a value not
     picked, also one that turns up later, is hidden.
   - Whenever rows are hidden, the page says "N ausgeblendet" / "N hidden"
     with "Alle zeigen" / "Show everyone", also when the whole list is
     hidden. A stored value that no longer exists stays listed with 0 and
     "zur Zeit niemand" / "nobody at the moment".
-  - Sort and filters are kept in the browser (localStorage). The INB-13
-    switch, if it was on, is carried over once into the Status filter.
+  - Sort and filters are kept in the browser (localStorage). The old INB-13
+    switch and a stored Status filter of recruiting.ki stages are removed
+    (INB-25); everyone shows.
   - A row whose correction form, WhatsApp panel or Accept question is open
     stays visible despite the filters, marked "Offen, darum trotz Filter
     sichtbar"; typed text survives sorting and filtering. Closed, the filter
     applies again.
   - On a phone the columns stack under the name with their label; the page
     does not scroll sideways (the app header wraps).
-  - The dismissed list has the same Source and Status columns, without
-    sorting and filters.
+  - The dismissed list and the list "Decided in recruiting.ki" (INB-25) have
+    the same Source and Status columns, without sorting and filters.
 - INB-15 **Source as a logo.** [added, 27 Dec 2026] In the Source column of
-  Replies (and of the dismissed list) recruiting.ki shows only its logo, no
+  Replies (and of the dismissed list and the list "Decided in recruiting.ki")
+  recruiting.ki shows only its logo, no
   words; the logo keeps its link, its tooltip and an accessible name with the
   source and where it leads ("recruiting.ki – öffnet diese Person …", or the
   applicant list when no id is known). Other sources have no logo and keep
@@ -1148,9 +1151,11 @@ more frequent than outbound search. It is not confirmed with the owner.
   applications a click on a status shows only that status; a second click shows
   all. The Status filter box and "n hidden" show the same state, kept like the
   other view settings. A real button (keyboard too) with aria-pressed and at
-  least 24 px; tooltip "Nur „Neu“ zeigen" / "Show only: New" or "Alle zeigen" /
-  "Show all", followed by the time of the last reading from recruiting.ki. Rows
-  without a status have a button "–" ("ohne Status" / "no status"). It never
+  least 24 px. Since INB-25 the status is our own: the button reads "Offen" /
+  "Open" and is named "Status: Offen"; its tooltip first gives the status in
+  recruiting.ki with the time read, when there is one, then "Klick: nur
+  „Offen“ zeigen" / "Click: show only "Open"" or "Klick: alle zeigen" /
+  "Click: show all". It never
   changes a status, here or in recruiting.ki. Sorting and pinned rows stay as
   they are.
 - INB-19 **The line under the name holds the contact only.** [added, 27 Dec
@@ -1183,6 +1188,45 @@ more frequent than outbound search. It is not confirmed with the owner.
   Tooltip "Bei Google suchen" / "Search in Google", plus that the name, email
   and phone go to Google. The link on the name keeps its own, narrower search.
   Our server never sees the search, so no contact data reaches our logs.
+- INB-25 **Decided in recruiting.ki: a list of its own.** [added, 28 Dec
+  2026] "recruiting.ki collects, we decide here." recruiting.ki stays
+  read-only: nothing is written there.
+  - An undecided application from recruiting.ki whose stage there is a
+    decision (stage type rejected or hired, or the documented names
+    Abgelehnt/rejected, Eingestellt/hired, any letter case) leaves the open
+    list and appears in a collapsed list "In recruiting.ki entschieden" /
+    "Decided in recruiting.ki" with its count, above the dismissed list.
+    Other stages (In Prüfung, Interview, Neu, a custom stage of another or
+    unknown type) and no status stay in the open list.
+  - Only a view: our state stays 'new'. No decision, dismissal, audit of a
+    decision or message is made because of a status there. When the stage
+    there changes back to an open one, the person is in the open list again
+    by themselves, at the next read or webhook.
+  - In that list a button "Zurück in die offene Liste" / "Back to the open
+    list" puts someone back by hand: who and when are stored (additive
+    columns `rki_back_by`, `rki_back_at`), the click is audited
+    (`inbound_back_to_open`), and later reads do not move them out again.
+    In the open list they carry a line "Von Hand in die offene Liste geholt;
+    recruiting.ki: …" with "Rückgängig" / "Undo" (audited as
+    `inbound_back_to_open_undone`); then the stage there decides again.
+    Only for undecided applications from recruiting.ki (else 409).
+  - Accept, Not suitable and Spam work in that list as in the open one; for
+    someone rejected there, Accept asks first (INB-13).
+  - One visible status: ours (INB-13, INB-14, INB-18).
+  - Every count of open applications matches the open list: the menu badge,
+    the heading count, the alert "Application waiting for a decision" (not
+    raised for someone decided there; raised when they come back and still
+    wait) and the bell, which leaves out such an alert of someone decided
+    there without marking it read. Older alerts carry no application id; for
+    them the name decides, unless an open application has the same name.
+    The overview tiles count sample data only (UI-8), not applications.
+  - The rule is the same in the server (Go and SQL) and in the browser; the
+    server marks each application with `rki_decided`.
+  - No search in the app covers applications today, so there is no search
+    to extend; the list's heading says where these people are.
+  - Retention is unchanged: an undecided application is not erased, whatever
+    its status in recruiting.ki; retention starts with a dismissal (INB-5).
+  - Settings, recruiting.ki tab: one line states the rule.
 - INB-24 **A narrow Details column.** [added, 28 Dec 2026] On Replies the
   column "Angaben" / "Details" is at most 24em wide (about 340 px) on screens
   wider than 700 px; the space it does not take goes to the other columns.

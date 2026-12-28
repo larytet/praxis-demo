@@ -222,6 +222,9 @@ var additive = []struct{ table, column, decl string }{
 	{"inbound", "comment", "TEXT"}, // INB-22: a comment a person wrote or saved from the smart search; kept with the application through accept and undo
 	{"inbound", "comment_by", "TEXT"},
 	{"inbound", "comment_at", "TEXT"},
+	{"inbound", "rki_back_by", "TEXT"}, // INB-25: a person put this applicant back into the open list although recruiting.ki shows a decision; who and when
+	{"inbound", "rki_back_at", "TEXT"},
+	{"alert", "inbound_id", "INTEGER"}, // INB-25: the application a "waiting for a decision" alert is about
 }
 
 // indexes on additive columns, made after the columns exist

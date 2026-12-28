@@ -28,8 +28,8 @@ export async function clickAt(page: Page, sel: string, dx = 0.5, dy = 0.5) {
 // the element that has the focus, as a short description
 export const focused = (page: Page) => page.evaluate(() => { const a = document.activeElement as HTMLElement | null; if (!a || a === document.body) return 'body'; return a.tagName.toLowerCase() + (a.id ? '#' + a.id : '') + (a.dataset.a ? '[data-a=' + a.dataset.a + ']' : '') + (a.dataset.c ? '[data-c=' + a.dataset.c + ']' : ''); });
 
-// made-up data for the UI tests: a role, two people (one with a mobile number), a draft waiting for approval, three applications
-// (two from the recruiting.ki simulator, one pasted), a sender. Nothing is sent.
+// made-up data for the UI tests: a role, two people (one with a mobile number), a draft waiting for approval, four applications
+// (three from the recruiting.ki simulator, one of them rejected there, and one pasted), a sender. Nothing is sent.
 import { APIRequestContext } from '@playwright/test';
 import { call as callApi, simBase, mkCandidate, mkPosition } from '../backend/helpers';
 export async function seed(request: APIRequestContext) {
@@ -37,8 +37,9 @@ export async function seed(request: APIRequestContext) {
   const a = await mkCandidate(request, { name: 'Testperson Ärztin Mühlberg' });
   await mkCandidate(request, { name: 'Testperson Mobil', email: null, mobile: '+49 170 5550101' });
   await callApi(request, 'POST', `/api/candidates/${a.id}/propose-first`, { position_id: pos });
-  const ap = (n: number) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-2b2b3c4d5e71`, name: 'Testbewerberin UI ' + n, email: `uiu-${n}@mail.example`, phone: '+49 170 555300' + n, location: 'Neuss', source: 'Facebook', pipeline_status: 'neu', additional_data: {} });
-  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1), ap(2)] } });
+  const ap = (n: number, st = 'neu') => ({ id: `0000000${n}-7b4d-4e8a-9c2f-2b2b3c4d5e71`, name: 'Testbewerberin UI ' + n, email: `uiu-${n}@mail.example`, phone: '+49 170 555300' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: {} });
+  // the third is rejected there: it is in the list "Decided in recruiting.ki" (INB-25), so the crawl opens that list and its buttons too
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [ap(1), ap(2), ap(3, 'Abgelehnt')] } });
   await callApi(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' });
   await callApi(request, 'POST', '/api/recruitingki/sync', {});
   await callApi(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_email: 'uiu-e@mail.example', from_name: 'Testbewerber UI E', channel: 'email' });

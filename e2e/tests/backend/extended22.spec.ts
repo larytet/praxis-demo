@@ -1,7 +1,7 @@
 // The applicant's status in recruiting.ki (spec INB-13), read on every read and by the stage_changed webhook, kept in its own columns
 // next to our own state. Neither changes the other; nothing is written to recruiting.ki. Simulator only.
 import { test, expect } from '@playwright/test';
-import { reset, call, simBase, simLog, simFault, mkCandidate } from './helpers';
+import { reset, call, simBase, simLog, simFault, mkCandidate, tick, advance } from './helpers';
 
 test.beforeEach(async ({ request }) => reset(request));
 const SIM = () => simBase('recruitingki');
@@ -128,4 +128,56 @@ test('E2E-RKS-5 a pipeline_status that is a stage id becomes the stage name and 
   await request.post(SIM() + '/__sim/recruitingki/push', { data: { data: { id: 'ap-2', pipeline_status: S_REJ }, event: 'candidate.stage_changed' } });
   expect([(await byExt(request, 'ap-2')).rki_status, (await byExt(request, 'ap-2')).rki_status_type, (await byExt(request, 'ap-2')).state]).toEqual(['Absage', 'rejected', 'new']);
   expect((await simLog(request, 'recruitingki')).filter((x: any) => !x.path.startsWith('/__sim')).length).toBe(n);
+});
+
+// INB-25: "recruiting.ki collects, we decide here": a decision there is only a view here
+test('E2E-RKS-6 rejected or hired there is flagged rki_decided; in review, new, none and an unknown stage are not; changes both ways follow each read; our state, decisions and messages stay; only GET to recruiting.ki @p1', async ({ request }) => {
+  await setup(request);
+  await request.post(SIM() + '/__sim/recruitingki/processes', { data: { processes: [{ id: 'aaaaaaaa-1111-4222-8333-444444444444', stages: [{ id: '11111111-2222-4333-8444-555555555555', name: 'Vertrag', type: 'hired', position: 8 }] }] } });
+  const list = [ap(1, 'Abgelehnt'), ap(2, '11111111-2222-4333-8444-555555555555'), ap(3, 'In Prüfung'), ap(4, undefined), ap(5, 'Eigene Stufe'), ap(6, 'neu'), ap(7, 'Eingestellt')];
+  await feed(request, list); await sync(request);
+  const flags = async () => Object.fromEntries((await all(request)).map((x) => [x.ext_id, x.rki_decided]));
+  expect(await flags()).toEqual({ 'ap-1': true, 'ap-2': true, 'ap-3': false, 'ap-4': false, 'ap-5': false, 'ap-6': false, 'ap-7': true });
+  const open = async () => ((await call(request, 'GET', '/api/applications')).json as any[]).filter((x) => !x.rki_decided).map((x) => x.ext_id).sort();
+  expect(await open()).toEqual(['ap-3', 'ap-4', 'ap-5', 'ap-6']);
+  expect((await all(request)).every((x) => x.state === 'new' && !x.decided_at && !x.dismiss_reason)).toBe(true);
+  // back to an open stage there: open again by itself; and the other way
+  await feed(request, [ap(1, 'neu'), list[1], list[2], list[3], list[4], ap(6, 'Abgelehnt'), list[6]]); await sync(request);
+  expect(await open()).toEqual(['ap-1', 'ap-3', 'ap-4', 'ap-5']);
+  expect((await call(request, 'GET', '/api/messages')).json).toHaveLength(0);                                  // nothing sent or drafted
+  expect((await call(request, 'GET', '/api/audit')).json.filter((x: any) => /dismiss|accept|decid/.test(x.action))).toHaveLength(0);
+  const methods = (await simLog(request, 'recruitingki')).filter((x: any) => !x.path.startsWith('/__sim')).map((x: any) => x.method);
+  expect(methods.length).toBeGreaterThan(0); expect([...new Set(methods)]).toEqual(['GET']);
+});
+
+test('E2E-RKS-7 "Back to the open list" stores who and when, is audited, survives later reads and can be undone; only for undecided applications from recruiting.ki; the waiting alert and the bell follow the open list @p1', async ({ request }) => {
+  await setup(request);
+  await feed(request, [ap(1, 'Abgelehnt'), ap(2, 'neu')]); await sync(request);
+  const x1 = await byExt(request, 'ap-1'), x2 = await byExt(request, 'ap-2');
+  // the waiting alert: only for the open one
+  await advance(request, 2); await tick(request); await tick(request);
+  const waiting = async () => ((await call(request, 'GET', '/api/alerts')).json as any[]).filter((a) => a.kind === 'inbound_waiting').map((a) => a.text);
+  expect(await waiting()).toEqual(['Application waiting for a decision: Testbewerber 2']);
+  // back by hand
+  const b = await call(request, 'POST', `/api/applications/${x1.id}/rki-back`, {});
+  expect(b.status).toBe(200); expect(b.json.rki_decided).toBe(false); expect(b.json.state).toBe('new');
+  expect(b.json.rki_back_by).toMatch(/^user:/); expect(b.json.rki_back_at).toBeTruthy(); expect(b.json.rki_status).toBe('Abgelehnt');
+  expect((await call(request, 'GET', '/api/audit')).json.filter((a: any) => a.action === 'inbound_back_to_open')).toHaveLength(1);
+  await sync(request); await sync(request);                                                                    // later reads do not move the person out again
+  expect((await byExt(request, 'ap-1')).rki_decided).toBe(false);
+  await tick(request);                                                                                          // back in the open list: the alert follows now
+  expect((await waiting()).sort()).toEqual(['Application waiting for a decision: Testbewerber 1', 'Application waiting for a decision: Testbewerber 2']);
+  expect((await call(request, 'GET', '/api/alerts')).json.find((a: any) => a.text.endsWith('Testbewerber 1')).inbound_id).toBe(x1.id);
+  // undo: the stage there decides again; its alert leaves the bell (not marked read: it would come back with the person)
+  const u = await call(request, 'POST', `/api/applications/${x1.id}/rki-back/undo`, {});
+  expect(u.json.rki_decided).toBe(true); expect(u.json.rki_back_at).toBeNull();
+  expect(await waiting()).toEqual(['Application waiting for a decision: Testbewerber 2']);
+  expect((await call(request, 'GET', '/api/audit')).json.filter((a: any) => a.action === 'inbound_back_to_open_undone')).toHaveLength(1);
+  // only for undecided applications from recruiting.ki
+  const pasted = await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testperson Eingefuegt', from_email: 'eingefuegt@mail.example' });
+  expect((await call(request, 'POST', `/api/applications/${pasted.json.id}/rki-back`, {})).status).toBe(409);
+  await call(request, 'POST', `/api/applications/${x2.id}/dismiss`, { reason: 'not_suitable' });
+  expect((await call(request, 'POST', `/api/applications/${x2.id}/rki-back`, {})).status).toBe(409);
+  const methods = (await simLog(request, 'recruitingki')).filter((x: any) => !x.path.startsWith('/__sim')).map((x: any) => x.method);
+  expect([...new Set(methods)]).toEqual(['GET']);
 });
