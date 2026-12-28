@@ -352,7 +352,9 @@ func (a *App) mailFailed(kind string) {
 	if kind != "no_password" {
 		a.setSetting("mail_next_at", iso(a.clock.Now().Add(mailBackoff(kind, n))))
 	}
-	if prev != kind { // one alert when the state turns bad (or the reason changes), not one per try
+	// a server name without a password is a setup that is not finished (the live server until the owner decides): shown in
+	// Settings, no login tried, but no alert, which nobody could act on
+	if prev != kind && kind != "no_password" { // one alert when the state turns bad (or the reason changes), not one per try
 		t := mailErrText[kind]
 		if t == "" {
 			t = "Mailbox: mail cannot be read"

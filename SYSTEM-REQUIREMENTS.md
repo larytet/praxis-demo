@@ -1357,7 +1357,8 @@ more frequent than outbound search. It is not confirmed with the owner.
   refused, server not reachable, no answer in time, secure connection failed,
   unexpected answer) with since when and the next try, and how many mails
   could not be read; never the password or the server's own words. One alert
-  when reading starts to fail (or the reason changes), not one per try. A
+  when reading starts to fail (or the reason changes), not one per try; a
+  server name without a password is a setup not finished: shown, no alert. A
   failure of the other timers never stops reading the mailbox.
 - INB-30 **Attachments: listed, opened from the mailbox.** [added, 28 Dec
   2026] No attachment is stored in the database and no PDF is parsed on our

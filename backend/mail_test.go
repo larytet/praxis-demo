@@ -191,7 +191,7 @@ func TestMailNoPasswordNoLogin(t *testing.T) {
 	if atomic.LoadInt32(&dials) != 0 {
 		t.Fatal("logged in without a password")
 	}
-	if st := a.mailStatus(); st["state"] != "error" || st["error"] != "no_password" || a.count("SELECT COUNT(*) n FROM alert WHERE kind='mail_error'") != 1 {
+	if st := a.mailStatus(); st["state"] != "error" || st["error"] != "no_password" || a.count("SELECT COUNT(*) n FROM alert WHERE kind='mail_error'") != 0 { // shown, no alert
 		t.Fatalf("status %v", st)
 	}
 	os.Setenv("IMAP_PASS", "wrong-for-test")
@@ -202,13 +202,13 @@ func TestMailNoPasswordNoLogin(t *testing.T) {
 		t.Fatalf("dials %d", d)
 	}
 	st := a.mailStatus()
-	if st["error"] != "login" || a.count("SELECT COUNT(*) n FROM alert WHERE kind='mail_error'") != 2 || st["next_try_at"] == "" {
+	if st["error"] != "login" || a.count("SELECT COUNT(*) n FROM alert WHERE kind='mail_error'") != 1 || st["next_try_at"] == "" {
 		t.Fatalf("status %v", st)
 	}
 	now := a.clock.Now().Add(6 * time.Minute)
 	a.clock.Set(&now)
 	a.pollMailAuto(t.Context())
-	if d := atomic.LoadInt32(&dials); d != 2 || a.count("SELECT COUNT(*) n FROM alert WHERE kind='mail_error'") != 2 { // one alert per state, not per try
+	if d := atomic.LoadInt32(&dials); d != 2 || a.count("SELECT COUNT(*) n FROM alert WHERE kind='mail_error'") != 1 { // one alert per state, not per try
 		t.Fatalf("dials %d", d)
 	}
 	if mailBackoff("login", 2) != 15*time.Minute || mailBackoff("connect", 9) != 30*time.Minute {
