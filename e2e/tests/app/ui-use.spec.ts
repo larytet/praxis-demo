@@ -170,7 +170,7 @@ test('UIU-5 the eye on secret fields (UI-11): field and eye keep position and si
     const check = async (id: string, where: string) => {
       const f = page.locator('#' + id), eye = page.locator(`[data-eye="${id}"]`);
       await f.fill('tok_' + 'x'.repeat(70)); await f.evaluate((e: HTMLInputElement) => e.setSelectionRange(4, 4));
-      await eye.scrollIntoViewIfNeeded();   // the click would scroll a button at the window's edge into view, which moves both by itself
+      await eye.evaluate((e) => e.scrollIntoView({ block: 'center' }));   // the click would scroll a button at (or 1 px past) the window's edge into view, which moves both by itself
       const before = [await f.boundingBox(), await eye.boundingBox()];
       expect(before[1]!.width, where).toBeGreaterThanOrEqual(32); expect(before[1]!.height).toBeGreaterThanOrEqual(32);
       expect(Math.abs((before[0]!.y + before[0]!.height / 2) - (before[1]!.y + before[1]!.height / 2)), where + ': one line ' + JSON.stringify(before) + ' ' + await page.evaluate((i) => { const w = document.getElementById(i)!.parentElement!; return w.className + ' ' + w.parentElement!.outerHTML.slice(0, 300); }, id)).toBeLessThan(4);

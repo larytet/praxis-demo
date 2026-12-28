@@ -1306,8 +1306,8 @@ test('APP-56 side panel (UI-8): What\'s new, Show me, Inner works; x and Esc clo
   await expect(inner.locator('[data-conn="pub-pubmed"]')).toContainText(/on|off/);
   await expect(page.locator('#sidepanel')).not.toContainText(/simulated in the browser|is simulated/i);   // nothing real is called simulated there
   const conn = (await call(request, 'GET', '/api/connections')).json;
-  expect(Object.keys(conn).sort()).toEqual(['ai', 'ai_available', 'ai_on', 'email_inbox', 'email_send', 'recruitingki', 'whatsapp_api']);
-  expect(JSON.stringify(conn)).not.toMatch(/greenmail|localhost|[a-z0-9.]:\d{2,5}|key|secret/i);   // no host:port (a JSON number after a key is not one)
+  expect(Object.keys(conn).sort()).toEqual(['ai', 'ai_available', 'ai_on', 'email_inbox', 'email_send', 'mailbox', 'recruitingki', 'whatsapp_api']);   // mailbox: INB-29
+  expect(JSON.stringify(conn).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, 'TIME')).not.toMatch(/greenmail|localhost|[a-z0-9.]:\d{2,5}|key|secret/i);   // a time is not a host:port   // no host:port (a JSON number after a key is not one)
   await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key-ui8' });
   expect((await call(request, 'GET', '/api/connections')).json.recruitingki).toBe(true);
   await expect(page.locator('#sidepanel')).not.toContainText('rki-test-key-ui8');

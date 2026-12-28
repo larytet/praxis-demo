@@ -117,7 +117,7 @@ RM.ACT.bCvHint = function (el) {
 BE.appsAuto = null; BE.appsAutoOpen = false;
 var autoLoad = function () {
   if (!BE.token || BE.appsAuto || BE.appsAutoLoading) return; BE.appsAutoLoading = true;
-  BE.api('GET', '/api/applications?state=auto').then(function (r) { BE.appsAuto = r; BE.appsAutoLoading = false; RM.render(); }).catch(function () { BE.appsAutoLoading = false; BE.appsAuto = []; });
+  BE.api('GET', '/api/applications?state=auto').then(function (r) { BE.appsAuto = r; BE.appsAutoLoading = false; if (r.length) RM.render(); })   // an empty list looks the same: no re-render.catch(function () { BE.appsAutoLoading = false; BE.appsAuto = []; });
 };
 var autoCard = function () {
   autoLoad(); var g = BE.appsAuto || [];
@@ -153,9 +153,11 @@ var MB_ERR = {
   too_large: ['Eine E-Mail war zu groß zum Lesen.', 'An email was too large to read.']
 };
 BE.mbox = null; BE.mboxAt = 0;
+// loads only while the Mailbox tab is open, and renders again only when the state changed (no re-render under another tab's fields)
+var mboxOpen = function () { var vt = (RM.S.ui && RM.S.ui.vt) || {}; return RM.S.view === 'settings' && vt.settings === 'set-mail'; };
 var mboxLoad = function (force) {
-  if (!BE.token || (!force && Date.now() - BE.mboxAt < 30000)) return; BE.mboxAt = Date.now();
-  BE.api('GET', '/api/mailbox').then(function (r) { BE.mbox = r; RM.render(); }).catch(function () {});
+  if (!BE.token || !mboxOpen() || (!force && Date.now() - BE.mboxAt < 30000)) return; BE.mboxAt = Date.now();
+  BE.api('GET', '/api/mailbox').then(function (r) { var same = JSON.stringify(r) === JSON.stringify(BE.mbox); BE.mbox = r; if (!same && mboxOpen()) RM.render(); }).catch(function () {});
 };
 BE.mboxCard = function () {
   mboxLoad(); var m = BE.mbox;

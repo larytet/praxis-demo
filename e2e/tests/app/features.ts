@@ -19,6 +19,7 @@ export const QUIET: Record<string, string> = {
 // failed requests a click may cause on purpose, shown to the person as a message
 export const EXPECTED_FAIL: Record<string, string> = {
   bOfferSend: 'refused (409 eligibility_incomplete) while papers are missing; the page names the missing items',
+  bMboxPoll: 'Mailbox "Check now": a mailbox that cannot be read answers 502 mail_<reason>; the page says so and the card shows the reason in plain words (INB-29)',
 };
 // actions not covered by any test, with the reason
 export const NOT_COVERED: Record<string, string> = {
