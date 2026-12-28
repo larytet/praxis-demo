@@ -118,26 +118,33 @@ test('UIA-3 keyboard: skip link, a title per page, tabs with arrow keys, alerts,
   // Search: tabs have role tab, example chips and people are buttons, the person opens by keyboard, Esc gives the focus back
   await page.locator('nav [data-v="search"]').click(); await page.waitForLoadState('networkidle');
   await expect(page.locator('.seg[role="tablist"] > *:not([role="tab"])')).toHaveCount(0);
-  const ex = page.locator('#main button.chip[data-a="ex"]');
-  if (await ex.count()) { await ex.first().focus(); await page.keyboard.press('Enter'); await expect(page.locator('#q')).not.toHaveValue(''); }
+  // the simulated Search and Pipeline pages show the browser's example people; start from an empty search so the pool, the filters and the examples show
+  await page.evaluate(() => { const R = (window as any).RM; R.S.ui.q = ''; R.S.ui.sel = null; R.render(); });
   const person = page.locator('#candlist button.nm[data-a="open"]').first();
-  if (await person.count()) {
-    await person.focus(); await page.keyboard.press('Enter');
-    await expect(page.locator('.drawer')).toBeVisible(); expect(await page.evaluate(() => !!document.activeElement?.closest('.drawer'))).toBe(true);   // focus inside
-    await page.keyboard.press('Escape'); await expect(page.locator('.drawer')).toHaveCount(0); await expect(page.locator('#candlist button.nm[data-a="open"]').first()).toBeFocused();
-  }
+  await expect(person).toBeVisible();
+  await person.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('.drawer')).toBeVisible(); expect(await page.evaluate(() => !!document.activeElement?.closest('.drawer'))).toBe(true);   // focus inside
+  await page.keyboard.press('Escape'); await expect(page.locator('.drawer')).toHaveCount(0); await expect(page.locator('#candlist button.nm[data-a="open"]').first()).toBeFocused();
   // a filter menu: focus inside when it opens, back on its button with Esc; the x on a filter chip is at least 24 px
   const fp = page.locator('#main [data-a="fpop"][aria-expanded="false"]').first();
-  if (await fp.count()) {
-    const k = await fp.getAttribute('data-k'); await fp.focus(); await page.keyboard.press('Enter');
-    expect(await page.evaluate(() => !!document.activeElement?.closest('.pop .menu'))).toBe(true);
-    await page.keyboard.press('Escape'); await expect(page.locator('.pop .menu')).toHaveCount(0); await expect(page.locator(`#main [data-a="fpop"][data-k="${k}"]`)).toBeFocused();
-  }
-  for (const x of await page.locator('[data-a="chipRm"]:visible').all()) { const b = (await x.boundingBox())!; expect(b.width).toBeGreaterThanOrEqual(24); expect(b.height).toBeGreaterThanOrEqual(24); }
+  await expect(fp).toBeVisible();
+  const k = await fp.getAttribute('data-k'); await fp.focus(); await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('.pop .menu'))).toBe(true);
+  await page.keyboard.press('Escape'); await expect(page.locator('.pop .menu')).toHaveCount(0); await expect(page.locator(`#main [data-a="fpop"][data-k="${k}"]`)).toBeFocused();
+  // an example search by Enter (last: it fills the search box)
+  const ex = page.locator('#main button.chip[data-a="ex"]').first();
+  await expect(ex).toBeVisible(); const exq = await ex.getAttribute('data-q');
+  await ex.focus(); await page.keyboard.press('Enter'); await expect(page.locator('#q')).toHaveValue(exq!);
+  // the example sets filters: each filter chip's x is at least 24 px
+  await expect(page.locator('[data-a="chipRm"]:visible').first()).toBeVisible();
+  const xs = await page.locator('[data-a="chipRm"]:visible').all(); expect(xs.length).toBeGreaterThan(0);
+  for (const x of xs) { const b = (await x.boundingBox())!; expect(b.width).toBeGreaterThanOrEqual(24); expect(b.height).toBeGreaterThanOrEqual(24); }
   // Pipeline: people are buttons
   await page.locator('nav [data-v="pipeline"]').click();
   const ps = page.locator('#main button[data-a="pipeSel"]');
-  if (await ps.count()) { const id = await ps.first().getAttribute('data-id'); await ps.first().focus(); await page.keyboard.press('Enter'); await expect(page.locator(`#main button[data-a="pipeSel"][data-id="${id}"]`)).toHaveAttribute('aria-current', 'true'); }
+  await expect(ps.first()).toBeVisible();
+  const id = await ps.first().getAttribute('data-id'); await ps.first().focus(); await page.keyboard.press('Enter');
+  await expect(page.locator(`#main button[data-a="pipeSel"][data-id="${id}"]`)).toHaveAttribute('aria-current', 'true');
   // alerts: open by keyboard, the focus goes into the list, an alert opens with Enter; Esc gives the focus back to the bell
   const bell = page.locator('header [data-a="bell"]');
   await bell.focus(); await page.keyboard.press('Enter'); await expect(page.locator('.bellp')).toBeVisible();
