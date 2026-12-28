@@ -107,7 +107,8 @@ test('APP-7 low-confidence reply waits for a person; the person confirms the cla
 test('APP-8 a logged reply is classified at once and the person moves on @p1', async ({ page, request }) => {
   await trustReplies(request);
   const c = await mkCandidate(request, { name: 'Phone Test' }); await sendFirst(request, c.id, await mkPosition(request));
-  await open(page); await go(page, 'replies'); await tab(page, 'replies', 'replydone');
+  await open(page); await go(page, 'replies');                                    // nothing to review: one card, no tabs (INB-26)
+  await expect(page.locator('[data-a="vtab"][data-view="replies"]')).toHaveCount(0);
   await page.locator('#br-t').fill('Bitte melden Sie sich im März noch einmal.'); await page.locator('[data-a="bReply"]').click();
   await expect(toast(page)).toContainText(/Call later/);
   await expect(page.locator('#replydone tbody')).toContainText('Phone Test');
@@ -287,16 +288,18 @@ test('APP-22 level-3 rule: follow-ups show their level and one click approves an
 });
 
 test('APP-23 templates: the owner edits one, a new draft uses it; restore brings the default back @p1', async ({ page, request }) => {
-  await open(page); await go(page, 'contact'); await tab(page, 'contact', 'templates');
-  const ta = page.locator('#bt-first-en'); await expect(ta).toBeVisible();
+  await open(page); await go(page, 'settings'); await tab(page, 'settings', 'set-tpl');           // since SET-22 in Settings
+  await page.locator('[data-a="bTplPick"][data-id="r:first"]').click();
+  const ta = page.locator('#tpl-en'); await expect(ta).toBeVisible();
   await ta.fill('Hello {{name}}, we are a friendly practice in Düsseldorf and would like to talk about a job.');
-  await page.locator('[data-a="bTplSave"][data-k="first"][data-l="en"]').click();
+  await page.locator('[data-a="bTplSave"]').click();
   await expect(toast(page)).toContainText(/Template saved|Vorlage gespeichert/);
-  await expect(page.locator('#templates')).toContainText(/customised|angepasst/);
+  await expect(page.locator('[data-a="bTplPick"][data-id="r:first"]')).toContainText(/customised|angepasst/);
   const pos = await mkPosition(request); const c = await mkCandidate(request, { extra: { lang: 'en' } }); const d = await call(request, 'POST', `/api/candidates/${c.id}/propose-first`, { position_id: pos });
   expect(JSON.stringify((await call(request, 'GET', '/api/messages?state=draft')).json)).toContain('friendly practice'); void d;
-  await page.locator('[data-a="bTplReset"][data-k="first"][data-l="en"]').click();
-  await expect(page.locator('#templates')).not.toContainText(/customised|angepasst/);
+  await page.locator('[data-a="bTplRestore"]').click();
+  await expect(page.locator('[data-a="bTplPick"][data-id="r:first"]')).not.toContainText(/customised|angepasst/);
+  await expect(ta).not.toHaveValue(/friendly practice/);
 });
 
 test('APP-24 interview and offer: checklist, scorecard, offer; sending is blocked until the checklist is complete @p1', async ({ page, request }) => {
