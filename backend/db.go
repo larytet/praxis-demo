@@ -242,6 +242,9 @@ var additiveTables = []string{
 	`CREATE TABLE IF NOT EXISTS sender (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', signature TEXT NOT NULL DEFAULT '',
 	  is_default INTEGER NOT NULL DEFAULT 0, created_at TEXT, created_by TEXT, updated_at TEXT)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS sender_default ON sender(is_default) WHERE is_default=1`,
+	// SET-22: the owner's own message templates (one or both languages); never used for automatic messages
+	`CREATE TABLE IF NOT EXISTS own_template (id INTEGER PRIMARY KEY, name TEXT NOT NULL, body_de TEXT NOT NULL DEFAULT '', body_en TEXT NOT NULL DEFAULT '',
+	  created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT)`,
 }
 
 func addColumns(db *sql.DB) error {

@@ -20,6 +20,7 @@ type App struct {
 	msgBusy   map[int64]bool // drafts being sent right now (claimed by an approval): no discard, no undo meanwhile
 	smartMu   sync.Mutex     // INB-22: one smart search per application at a time (a double click makes one request)
 	smartBusy map[int64]bool
+	tplBusy   bool // SET-22: one "turn message into template" at a time
 	db        *sql.DB
 	clock     *Clock
 	adapters  *Adapters

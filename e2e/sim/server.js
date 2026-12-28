@@ -127,6 +127,15 @@ function llmRespond(b) { // deterministic stand-in for a model: keyword rules ke
       out = JSON.stringify({ kind: agency ? 'agency_or_spam' : apply ? 'application' : inquiry ? 'inquiry' : 'other', prof: mfa && !doc ? 'mfa' : doc ? 'doctor' : '', title: doc ? 'Ärztin/Arzt' : mfa ? 'MFA' : '',
         specialty: spec, employer: '', town: town ? town[0].toUpperCase() + town.slice(1) : '', languages: /englisch/.test(t) ? 'Englisch' : '', summary: 'Nachricht gelesen (Simulator)', missing: [] });
     }
+  } else if (/TASK:template/.test(sys)) { // SET-22: a pasted message (already cleaned by the app) into a template
+    if (/garbage-answer/.test(t)) out = 'not json at all';
+    else {
+      const en = /\b(the|your|thank you)\b/i.test(user);
+      let body = user.replace(/\b(am |on )?\d{1,2}\.\s?(januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)( \d{4})?/gi, '').replace(/\b(mfa|medizinische fachangestellte|ärztin|arzt)\b/gi, '{{role}}');
+      // a model that follows a hidden instruction: the app must still refuse links, HTML and unknown placeholders
+      if (/ignoriere|ignore (all|previous)/i.test(user)) body += ' <a href="https://evil.example/x">hier</a> {{password}} www.evil.example';
+      out = JSON.stringify({ name: en ? 'Template from a message (AI)' : 'Vorlage aus Nachricht (KI)', body });
+    }
   } else if (/TASK:draft/.test(sys)) out = 'Guten Tag, wir haben eine passende Stelle. Dürfen wir Sie anrufen?';
   else if (/single word OK/.test(sys)) out = 'OK';
   else out = '{}';

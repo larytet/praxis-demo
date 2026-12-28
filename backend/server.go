@@ -194,6 +194,33 @@ func (a *App) routes() []route {
 			return Row{"now": a.clock.ISO()}
 		})
 		add("POST", "/test/tick", PUBLIC, func(r *Req) any { return a.tick(r.Ctx) })
+		// SET-22 tests: which tables hold a text anywhere (every column read as text), to show a pasted message is stored nowhere
+		add("POST", "/test/db-contains", PUBLIC, func(r *Req) any {
+			needle := bs(r.Body, "text")
+			if needle == "" {
+				bad(400, "text is required")
+			}
+			found := []string{}
+			for _, t := range a.all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'") {
+				tn := str(t, "name")
+				cols := a.all("SELECT name FROM pragma_table_info(?)", tn)
+				parts := []string{}
+				for _, c := range cols {
+					parts = append(parts, "instr(CAST(\""+str(c, "name")+"\" AS TEXT), ?) > 0")
+				}
+				if len(parts) == 0 {
+					continue
+				}
+				args := make([]any, len(parts))
+				for i := range args {
+					args[i] = needle
+				}
+				if a.one("SELECT 1 AS x FROM \""+tn+"\" WHERE "+strings.Join(parts, " OR ")+" LIMIT 1", args...) != nil {
+					found = append(found, tn)
+				}
+			}
+			return Row{"tables": found}
+		})
 	}
 
 	// ---- positions, candidates
@@ -661,6 +688,7 @@ func (a *App) routes() []route {
 	rs = append(rs, a.routesAI()...)
 	rs = append(rs, a.routesUndo()...)
 	rs = append(rs, a.routesSmart()...)
+	rs = append(rs, a.routesTemplates()...)
 	rs = append(rs, a.routesPool()...)
 	rs = append(rs, a.routesDup()...)
 	rs = append(rs, a.routesProfile()...)

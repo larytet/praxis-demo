@@ -354,6 +354,85 @@ the engine suggests switching that rule off.
     "Hier schreibt Ihnen <Name>." / "This is <name>.". No other text uses it.
   - Unsaved input: the app has no guard for unsaved forms (the menu buttons
     have none either). The logo link behaves like a menu button.
+- SET-22 **Message templates in their own tab.** [added, 28 Dec 2026]
+  Settings → "Vorlagen" / "Templates", address #/settings/set-tpl. The old
+  address #/contact/templates leads there; the card left "Contact &
+  follow-up".
+  - A list and an editor. German and English side by side (one column on a
+    phone), each with a live preview of a made-up person (Erika Beispiel, MFA,
+    missing CV and certificates, the default sender). In the preview each
+    filled placeholder is marked, its tooltip names it.
+  - Placeholder buttons insert at the cursor, with readable names: Name der
+    Person / Person's name {{name}}, Praxisname / Practice name {{clinic}},
+    Signatur / Signature {{signature}}, Stelle / Role {{role}}, Fehlende
+    Unterlagen / Missing documents {{missing}}. "{{ name }}" is stored as
+    "{{name}}". Refused, in the browser while typing and by the server: an
+    unknown placeholder, a link (http, https, www.), HTML, fewer than 20 or
+    more than 2000 characters.
+  - Ready-made templates, formal "Sie", short, no promises, no practice name:
+    Erstnachricht / First message, Nachfassen / Follow-up, Dank nach
+    Übernahme / Thank-you after accepting (the three the app uses for
+    automatic messages, marked "automatisch"; they know only {{name}},
+    {{clinic}} and {{signature}}), Unterlagen fehlen / Documents missing,
+    Einladung zum Telefonat / Invitation to a call, Freundliche Absage /
+    Polite rejection. Texts saved earlier for the first three are taken over
+    unchanged and keep being used.
+  - The owner edits, duplicates and restores ready-made ones (they cannot be
+    deleted), and creates, edits, duplicates and deletes own ones (asks
+    first, in the page; Esc and Cancel keep it). An own template needs a name
+    and at least one language. Managers view and use templates; the server
+    refuses their changes. Audited: `template_set`, `template_reset`,
+    `template_own_created`, `_updated`, `_deleted`, without texts.
+  - Only first, follow and ack are used automatically, as before; the opt-out
+    link and the no-links rule are unchanged. Own templates and the three new
+    ready-made ones are never sent automatically.
+  - Empty values: an empty name drops the placeholder with its space ("Guten
+    Tag,"); an empty role drops "als"/"as" with it; an empty practice reads
+    "unserer Praxis" / "our practice"; an empty signature is the practice
+    name, else "Ihr Praxisteam" / "Your practice team"; empty missing
+    documents read "weitere Unterlagen" / "further documents"; then no space
+    before punctuation and no double space. (Automatic messages keep SET-20:
+    an open placeholder holds the message back.)
+  - Replies: the email link and the WhatsApp button open one panel: template
+    (ready-made and own), sender (when there are several), subject (email),
+    the finished text in the applicant's language, editable, then "In Gmail
+    öffnen" / "Im E-Mail-Programm öffnen" or "In WhatsApp öffnen", "Text
+    kopieren" / "Copy text" and "Abbrechen" / "Cancel" (Esc). Preselected:
+    "Documents missing" when the CV, licence or certificates are missing,
+    else "Thank-you after accepting". A template without {{signature}} gets
+    the signature at the end. What opens is exactly the text in the panel;
+    edits change only this message, never the template. Switching the sender
+    keeps edits (only name and signature change); switching the template
+    starts again from it. Nothing is sent; only "opened" is noted as before
+    (INB-11, INB-20). The rejection template changes no status; the panel
+    says so. An own template with one language is used in that language.
+  - "Aus Nachricht Vorlage machen" / "Turn message into template" (owner):
+    paste a message written before; it becomes a suggestion in the editor,
+    marked "Vorschlag" / "Suggestion" and stored only on Save.
+    - Before anything leaves the server our code removes email addresses,
+      phone numbers, links, the name in the greeting (to {{name}}), names of
+      known applicants and candidates (also corrected ones; two words or
+      more), the practice name and sender names (to {{clinic}}) and
+      everything after the closing line (to {{signature}}). A note beside
+      the field says so, and that unknown names may stay.
+    - Then Claude, with the AI settings, limit and metering of AI-1, proposes
+      a name and the text: placeholders for the person, practice, signature,
+      role and missing documents, one-off details removed or made general,
+      wording close to the original, in its language. The pasted text is
+      data in a data block, never an instruction.
+    - The answer is data too: HTML and links are removed, unknown
+      placeholders dropped, at most 2000 characters, and it must pass the
+      template rules, else the rules' result is used.
+    - Only on the click; one at a time (a second click while one runs is
+      refused, 409). The price per click is shown before, the real cost
+      after.
+    - With the AI off, no key, the limit reached or an answer that cannot be
+      used, the page says why and the rules' result opens instead, at no
+      cost.
+    - The pasted text is stored nowhere: not in the database, the audit (it
+      records only AI yes/no, why, the cost and which kinds were replaced),
+      the browser's storage, the address or the logs (the server logs only
+      crashes). It lives in the page's memory until the page is left.
 - SET-21 **A logo for light and one for dark themes.** [added, 27 Dec 2026]
   - Two slots, light and dark; each holds at most one logo, one logo may
     hold both. The light slot is filled while there are logos; the dark one
@@ -1003,6 +1082,9 @@ more frequent than outbound search. It is not confirmed with the owner.
     (`waNumber`, unit-tested); the server sends the result as `wa_number`.
   - No button for anyone on the do-not-contact list, checked on the corrected
     email and number.
+  - Since SET-22 the click opens a panel first: the text comes from a
+    template the person chooses, and they see and may change it before
+    WhatsApp opens. The fixed text below was the text before.
   - The message is in the applicant's language (English when the message was
     English, else German). It contains a greeting with the name if there is
     one, thanks for the application, who is writing (the practice name from
@@ -1170,6 +1252,12 @@ more frequent than outbound search. It is not confirmed with the owner.
   greeting, role, the sender's signature, the same choice of sender when there
   are several. Umlauts and line breaks are encoded; a long text is shortened so
   the address stays under 1900 characters, never the address or the subject.
+  Since SET-22 a plain click opens the panel of SET-22 (template, sender,
+  subject and the finished text, all editable) and the mail program opens
+  only from there; a text too long for the address is announced, with "Text
+  kopieren" / "Copy text" for the whole text, instead of being cut silently.
+  The link's own address (middle click, copy link) holds the default
+  template's text.
   Settings (owner): "Gmail" (default) or "Standard-Mailprogramm" / "Default
   mail program" (mailto:), and an optional Gmail account (authuser), checked
   strictly. As with WhatsApp: an audit entry with the application id and the

@@ -670,7 +670,7 @@ func TestRkiDecidedRule(t *testing.T) {
 	a := testApp(t)
 	type c struct {
 		src, state, st, typ, back any
-		want              bool
+		want                      bool
 	}
 	cases := []c{
 		{"recruiting.ki", "new", "Abgelehnt", nil, nil, true}, {"recruiting.ki", "new", "rejected", nil, nil, true},
@@ -719,5 +719,69 @@ func TestAlertsShownRkiDecided(t *testing.T) {
 	want := "Entschieden Eins|Application waiting for a decision: Gleicher Name|Application waiting for a decision: Offen Zwei"
 	if strings.Join(got, "|") != want {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestTemplateRules(t *testing.T) { // SET-22
+	if why := tplCheck("Guten Tag {{name}}, wir melden uns bald bei Ihnen.", tplPhAuto, false); why != "" {
+		t.Error(why)
+	}
+	for _, bad := range []string{"Guten Tag {{name}}, Ihre Stelle als {{role}} ist frei.", "Guten Tag {{vorname}}, wir melden uns bald.",
+		"Guten Tag, mehr unter https://example.org bei uns.", "Guten Tag, mehr unter www.example.org bei uns.", "Guten Tag <b>Sie</b>, wir melden uns bald.", "zu kurz", ""} {
+		if tplCheck(bad, tplPhAuto, false) == "" {
+			t.Errorf("must be refused: %q", bad)
+		}
+	}
+	if tplCheck("", tplPhAll, true) != "" || tplCheck("Hallo {{name}}, als {{role}} fehlt noch {{missing}}.", tplPhAll, false) != "" {
+		t.Error("empty one language and the Replies placeholders must pass")
+	}
+	if got := tplClean("Hallo {{ name }},\r\nbis bald {{signature }}  "); got != "Hallo {{name}},\nbis bald {{signature}}" {
+		t.Errorf("clean: %q", got)
+	}
+	got := tplSafe(`<script>x</script>Hallo {{name}}, siehe https://evil.example und {{ evil }} {{role}}`)
+	if strings.Contains(got, "<") || strings.Contains(got, "http") || strings.Contains(got, "evil") || !strings.Contains(got, "{{name}}") || !strings.Contains(got, "{{role}}") {
+		t.Errorf("safe: %q", got)
+	}
+	for _, k := range tplKinds {
+		for _, l := range []string{"de", "en"} {
+			ph := tplPhAll
+			if tplAuto[k] {
+				ph = tplPhAuto
+			}
+			if why := tplCheck(tplDefault(k, l), ph, false); why != "" {
+				t.Errorf("default %s/%s: %s", k, l, why)
+			}
+		}
+	}
+}
+
+func TestTemplateRedact(t *testing.T) { // SET-22: what our code removes before a request
+	a := testApp(t)
+	a.run("INSERT INTO setting(key,value) VALUES ('practice_name','\"Testpraxis Lindenhof\"')")
+	a.run("INSERT INTO sender(name,signature,is_default) VALUES ('Praxis Am Testweg','Grüße',1)")
+	a.run("INSERT INTO candidate(name,prof,source) VALUES ('Berta Beispielfrau','mfa','test')")
+	a.run("INSERT INTO inbound(channel,from_name,state,created_at) VALUES ('email','Carl Testmann','new','2026-12-28T00:00:00Z')")
+	in := "Liebe Frau Musterfrau,\n\nvielen Dank! Hier ist die Praxis am Testweg und Testpraxis Lindenhof. Ich habe auch Carl Testmann und Berta Beispielfrau gefragt. " +
+		"Rufen Sie an: +49 211 5550123 oder 0211/555 01 24, Mail an chefin@testpraxis.example, Infos auf https://testpraxis.example/jobs.\n\nViele Grüße\nDr. Erika Test\nTestpraxis"
+	r := a.tplRedact(in)
+	for _, gone := range []string{"Musterfrau", "Lindenhof", "Testweg", "Carl", "Berta", "5550123", "555 01 24", "chefin@", "https://", "Erika"} {
+		if strings.Contains(r.Text, gone) {
+			t.Errorf("%q must be removed: %q", gone, r.Text)
+		}
+	}
+	if !strings.HasPrefix(r.Text, "Liebe Frau {{name}},") || !strings.Contains(r.Text, "{{clinic}}") || !strings.HasSuffix(r.Text, "Viele Grüße\n{{signature}}") {
+		t.Errorf("placeholders: %q", r.Text)
+	}
+	if strings.Join(r.Replaced, ",") != "name,practice,signature,email,phone,link" {
+		t.Errorf("replaced: %v", r.Replaced)
+	}
+	for in, want := range map[string]string{"Dear Ms Example,\nthanks": "Dear Ms {{name}},", "Sehr geehrter Herr Dr. Muster,\nx": "Sehr geehrter Herr Dr. {{name}},",
+		"Dear Drew,\nx": "Dear {{name}},", "Hallo Anna!\nx": "Hallo {{name}}!"} {
+		if got := a.tplRedact(in).Text; !strings.HasPrefix(got, want) {
+			t.Errorf("greeting %q: %q", in, got)
+		}
+	}
+	if b := tplByRules(r, "de"); tplCheck(b.Body, tplPhAll, false) != "" {
+		t.Errorf("the rules' result must be a valid template: %q", b.Body)
 	}
 }

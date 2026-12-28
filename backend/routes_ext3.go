@@ -42,19 +42,16 @@ func (a *App) routesExt3() []route {
 	})
 	add("PUT", "/api/templates/:kind/:lang", OWNER, func(r *Req) any {
 		kind, lang, body := r.P["kind"], r.P["lang"], strings.TrimSpace(bs(r.Body, "body"))
-		if (kind != "first" && kind != "follow" && kind != "ack") || (lang != "de" && lang != "en") {
+		if tplDefault(kind, "de") == "" || (lang != "de" && lang != "en") {
 			bad(404, "unknown template")
 		}
-		if len(body) < 20 || len(body) > 2000 {
-			bad(400, "the text must have 20 to 2000 characters")
+		ph := tplPhAll // SET-22: the automatic kinds know only the person, the practice and the signature
+		if tplAuto[kind] {
+			ph = tplPhAuto
 		}
-		for _, m := range rePlaceholder.FindAllStringSubmatch(body, -1) {
-			if m[1] != "name" && m[1] != "clinic" && m[1] != "signature" {
-				bad(400, "unknown placeholder {{"+m[1]+"}}; allowed are {{name}}, {{clinic}} and {{signature}}")
-			}
-		}
-		if lower := strings.ToLower(body); strings.Contains(lower, "http://") || strings.Contains(lower, "https://") {
-			bad(400, "no links in a template; the engine adds the opt-out link itself")
+		body = tplClean(body)
+		if why := tplCheck(body, ph, false); why != "" {
+			bad(400, why)
 		}
 		a.run("INSERT INTO template(kind,lang,body,updated_by,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(kind,lang) DO UPDATE SET body=excluded.body, updated_by=excluded.updated_by, updated_at=excluded.updated_at", kind, lang, body, uid(r), a.clock.ISO())
 		a.audit(actor(r), "template_set", Row{"kind": kind, "lang": lang})

@@ -99,7 +99,7 @@ var byId = function (arr, id) { return arr.filter(function (x) { return x.id ===
 var chanOf = function (c) { return c.channel === 'whatsapp' ? 'WhatsApp' : c.channel === 'email' ? 'E-Mail' : '–'; };
 
 /* ---------- Contact */
-RM.TABS.contact = [['people', 'Personen', 'People'], ['approval', 'Zur Freigabe', 'Approval'], ['followups', 'Nachfassen', 'Follow-ups'], ['appts', 'Termine', 'Appointments'], ['waiting', 'Wartet', 'Waiting'], ['verifyinbox', 'Kontakt prüfen', 'Verify'], ['offers', 'Interview & Angebot', 'Interview & offer'], ['templates', 'Vorlagen', 'Templates']];
+RM.TABS.contact = [['people', 'Personen', 'People'], ['approval', 'Zur Freigabe', 'Approval'], ['followups', 'Nachfassen', 'Follow-ups'], ['appts', 'Termine', 'Appointments'], ['waiting', 'Wartet', 'Waiting'], ['verifyinbox', 'Kontakt prüfen', 'Verify'], ['offers', 'Interview & Angebot', 'Interview & offer']];   // the templates moved to Settings (SET-22)
 RM.V.contact = function () {
   var D = BE.data; if (!D) return loading(L('Ansprache & Nachfassen', 'Contact & follow-up'));
   var drafts = D.msgs.filter(function (m) { return m.state === 'draft'; }), fol = D.tasks.filter(function (t) { return t.kind === 'follow_up'; }),
@@ -138,13 +138,12 @@ RM.V.contact = function () {
     var t = vtasks.filter(function (x) { return x.candidate_id === c.id; })[0];
     return '<div class="row" style="padding:5px 0;border-bottom:1px solid var(--line)"><b>' + h(c.name) + '</b>' + stTag(c.state) + '<span class="small muted">' + h(t && t.draft ? (CLS[t.draft] ? L(CLS[t.draft][0], CLS[t.draft][1]) : t.draft) : L('Zweimal ohne Antwort', 'Two attempts without reply')) + '</span><span class="spacer"></span>' + U.btn(L('Kontaktdaten suchen', 'Find contact data'), 'bFindContact', { id: c.id }, 'sm ghost') + ' ' + (t ? U.btn(L('Erledigt', 'Done'), 'bTaskDone', { id: t.id }, 'sm') : '') + '</div>';
   }).join('') : '<p class="muted">–</p>') + '</div>';
-  var templates = BE.tplCard(D);
   var cOpts = D.cands.filter(function (c) { return c.state !== 'dnc'; }).map(function (c) { return '<option value="' + c.id + '">' + h(c.name) + '</option>'; }).join('');
   var appts = '<div class="card" id="appts"><h2>' + L('Termine', 'Appointments') + ' (' + D.appts.length + ')</h2><div class="row"><select id="ba-c" aria-label="' + h(L('Person für den Termin', 'Person for the appointment')) + '" style="width:auto">' + cOpts + '</select><input type="datetime-local" id="ba-t" aria-label="' + h(L('Datum und Uhrzeit', 'Date and time')) + '" style="width:auto"><input id="ba-m" value="30" style="width:70px" aria-label="' + h(L('Dauer in Minuten', 'Length in minutes')) + '"><span class="small muted">min</span><button class="btn pri sm" data-a="bAppt">' + L('Termin buchen', 'Book') + '</button></div>' +
     '<p class="small muted">' + L('Mo–Fr 8–18 Uhr (Berlin), ohne Feiertage und Mittagspause 12–13 Uhr. Der Kalender wird auf Konflikte geprüft.', 'Mon–Fri 8–18 (Berlin), no holidays, no lunch 12–13. The calendar is checked for conflicts.') + '</p>' +
     (D.appts.length ? '<table><thead><tr><th>' + L('Person', 'Person') + '</th><th>' + L('Zeit', 'Time') + '</th><th>' + L('Status', 'Status') + '</th><th></th></tr></thead><tbody>' + D.appts.map(function (a) {
       return '<tr><td>' + h(a.cand_name) + '</td><td>' + RM.fmtDT(a.start_at) + '</td><td>' + U.tag(a.state, a.state === 'booked' ? 'info' : a.state === 'done' ? 'ok' : a.state === 'no_show' ? 'bad' : '') + '</td><td>' + (a.state === 'booked' ? U.btn(L('Fand statt', 'Happened'), 'bApptDone', { id: a.id }, 'sm') + U.btn(L('Nicht erschienen', 'No-show'), 'bApptNo', { id: a.id }, 'sm') + U.btn(L('Absagen', 'Cancel'), 'bApptCancel', { id: a.id }, 'sm') : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">–</p>') + '</div>';
-  return '<h1>' + L('Ansprache & Nachfassen', 'Contact & follow-up') + '</h1>' + people + approval + followups + appts + waiting + verify + BE.offersCard(D) + templates;
+  return '<h1>' + L('Ansprache & Nachfassen', 'Contact & follow-up') + '</h1>' + people + approval + followups + appts + waiting + verify + BE.offersCard(D);
 };
 RM.CHG.bdraft = function (el) { BE.drafts[(el.dataset.id.charAt(0) === 't' ? '' : 'm') + el.dataset.id] = el.value; };
 RM.ACT.bposNew = function () { var t = val('bpos-t'); if (t) BE.act(BE.api('POST', '/api/positions', { title: t }), L('Stelle angelegt', 'Role created'), ['bpos-t']); };

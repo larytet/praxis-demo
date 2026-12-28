@@ -28,17 +28,7 @@ RM.ACT.bBatch = function () {
   BE.api('POST', '/api/tasks/approve-batch', {}).then(function (r) { RM.toast(r.blocked ? 'warn' : 'ok', L('Gesendet: ', 'Sent: ') + r.sent + L(', blockiert: ', ', blocked: ') + r.blocked + (r.skipped_level ? L(', übersprungen (Stufe): ', ', skipped (level): ') + r.skipped_level : '')); return BE.sync(); }).catch(function (e) { RM.toast('bad', e.message); });
 };
 
-/* ---------- templates */
-BE.tplCard = function (D) {
-  return '<div class="card" id="templates"><h2>' + L('Vorlagen', 'Templates') + '</h2><p class="small muted">' + L('Platzhalter: {{name}} (Person), {{clinic}} (Praxisname) und {{signature}} (Signatur) – Praxis und Signatur wählt man beim Senden. Keine Links: den Abmelde-Link fügt die Engine immer selbst an. Neue Entwürfe nutzen den neuen Text, bestehende bleiben.', 'Placeholders: {{name}} (person), {{clinic}} (practice name) and {{signature}} (signature) – the practice and signature are picked when sending. No links: the engine always adds the opt-out link itself. New drafts use the new text, existing ones stay.') + '</p>' +
-    D.templates.map(function (t) {
-      return '<div class="card" style="background:var(--panel2)"><div class="row" style="justify-content:space-between"><b>' + (t.kind === 'first' ? L('Erste Nachricht', 'First message') : t.kind === 'ack' ? L('Dank nach Übernahme', 'Thank-you after accepting') : L('Nachfassen', 'Follow-up')) + ' · ' + t.lang.toUpperCase() + '</b>' + (t.overridden ? U.tag(L('angepasst', 'customised'), 'info') : U.tag(L('Standard', 'default'), '')) + '</div>' +
-        '<textarea id="bt-' + t.kind + '-' + t.lang + '" aria-label="' + h((t.kind === 'first' ? L('Erste Nachricht', 'First message') : t.kind === 'ack' ? L('Dank nach Übernahme', 'Thank-you after accepting') : L('Nachfassen', 'Follow-up')) + ' (' + t.lang + ')') + '" rows="3"' + ownerOnly(D) + '>' + h(t.body) + '</textarea><div class="row" style="margin-top:6px"><button class="btn pri sm" data-a="bTplSave" data-k="' + t.kind + '" data-l="' + t.lang + '"' + ownerOnly(D) + '>' + L('Speichern', 'Save') + '</button>' +
-        (t.overridden ? '<button class="btn sm" data-a="bTplReset" data-k="' + t.kind + '" data-l="' + t.lang + '"' + ownerOnly(D) + '>' + L('Standard wiederherstellen', 'Restore default') + '</button>' : '') + '</div></div>';
-    }).join('') + '</div>';
-};
-RM.ACT.bTplSave = function (el) { BE.act(BE.api('PUT', '/api/templates/' + el.dataset.k + '/' + el.dataset.l, { body: val('bt-' + el.dataset.k + '-' + el.dataset.l) }), L('Vorlage gespeichert', 'Template saved')); };
-RM.ACT.bTplReset = function (el) { BE.act(BE.api('DELETE', '/api/templates/' + el.dataset.k + '/' + el.dataset.l), L('Standard wiederhergestellt', 'Default restored')); };
+/* ---------- templates: their own Settings tab, see tpl.js (SET-22) */
 
 /* ---------- interview and offer: eligibility, scorecard, offers */
 var ITEM = { approbation: ['Approbation', 'Medical licence'], register: ['Registereintrag', 'Register entry'], work_permit: ['Arbeitserlaubnis', 'Work permit'], references: ['Referenzen', 'References'], qualification: ['Abschluss (MFA)', 'Qualification (MFA)'] };
@@ -417,7 +407,7 @@ var afMigrate = function () {
 };
 var afId = function (dim, k) { return 'af-' + dim + '-' + String(k).replace(/[^a-z0-9]/gi, function (c) { return '_' + c.charCodeAt(0).toString(16); }); };
 var afPass = function (x, dim) { var f = BE.appFilter[dim]; return !f || f.indexOf(dim === 'src' ? srcKey(x) : stKey(x)) >= 0; };
-BE.appPinned = function (x) { return BE.appEdit === x.id || BE.appConfirm === x.id || !!(BE.waOpen && BE.waOpen.id === x.id) || !!(BE.mailOpen && BE.mailOpen.id === x.id); };
+BE.appPinned = function (x) { return BE.appEdit === x.id || BE.appConfirm === x.id || !!(BE.cmp && BE.cmp.id === x.id); };
 var CMP = { name: function (a, b) { return appName(a).localeCompare(appName(b), 'de', { sensitivity: 'base' }); },
   src: function (a, b) { return appSrcLabel(srcKey(a)).localeCompare(appSrcLabel(srcKey(b)), 'de', { sensitivity: 'base' }); },
   st: function (a, b) { return stRank(a) - stRank(b) || stLabel(a).localeCompare(stLabel(b), 'de', { sensitivity: 'base' }); },
@@ -534,21 +524,26 @@ BE.mailText = function (x, practice, sig) {
 };
 var mailHow = function () { return ((BE.data || {}).state || {}).mail_open === 'mailto' ? 'mailto' : 'gmail'; };
 var MAIL_MAX = 1900;   // a long address bar is cut by some browsers: the text is shortened, never the address or the subject
-BE.mailUrl = function (x, t) {
+BE.mailUrl = function (x, t, full) {   // full: the address with the whole text, to tell whether it fits (SET-22 warns instead of cutting silently)
   var to = String(x.from_email || '').trim(), how = mailHow(), acct = ((BE.data || {}).state || {}).gmail_account || '';
   var mk = function (body) {
     return how === 'mailto' ? 'mailto:' + encodeURIComponent(to).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(t.su) + '&body=' + encodeURIComponent(body.replace(/\r?\n/g, '\r\n'))
       : 'https://mail.google.com/mail/?' + (acct ? 'authuser=' + encodeURIComponent(acct) + '&' : '') + 'view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(t.su) + '&body=' + encodeURIComponent(body);
   };
-  var b = t.body, u = mk(b);
+  var b = t.body, u = mk(b); if (full) return u;
   while (u.length > MAIL_MAX && b.length > 1) { b = b.slice(0, Math.max(1, b.length - Math.ceil((u.length - MAIL_MAX) / 3) - 1)) + '…'; u = mk(b); if (b.length <= 2) break; }
   return u;
 };
 var mailLabel = function () { return mailHow() === 'mailto' ? L('Im E-Mail-Programm öffnen', 'Open in the mail program') : L('In Gmail öffnen', 'Open in Gmail'); };
-var mailDefaultText = function (x, s) { return BE.mailText(x, s ? s.effective_name : ((BE.practice || {}).name || '').trim(), s ? s.signature : ''); };
+var mailDefaultText = function (x, s) {   // the link's own address (middle click, copy): the default template once the templates are read
+  var t = BE.mailText(x, s ? s.effective_name : ((BE.practice || {}).name || '').trim(), s ? s.signature : '');
+  if (BE.mtpl && BE.cmpText) t.body = BE.cmpText(x, BE.cmpDefault(x), s);
+  return t;
+};
+BE.roleOf = roleOf; BE.mailLabel = mailLabel; BE.MAIL_MAX = MAIL_MAX;
 BE.mailLink = function (x) {
   if (!x.mail_ok) return '<span class="nomail" tabindex="0" title="' + h(L('Auf der Nicht-kontaktieren-Liste: kein Link zum Schreiben.', 'On the do-not-contact list: no link to write.')) + '">' + h(x.from_email) + '</span>';
-  BE.sndLoad();
+  BE.sndLoad(); if (BE.mtplLoad) BE.mtplLoad();
   var how = mailHow(), url = BE.mailUrl(x, mailDefaultText(x, BE.senderDefault()));
   return '<a class="mailopen" data-id="' + x.id + '" href="' + h(url) + '"' + (how === 'gmail' ? ' target="_blank"' : '') + ' rel="noopener noreferrer" title="' + h(mailLabel() + ' – ' + L('mit einem Entwurf; gesendet wird erst, wenn Sie dort auf Senden drücken', 'with a draft; nothing is sent until you press send there')) + '">' + h(x.from_email) + '</a>';
 };
@@ -561,25 +556,13 @@ var mailDone = function (x, s) {
   BE.api('POST', '/api/applications/' + x.id + '/mail-opened', { sender_id: s ? s.id : 0, how: how }).then(function (r) { x.mail_opened_at = r.mail_opened_at; x.mail_opened_how = how; RM.render(); }).catch(function () {});
 };
 var mailGo = function (url) { if (mailHow() === 'mailto') window.location.href = url; else window.open(url, '_blank', 'noopener,noreferrer'); };
-// one sender (or none): the link works as it is; several: a small panel to pick who writes, like WhatsApp
+BE.mailGo = mailGo; BE.mailDone = mailDone;
+// SET-22: a plain click opens the panel to choose the template and who writes (tpl.js); a middle click keeps the link's own address
 document.addEventListener('click', function (e) {
-  var a = e.target && e.target.closest ? e.target.closest('a.mailopen') : null; if (!a) return;
+  var a = e.target && e.target.closest ? e.target.closest('a.mailopen') : null; if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
   var x = (BE.apps || []).filter(function (q) { return q.id === +a.dataset.id; })[0]; if (!x) return;
-  if ((BE.senders || []).length > 1) { e.preventDefault(); var s = BE.senderDefault(); BE.mailOpen = { id: x.id, sender: s ? s.id : 0 }; RM.render(); var f = document.querySelector('[data-mail="' + x.id + '"] select'); if (f) f.focus(); return; }
-  mailDone(x, BE.senderDefault());   // the browser follows the link itself
+  e.preventDefault(); BE.cmpOpen(x, 'mail');
 }, true);
-BE.mailOpen = null;
-BE.mailPanel = function (x) {
-  var w = BE.mailOpen; if (!w || w.id !== x.id) return '';
-  return '<tr class="confirmrow" data-mail="' + x.id + '"><td colspan="6"><div class="note" role="group" aria-label="' + h(mailLabel()) + '">' + BE.senderSelect('bMailSender', x.id, w.sender) +
-    '<div class="row" style="margin-top:6px">' + U.btn(mailLabel(), 'bMailGo', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bMailNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>';
-};
-RM.CHG.bMailSender = function (el) { if (BE.mailOpen) BE.mailOpen.sender = +el.value; };
-RM.ACT.bMailGo = function (el) {
-  var w = BE.mailOpen, x = (BE.apps || []).filter(function (q) { return q.id === +el.dataset.id; })[0]; if (!w || !x) return;
-  var s = BE.senderById(w.sender); mailGo(BE.mailUrl(x, mailDefaultText(x, s))); BE.mailOpen = null; mailDone(x, s); RM.render();
-};
-RM.ACT.bMailNo = function (el) { BE.mailOpen = null; RM.render(); var b = document.querySelector('#applications a.mailopen[data-id="' + el.dataset.id + '"]'); if (b) b.focus(); };
 /* ---------- INB-22 (fix 29): Smart Google search. One click by a person on one applicant: Claude searches the web and suggests points for
    the comment. Only the corrected name, profession and town go to Claude. Nothing is saved until "Save as comment"; the result never
    changes score, status or matching. Every text from the web is escaped; links only http(s), a new tab, no referrer. The button stays
@@ -723,7 +706,7 @@ BE.appsCard = function () {
         iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
         iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
         (inDec ? '<div><button type="button" class="btn sm ghost" data-a="bRkiBack" data-id="' + x.id + '" title="' + h(L('Zeigt die Person wieder in der offenen Liste, auch wenn recruiting.ki eine Entscheidung zeigt. Hier und dort wird nichts entschieden oder geändert; rückgängig machbar.', 'Shows the person in the open list again, although recruiting.ki shows a decision. Nothing is decided or changed, here or there; can be undone.')) + '">' + ICON.back + ' ' + L('Zurück in die offene Liste', 'Back to the open list') + '</button></div>' : '') + '</td></tr>' +
-        BE.waPanel(x) + BE.mailPanel(x) + BE.smartPanel(x, 6) + BE.cmtPanel(x, 6) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="6"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
+        BE.cmpPanel(x) + BE.smartPanel(x, 6) + BE.cmtPanel(x, 6) + (BE.appConfirm === x.id ? '<tr class="confirmrow" data-confirm="' + x.id + '"><td colspan="6"><div class="note warn" role="alertdialog" aria-labelledby="ac-t-' + x.id + '"><b id="ac-t-' + x.id + '">' + L('Bereits in recruiting.ki abgelehnt. Trotzdem übernehmen?', 'Already rejected in recruiting.ki. Accept anyway?') + '</b> ' +
           L('Unsere Entscheidung bleibt unsere; recruiting.ki wird nicht geändert.', 'Our decision is our own; recruiting.ki is not changed.') + '<div style="margin-top:6px">' + U.btn(L('Ja, übernehmen', 'Yes, accept'), 'bAppAcceptSure', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bAppAcceptNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>' : '') + (BE.appEdit === x.id ? fixForm(x) : '');
   };
   var rows = list.map(function (x) { return rowOf(x, false); }).join('');
@@ -808,45 +791,21 @@ BE.waText = function (x, practice, sig) {
 /* WhatsApp (INB-11) with the sender (SET-20): one entry, one click as before; several entries, a small panel in the page to pick the
    entry, check or edit the text, then open WhatsApp. Switching the entry keeps the person's own edits: only the old name and signature
    are swapped for the new ones. */
-BE.waOpen = null; // {id, sender, text, gen}
 var waOpenWith = function (x, s, text) {
   window.open(RM.waLink(x.wa_number, text), '_blank', 'noopener,noreferrer');
   BE.api('POST', '/api/applications/' + x.id + '/whatsapp-opened', { sender_id: s ? s.id : 0 }).catch(function () {});
 };
-RM.ACT.bAppWa = function (el) {
+BE.waOpenWith = waOpenWith;
+RM.ACT.bAppWa = function (el) {   // SET-22: the panel to choose the template and who writes (tpl.js)
   var x = (BE.apps || []).filter(function (a) { return a.id === +el.dataset.id; })[0]; if (!x || !x.wa_number) return;
-  var list = BE.senders || [], s = BE.senderDefault();
-  if (list.length <= 1) return waOpenWith(x, s, BE.waText(x, s ? s.effective_name : ((BE.practice || {}).name || '').trim(), s ? s.signature : ''));
-  var t = BE.waText(x, s ? s.effective_name : '', s ? s.signature : '');
-  BE.waOpen = { id: x.id, sender: s ? s.id : 0, text: t, gen: t }; RM.render();
-  var ta = document.getElementById('wa-text-' + x.id); if (ta) ta.focus();
-};
-BE.waPanel = function (x) {
-  var w = BE.waOpen; if (!w || w.id !== x.id) return '';
-  return '<tr class="confirmrow" data-wa="' + x.id + '"><td colspan="6"><div class="note" role="group" aria-label="' + h(L('WhatsApp-Nachricht', 'WhatsApp message')) + '">' +
-    BE.senderSelect('bWaSender', x.id, w.sender) + '<textarea id="wa-text-' + x.id + '" data-c="bWaText" data-id="' + x.id + '" rows="5" style="width:100%;margin-top:6px">' + h(w.text) + '</textarea>' +
-    '<div class="row" style="margin-top:6px">' + U.btn(L('In WhatsApp öffnen', 'Open in WhatsApp'), 'bWaGo', { id: x.id }, 'sm pri') + ' ' + U.btn(L('Abbrechen', 'Cancel'), 'bWaNo', { id: x.id }, 'sm ghost') + '</div></div></td></tr>';
+  BE.cmpOpen(x, 'wa');
 };
 var swapSender = function (text, from, to) {          // keep the person's edits: replace the old name and signature, nothing else
   if (from.name && to.name && from.name !== to.name) text = text.split(from.name).join(to.name);
   if (from.sig && text.indexOf(from.sig) >= 0) return text.split(from.sig).join(to.sig || '').replace(/\n+$/, '');
   return to.sig ? text.replace(/\s+$/, '') + '\n\n' + to.sig : text;
 };
-RM.CHG.bWaText = function (el) { if (BE.waOpen) BE.waOpen.text = el.value; };
-RM.CHG.bWaSender = function (el) {
-  var w = BE.waOpen; if (!w) return;
-  var ta = document.getElementById('wa-text-' + w.id); if (ta) w.text = ta.value;
-  var a = BE.senderById(w.sender), b = BE.senderById(+el.value), x = (BE.apps || []).filter(function (q) { return q.id === w.id; })[0];
-  var nt = BE.waText(x, b ? b.effective_name : '', b ? b.signature : '');
-  w.text = w.text === w.gen ? nt : swapSender(w.text, { name: a ? a.effective_name : '', sig: a ? a.signature : '' }, { name: b ? b.effective_name : '', sig: b ? b.signature : '' });
-  w.gen = nt; w.sender = +el.value; RM.render();
-};
-RM.ACT.bWaGo = function (el) {
-  var w = BE.waOpen, x = (BE.apps || []).filter(function (q) { return q.id === +el.dataset.id; })[0]; if (!w || !x) return;
-  var ta = document.getElementById('wa-text-' + w.id); if (ta) w.text = ta.value;
-  waOpenWith(x, BE.senderById(w.sender), w.text); BE.waOpen = null; RM.render();
-};
-RM.ACT.bWaNo = function (el) { BE.waOpen = null; RM.render(); var b = document.querySelector('#applications [data-a="bAppWa"][data-id="' + el.dataset.id + '"]'); if (b) b.focus(); };
+BE.swapSender = swapSender;
 /* ---------- senders (SET-20): the list, a picker, and the preview of a draft */
 BE.senders = null;
 BE.sndLoad = function (force) {
@@ -1509,8 +1468,6 @@ var BT = {
   bPriceSave: ['Speichert den Preis pro Abruf für diese Schnittstelle.', 'Saves the price per call for this integration.'],
   bInvoice: ['Vergleicht eine Rechnung des Anbieters mit unserem Protokoll.', 'Compares a vendor invoice with our own log.'],
   bSrcPause: ['Pausiert die Quelle oder setzt sie fort.', 'Pauses or resumes the source.'],
-  bTplSave: ['Speichert die Vorlage. Der Abmeldelink wird immer angefügt.', 'Saves the template. The opt-out link is always added.'],
-  bTplReset: ['Stellt die Standard-Vorlage wieder her.', 'Restores the default template.'],
   bUserNew: ['Legt eine Person mit eigenem Zugang an. Der Schlüssel wird einmal angezeigt.', 'Adds a person with their own access. The token is shown once.'],
   bUserRot: ['Gibt einen neuen Schlüssel aus oder sperrt den Zugang.', 'Issues a new token or disables the access.'],
   bTokDone: ['Schließt die Anzeige des neuen Schlüssels. Er wird nicht wieder gezeigt.', 'Closes the new token. It is not shown again.'],
@@ -1529,8 +1486,15 @@ var BT = {
   bSndDel: ['Entfernt diesen Eintrag; fragt zuerst.', 'Removes this entry; asks first.'],
   bSndDelSure: ['Entfernt den Eintrag. Nachrichten behalten ihre Kopie.', 'Removes the entry. Messages keep their copy.'],
   bSndDelNo: ['Nicht entfernen.', 'Do not remove.'],
-  bWaGo: ['Öffnet WhatsApp mit diesem Text. Gesendet wird erst in WhatsApp.', 'Opens WhatsApp with this text. Sending happens in WhatsApp.'],
-  bWaNo: ['Schließt, ohne WhatsApp zu öffnen.', 'Closes without opening WhatsApp.'],
+  bCmpGo: ['Öffnet das E-Mail-Programm oder WhatsApp mit diesem Text. Gesendet wird erst dort.', 'Opens the mail program or WhatsApp with this text. Sending happens there.'],
+  bCmpCopy: ['Kopiert den ganzen Text, zum Einfügen in eine E-Mail.', 'Copies the whole text, to paste into an email.'],
+  bCmpNo: ['Schließt, ohne etwas zu öffnen.', 'Closes without opening anything.'],
+  bTplPick: ['Zeigt diese Vorlage im Editor.', 'Shows this template in the editor.'],
+  bTplSave: ['Speichert beide Sprachen. Bereits vorbereitete Nachrichten bleiben, wie sie sind.', 'Saves both languages. Messages already prepared stay as they are.'],
+  bTplDel: ['Löscht diese eigene Vorlage; fragt zuerst.', 'Deletes this own template; asks first.'],
+  bTplDelYes: ['Löscht die Vorlage endgültig.', 'Deletes the template for good.'],
+  bTplDelNo: ['Nicht löschen.', 'Do not delete.'],
+  bTplDrop: ['Verwirft den ungespeicherten Entwurf.', 'Discards the unsaved draft.'],
   bPrUse: ['Macht dieses Logo zum aktiven.', 'Makes this logo the active one.'],
   bPrDel: ['Entfernt dieses Logo; fragt zuerst.', 'Removes this logo; asks first.'],
   bPrDelSure: ['Entfernt das Logo endgültig.', 'Removes the logo for good.'],
@@ -1598,7 +1562,7 @@ window.addEventListener('scroll', tipHide, true);
    A tooltip from keyboard focus goes first, on its own (WCAG 1.4.13); a hover tooltip goes without counting. While typing in an ordinary text field Esc only closes a menu or popup. IME composition and
    an Esc during a save of the form are left alone. Focus afterwards: back to what opened it, or where it was if the person works
    elsewhere on the page. */
-var ESC_CANCEL = ['bAppAcceptNo', 'bWaNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel', 'bDiscardNo', 'bUndoAccNo', 'bMailNo'];
+var ESC_CANCEL = ['bAppAcceptNo', 'bTplDelNo', 'bPrDelNo', 'bSndDelNo', 'bRetCancel', 'bDiscardNo', 'bUndoAccNo'];
 var outsideWork = function (a, box) { return a && a !== document.body && a.closest && a.closest('#app') && !(box && a.closest(box)); };
 BE.escape = function (e) {
   var S = RM.S || {}, ui = S.ui || {}, t = e.target, inText = isText(t) || (t && t.isContentEditable), inFix = t && t.closest && t.closest('#applications tr[data-fix]');
@@ -1617,6 +1581,7 @@ BE.escape = function (e) {
   // the smart search panel and the comment form: Esc closes them, also from their own text fields; focus goes back to their button
   if (BE.cmtEdit != null && document.querySelector('tr[data-cmt-edit="' + BE.cmtEdit + '"]') && (!inText || (t.closest && t.closest('tr[data-cmt-edit]')))) { done(); RM.ACT.bCmtNo({ dataset: {} }); return; }
   if (BE.smart && document.querySelector('tr[data-smart="' + BE.smart.id + '"]') && (!inText || (t.closest && t.closest('tr[data-smart]')))) { done(); RM.ACT.bSmartNo(); return; }
+  if (BE.cmp && document.querySelector('tr[data-cmp="' + BE.cmp.id + '"]') && (!inText || (t.closest && t.closest('tr[data-cmp]')))) { done(); RM.ACT.bCmpNo(); return; }
   if (inText) return;
   for (var i = 0; i < ESC_CANCEL.length; i++) { var c = document.querySelector('#app [data-a="' + ESC_CANCEL[i] + '"]'); if (c) { done(); RM.ACT[ESC_CANCEL[i]](c, e); return; } }
   // 3. the tour  4. the side panel

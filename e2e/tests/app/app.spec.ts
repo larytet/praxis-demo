@@ -759,11 +759,18 @@ test('APP-47 WhatsApp button (INB-11): only next to a mobile number; opens wa.me
   await expect(btn(land)).toHaveCount(0);
   await expect(btn(de).locator('svg')).toHaveCount(1);                                                                            // inline icon, nothing loaded
   expect(waReq).toEqual([]);
-  await btn(de).click();
-  await btn(en).click();
+  // the click opens the panel (SET-22): template, finished text, then WhatsApp with exactly that text
+  const sent: string[] = [];
+  for (const id of [de, en]) {
+    await btn(id).click(); const panel = page.locator(`tr[data-cmp="${id}"]`); await expect(panel).toBeVisible();
+    const ta = panel.locator('textarea[data-c="bCmpText"]'); await expect(ta).toBeFocused(); sent.push(await ta.inputValue());
+    expect(await page.evaluate(() => (window as any).__opened.length)).toBe(sent.length - 1);                  // nothing opened before the click
+    await panel.locator('[data-a="bCmpGo"]').click(); await expect(panel).toHaveCount(0);
+  }
   const opened = await page.evaluate(() => (window as any).__opened);
-  expect(opened[0]).toEqual(['https://wa.me/491711234567?text=' + encodeURIComponent('Hallo Testbewerberin Wa, vielen Dank für Ihre Bewerbung! Ist WhatsApp für Sie in Ordnung, oder schreiben wir Ihnen lieber per E-Mail?'), '_blank', 'noopener,noreferrer']);
-  expect(decodeURIComponent(opened[1][0].split('text=')[1])).toBe('Hello Test Applicant, thank you for your application! Is WhatsApp fine for you, or would you prefer email?');
+  expect(sent[0]).toMatch(/^Guten Tag Testbewerberin Wa,\s+vielen Dank für Ihre Bewerbung/); expect(sent[1]).toMatch(/^Hello Test Applicant,\s+thank you for your application/);
+  expect(opened[0]).toEqual(['https://wa.me/491711234567?text=' + encodeURIComponent(sent[0]), '_blank', 'noopener,noreferrer']);
+  expect(decodeURIComponent(opened[1][0].split('text=')[1])).toBe(sent[1]);
   expect(opened[1][0]).toContain('https://wa.me/436641234567?');
   await expect.poll(async () => (await call(request, 'GET', '/api/audit')).json.filter((x: any) => x.action === 'whatsapp_opened').length).toBe(2);
   expect((await call(request, 'GET', '/api/applications/' + de)).json.state).toBe('new');
@@ -1063,21 +1070,21 @@ test('APP-53 senders (SET-20): entries in Settings; a draft picks who it goes ou
   const app = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Panel', from_email: 'panel@mail.example', from_mobile: '0171 1234567' })).json.id;
   await go(page, 'replies');
   await page.locator(`#applications [data-a="bAppWa"][data-id="${app}"]`).click();
-  const panel = page.locator(`tr[data-wa="${app}"]`); await expect(panel).toBeVisible();
-  const wt = panel.locator('textarea[data-c="bWaText"]'); await expect(wt).toBeFocused();
-  await expect(wt).toHaveValue(/Hier schreibt Ihnen Praxis Musterstadt\. .*\n\nPraxis Musterstadt\nMusterweg 1$/s);
-  await wt.fill((await wt.inputValue()).replace('Hallo', 'Liebe')); await wt.blur();
-  await panel.locator('select[data-c="bWaSender"]').selectOption({ label: 'Zweig <b>Nord</b>' });
-  await expect(wt).toHaveValue(/^Liebe Testbewerberin Panel, .*Hier schreibt Ihnen Zweig <b>Nord<\/b>\. .*\n\nZweig Nord\nNordweg 2$/s);
-  await panel.locator('[data-a="bWaNo"]').click(); await expect(panel).toHaveCount(0);                        // Cancel closes it, nothing opened
+  const panel = page.locator(`tr[data-cmp="${app}"]`); await expect(panel).toBeVisible();
+  const wt = panel.locator('textarea[data-c="bCmpText"]'); await expect(wt).toBeFocused();
+  await expect(wt).toHaveValue(/^Guten Tag Testbewerberin Panel,\s.*\nPraxis Musterstadt\nMusterweg 1$/s);
+  await wt.fill((await wt.inputValue()).replace('Guten Tag', 'Liebe')); await wt.blur();
+  await panel.locator('select[data-c="bCmpSender"]').selectOption({ label: 'Zweig <b>Nord</b>' });
+  await expect(wt).toHaveValue(/^Liebe Testbewerberin Panel,\s.*\nZweig Nord\nNordweg 2$/s);           // the edit stays, the signature changes
+  await panel.locator('[data-a="bCmpNo"]').click(); await expect(panel).toHaveCount(0);                        // Cancel closes it, nothing opened
   expect(await page.evaluate(() => (window as any).__opened || [])).toEqual([]);
   await page.locator(`#applications [data-a="bAppWa"][data-id="${app}"]`).click(); await expect(panel).toBeVisible();
-  await wt.fill((await wt.inputValue()).replace('Hallo', 'Liebe')); await wt.blur();
-  await panel.locator('select[data-c="bWaSender"]').selectOption({ label: 'Zweig <b>Nord</b>' });
-  await panel.locator('[data-a="bWaGo"]').click();
+  await wt.fill((await wt.inputValue()).replace('Guten Tag', 'Liebe')); await wt.blur();
+  await panel.locator('select[data-c="bCmpSender"]').selectOption({ label: 'Zweig <b>Nord</b>' });
+  await panel.locator('[data-a="bCmpGo"]').click();
   await expect(panel).toHaveCount(0);
   const opened = await page.evaluate(() => (window as any).__opened);
-  expect(decodeURIComponent(opened[0].split('text=')[1])).toMatch(/^Liebe Testbewerberin Panel, .*Zweig <b>Nord<\/b>.*Nordweg 2$/s);
+  expect(decodeURIComponent(opened[0].split('text=')[1])).toMatch(/^Liebe Testbewerberin Panel,\s.*\nZweig Nord\nNordweg 2$/s);
   await expect.poll(async () => ((await call(request, 'GET', '/api/audit')).json as any[]).filter((x) => x.action === 'whatsapp_opened').map((x) => JSON.parse(x.detail).sender_name)).toEqual(['Zweig <b>Nord</b>']);
   // English
   await page.locator('[data-a="lang"][data-l="en"]').click(); await page.goto(URL + '#/settings/set-practice');
@@ -1579,28 +1586,34 @@ test('APP-63 the address opens Gmail with a draft (INB-20): to, subject, text wi
   await expect(link()).toHaveText('juergen@mail.example');
   await expect(link()).toHaveAttribute('data-tip', /^In Gmail öffnen – mit einem Entwurf; gesendet wird erst/);
   await expect(link()).toHaveAttribute('target', '_blank'); await expect(link()).toHaveAttribute('rel', /noreferrer/);
-  await expect.poll(async () => params((await link().getAttribute('href'))!).body).toContain('Praxis Süd');           // after the senders are read
+  await expect.poll(async () => params((await link().getAttribute('href'))!).body).toMatch(/^Guten Tag .*Praxis Süd$/s);   // after the senders and templates are read
   const u = (await link().getAttribute('href'))!;
   expect(u.startsWith('https://mail.google.com/mail/?')).toBe(true);
   const p = params(u);
   expect(p.view).toBe('cm'); expect(p.to).toBe('juergen@mail.example'); expect(p.su).toBe('Ihre Bewerbung als MFA'); expect(p.authuser).toBeUndefined();
-  expect(p.body).toBe('Hallo Jürgen Größe,\n\nvielen Dank für Ihre Bewerbung als MFA! Hier schreibt Ihnen Praxis Süd.\n\nDr. Testärztin\nPraxis Süd');
-  // a click: Gmail in a new tab without referrer, the row notes it, nothing is sent and the state stays
-  const [tab] = await Promise.all([page.waitForEvent('popup'), link().click()]);
-  await tab.waitForLoadState(); expect(params(tab.url()).to).toBe('juergen@mail.example'); expect(refs).toEqual([undefined]); await tab.close();
+  // no CV: the template "Documents missing" (SET-22), with the role and what is missing
+  expect(p.body).toBe('Guten Tag Jürgen Größe,\n\nvielen Dank für Ihre Bewerbung als MFA. Damit wir sie prüfen können, fehlt uns noch: Lebenslauf, Zeugnisse; bitte senden Sie uns die Unterlagen per E-Mail.\n\nMit freundlichen Grüßen\nDr. Testärztin\nPraxis Süd');
+  // a click opens the panel (SET-22) with the same text; Gmail in a new tab without referrer, the row notes it, nothing is sent
+  await link().click(); const panel = page.locator(`tr[data-cmp="${id}"]`); await expect(panel).toBeVisible();
+  const ta = panel.locator('textarea[data-c="bCmpText"]'); await expect(ta).toBeFocused(); expect(await ta.inputValue()).toBe(p.body);
+  await expect(panel.locator('select[data-c="bCmpTpl"]')).toHaveValue('r:docs');
+  const [tab] = await Promise.all([page.waitForEvent('popup'), panel.locator('[data-a="bCmpGo"]').click()]);
+  await tab.waitForLoadState(); expect(params(tab.url()).to).toBe('juergen@mail.example'); expect(params(tab.url()).body).toBe(p.body); expect(refs).toEqual([undefined]); await tab.close();
+  await expect(panel).toHaveCount(0); await expect(link()).toBeFocused();
   await expect(page.locator(`[data-mailmark="${id}"]`)).toContainText('Gmail geöffnet am');
   const a = ((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === id);
   expect(a.state).toBe('new'); expect(a.mail_opened_how).toBe('gmail');
   // several senders: pick who writes first, Esc cancels
   await call(request, 'POST', '/api/senders', { name: 'Praxis Nord', signature: 'Praxis Nord' });
   await page.reload(); await go(page, 'replies');
-  await link().click(); const panel = page.locator(`[data-mail="${id}"]`); await expect(panel).toBeVisible();
-  await expect(panel.locator('select')).toBeFocused(); await page.keyboard.press('Escape'); await expect(panel).toHaveCount(0); await expect(link()).toBeFocused();
-  await link().click(); await panel.locator('[data-a="bMailNo"]').click(); await expect(panel).toHaveCount(0);        // Cancel too
-  await link().click(); const nord = await panel.locator('select option', { hasText: 'Praxis Nord' }).getAttribute('value');
-  await panel.locator('select[data-c="bMailSender"]').selectOption(nord!);
-  const [tab2] = await Promise.all([page.waitForEvent('popup'), panel.locator('[data-a="bMailGo"]').click()]);
-  await tab2.waitForLoadState(); expect(params(tab2.url()).body).toContain('Hier schreibt Ihnen Praxis Nord.'); await tab2.close();
+  await link().click(); await expect(panel).toBeVisible();
+  await expect(ta).toBeFocused(); await page.keyboard.press('Escape'); await expect(panel).toHaveCount(0); await expect(link()).toBeFocused();   // Esc from the text
+  await link().click(); await panel.locator('[data-a="bCmpNo"]').click(); await expect(panel).toHaveCount(0);        // Cancel too
+  await link().click(); const nord = await panel.locator('select[data-c="bCmpSender"] option', { hasText: 'Praxis Nord' }).getAttribute('value');
+  await panel.locator('select[data-c="bCmpSender"]').selectOption(nord!);
+  await expect(ta).toHaveValue(/\nPraxis Nord$/);
+  const [tab2] = await Promise.all([page.waitForEvent('popup'), panel.locator('[data-a="bCmpGo"]').click()]);
+  await tab2.waitForLoadState(); expect(params(tab2.url()).body).toMatch(/\nPraxis Nord$/); await tab2.close();
   const au = ((await call(request, 'GET', '/api/audit')).json as any[]).filter((x) => x.action === 'mail_opened');
   expect(au).toHaveLength(2); expect(au[1].detail).toContain('Praxis Nord'); expect(au[1].detail).not.toContain('juergen');
   // a Gmail account and the mail program as settings
@@ -1609,8 +1622,9 @@ test('APP-63 the address opens Gmail with a draft (INB-20): to, subject, text wi
   expect(params((await link().getAttribute('href'))!).authuser).toBe('praxis.test@gmail.example');
   await call(request, 'POST', '/api/settings', { mail_open: 'mailto' });
   await page.reload(); await go(page, 'replies');
+  await expect.poll(async () => (await link().getAttribute('href'))!).toMatch(/&body=Guten%20Tag%20J%C3%BCrgen/);
   const mt = (await link().getAttribute('href'))!;
-  expect(mt.startsWith('mailto:juergen@mail.example?subject=Ihre%20Bewerbung%20als%20MFA&body=Hallo%20J%C3%BCrgen')).toBe(true);
+  expect(mt.startsWith('mailto:juergen@mail.example?subject=Ihre%20Bewerbung%20als%20MFA&body=Guten%20Tag%20J%C3%BCrgen')).toBe(true);
   expect(mt).toContain('%0D%0A'); await expect(link()).not.toHaveAttribute('target', /.*/);
   await expect(link()).toHaveAttribute('data-tip', /^Im E-Mail-Programm öffnen/);
   await call(request, 'POST', '/api/settings', { mail_open: 'gmail', gmail_account: '' });
@@ -1838,4 +1852,112 @@ test('APP-69 "Decided in recruiting.ki" (INB-25): by keyboard into the list and 
   // our state never changed; only reads went to recruiting.ki
   expect(((await call(request, 'GET', '/api/applications')).json as any[]).map((x) => x.state)).toEqual(['new', 'new']);
   expect([...new Set((await simLog(request, 'recruitingki')).filter((x: any) => !x.path.startsWith('/__sim')).map((x: any) => x.method))]).toEqual(['GET']);
+});
+
+test('APP-70 message templates (SET-22): own Settings tab, the old address leads there; DE and EN side by side with a live preview; placeholder buttons; unknown placeholders refused; new, duplicate, delete (asks), restore; empty values; turn a message into a template by rules with the AI off; Replies: choose template and sender, edit, open exactly that text; manager views; English @p1', async ({ page, request, browser }) => {
+  await page.addInitScript(() => { (window as any).__opened = []; window.open = ((u: string) => { (window as any).__opened.push(u); return null; }) as any;
+    (window as any).__clip = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t: string) => { (window as any).__clip.push(t); return Promise.resolve(); } } }); });
+  await page.route(/wa\.me|mail\.google\.com/, (r) => r.abort());                                                        // never the real sites
+  const saved = 'Guten Tag {{name}}, gespeicherter Dank der Praxis. Wir melden uns bald. {{signature}}';
+  await call(request, 'PUT', '/api/templates/ack/de', { body: saved });                                                    // saved before: taken over
+  const id = (await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Vorlage', from_email: 'vorlage@mail.example', from_mobile: '0171 5550177' })).json.id;
+  const own = async () => (await call(request, 'GET', '/api/msg-templates')).json.own as any[];
+  await open(page, OWNER, 'de');
+  // 1. the old address leads to the new tab
+  await page.goto(URL + '#/contact/templates'); await expect(page.locator('#set-tpl')).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/set-tpl$/);
+  await expect(page.locator('[data-a="vtab"][data-view="settings"][data-k="set-tpl"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-a="vtab"][data-view="contact"][data-k="templates"]')).toHaveCount(0);
+  const items = page.locator('#set-tpl .tplitem');
+  await expect(items).toHaveCount(6); await expect(page.locator('#set-tpl .tpllist .tag', { hasText: 'automatisch' })).toHaveCount(3);
+  await expect(page.locator('[data-a="bTplPick"][data-id="r:ack"]')).toContainText('angepasst');
+  // 2. side by side, with a preview of a made-up person and marked placeholders
+  await page.locator('[data-a="bTplPick"][data-id="r:docs"]').click();
+  const de = page.locator('#tpl-de'), en = page.locator('#tpl-en'), bd = (await de.boundingBox())!, be = (await en.boundingBox())!;
+  expect(Math.abs(bd.y - be.y)).toBeLessThan(2); expect(be.x).toBeGreaterThan(bd.x + bd.width - 1);
+  await expect(page.locator('#tpl-prev-de')).toContainText('Guten Tag Erika Beispiel,'); await expect(page.locator('#tpl-prev-de')).not.toContainText('{{');
+  await expect(page.locator('#tpl-prev-de mark.ph').first()).toHaveAttribute('title', 'Platzhalter: Name der Person');
+  await expect(page.locator('#tpl-prev-en')).toContainText('CV, certificates');
+  await expect(page.locator('#set-tpl [data-a="bTplPh"]')).toHaveCount(5);
+  await page.locator('[data-a="bTplPick"][data-id="r:first"]').click();
+  await expect(page.locator('#set-tpl [data-a="bTplPh"]')).toHaveCount(3);                                             // automatic: name, practice, signature
+  // 3. a new own template: placeholder buttons insert at the cursor; the preview follows; an unknown placeholder is refused
+  await page.locator('[data-a="bTplNew"]').click(); await expect(page.locator('#tpl-name')).toBeFocused();
+  await page.locator('#tpl-name').fill('Einladung Hospitation');
+  await de.click(); await de.pressSequentially('Guten Tag ');
+  await page.locator('[data-a="bTplPh"][data-ph="name"]').click(); await expect(de).toBeFocused();
+  await de.pressSequentially(', wir laden Sie als ');
+  await page.locator('[data-a="bTplPh"][data-ph="role"]').click();
+  await de.pressSequentially(' zur Hospitation ein. {{vorname}}');
+  await expect(page.locator('#tpl-err')).toContainText('Unbekannter Platzhalter {{vorname}}');
+  await de.fill('Guten Tag {{name}}, wir laden Sie als {{role}} zur Hospitation ein.');
+  await expect(page.locator('#tpl-err')).toHaveText('');
+  await expect(page.locator('#tpl-prev-de')).toHaveText('Guten Tag Erika Beispiel, wir laden Sie als MFA zur Hospitation ein.');
+  await page.locator('[data-a="bTplSave"]').click(); await expect(page.locator('.toast').last()).toContainText('Vorlage gespeichert');
+  await expect.poll(async () => (await own()).map((o) => [o.name, o.body_en])).toEqual([['Einladung Hospitation', '']]);   // one language is enough
+  const ownId = (await own())[0].id;
+  await expect(page.locator(`[data-a="bTplPick"][data-id="o:${ownId}"]`)).toContainText('DE');
+  // 4. duplicate a ready-made one; delete it, asking first (Esc and Cancel keep it)
+  await page.locator('[data-a="bTplPick"][data-id="r:reject"]').click(); await page.locator('[data-a="bTplDup"]').click();
+  await expect.poll(async () => (await own()).length).toBe(2);
+  await expect(page.locator('#tpl-name')).toHaveValue('Kopie von Freundliche Absage');
+  await page.locator('[data-a="bTplDel"]').click(); await expect(page.locator('#tpl-delq')).toContainText('Das lässt sich nicht rückgängig machen');
+  await page.keyboard.press('Escape'); await expect(page.locator('#tpl-delq')).toHaveCount(0); expect((await own()).length).toBe(2);
+  await page.locator('[data-a="bTplDel"]').click(); await page.locator('[data-a="bTplDelNo"]').click(); await expect(page.locator('#tpl-delq')).toHaveCount(0);
+  await expect(page.locator('[data-a="bTplDel"]')).toBeFocused(); expect((await own()).length).toBe(2);
+  await page.locator('[data-a="bTplDel"]').click(); await page.locator('[data-a="bTplDelYes"]').click();
+  await expect.poll(async () => (await own()).length).toBe(1);
+  // 5. change a ready-made one and restore it; a ready-made one has no Delete
+  await page.locator('[data-a="bTplPick"][data-id="r:call"]').click(); await expect(page.locator('[data-a="bTplDel"]')).toHaveCount(0);
+  await de.fill('Guten Tag {{name}}, wir möchten Sie gern anrufen. Wann passt es Ihnen?');
+  await page.locator('[data-a="bTplSave"]').click(); await expect(page.locator('[data-a="bTplPick"][data-id="r:call"]')).toContainText('angepasst');
+  await page.locator('[data-a="bTplRestore"]').click(); await expect(page.locator('[data-a="bTplPick"][data-id="r:call"]')).not.toContainText('angepasst');
+  // 6. empty values read well (the rules of SET-22)
+  expect(await page.evaluate(() => (window as any).RM.BE.tplFill('Guten Tag {{name}}, als {{role}} bei {{clinic}}.\n{{signature}}', {}, 'de'))).toBe('Guten Tag, bei unserer Praxis.\nIhr Praxisteam');
+  expect(await page.evaluate(() => (window as any).RM.BE.tplFill('Hello {{name}}, we still need {{missing}}.', {}, 'en'))).toBe('Hello, we still need further documents.');
+  // 7. turn a message into a template with the AI off: the rules convert, a suggestion, stored only on Save, the pasted text nowhere
+  await expect(page.locator('#tpl-ai-price')).toContainText('Die KI ist ausgeschaltet');
+  await expect(page.locator('#tpl-paste-note')).toContainText('entfernt die App E-Mail-Adressen, Telefonnummern, Links');
+  await page.locator('#tpl-paste').fill('Liebe Frau Musterfrau,\n\nEinmalsatz-4410 danke für Ihre Nachricht. Schreiben Sie an chefin@mail.example.\n\nViele Grüße\nDr. Erika Test');
+  await page.locator('[data-a="bTplAi"]').click();
+  await expect(page.locator('#tpl-sugg')).toContainText('Vorschlag'); await expect(page.locator('#tpl-sugg')).toContainText('Ersetzt wurden: Name, Signatur, E-Mail');
+  await expect(de).toHaveValue(/^Liebe Frau \{\{name\}\},/); await expect(de).not.toHaveValue(/chefin|Erika/);
+  await expect(page.locator('#tpl-prev-de mark.ph')).toHaveCount(2);
+  expect((await own()).length).toBe(1);
+  expect((await (await request.post(API + '/test/db-contains', { data: { text: 'Einmalsatz-4410' } })).json()).tables).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify(localStorage) + location.href)).not.toContain('Einmalsatz');
+  await page.locator('[data-a="bTplDrop"]').click(); expect((await own()).length).toBe(1);
+  // 8. Replies: choose the template, edit this message only, open exactly that text; the status stays
+  await go(page, 'replies');
+  await page.locator(`#applications [data-a="bAppWa"][data-id="${id}"]`).click();
+  const panel = page.locator(`tr[data-cmp="${id}"]`), ta = panel.locator('textarea[data-c="bCmpText"]'), pick = panel.locator('select[data-c="bCmpTpl"]');
+  await expect(pick).toHaveValue('r:docs');                                                                              // no CV: documents missing
+  await pick.selectOption('r:ack'); await expect(ta).toHaveValue(/^Guten Tag Testbewerberin Vorlage, gespeicherter Dank der Praxis\. Wir melden uns bald\. \S/);   // the saved text
+  await pick.selectOption(`o:${ownId}`); await expect(ta).toHaveValue(/^Guten Tag Testbewerberin Vorlage, wir laden Sie als MFA zur Hospitation ein\.\n\n/);
+  await pick.selectOption('r:reject'); await expect(panel).toContainText('der Status bleibt, wie er ist');
+  await ta.fill((await ta.inputValue()).replace('Guten Tag', 'Sehr geehrte'));
+  const text = await ta.inputValue();
+  await panel.locator('[data-a="bCmpGo"]').click(); await expect(panel).toHaveCount(0);
+  expect(decodeURIComponent((await page.evaluate(() => (window as any).__opened))[0].split('text=')[1])).toBe(text);
+  expect((await call(request, 'GET', '/api/applications/' + id)).json.state).toBe('new');
+  expect((await call(request, 'GET', '/api/msg-templates')).json.ready.find((r: any) => r.kind === 'reject').de.body).toMatch(/^Guten Tag \{\{name\}\}/);   // the template is unchanged
+  // 9. email: a text too long for the link is announced, with the whole text to copy
+  await page.locator(`#applications tr[data-app="${id}"] a.mailopen`).click(); await expect(panel).toBeVisible();
+  await expect(panel.locator(`#cmp-long-${id}`)).toBeHidden();
+  await expect(panel.locator('input[data-c="bCmpSu"]')).toHaveValue('Ihre Bewerbung als MFA');                          // the subject, editable too
+  await ta.fill('Ä'.repeat(1500)); await expect(panel.locator(`#cmp-long-${id}`)).toBeVisible();
+  await panel.locator('[data-a="bCmpCopy"]').click(); expect((await page.evaluate(() => (window as any).__clip))[0]).toBe('Ä'.repeat(1500));
+  await panel.locator('[data-a="bCmpNo"]').click(); await expect(page.locator(`#applications tr[data-app="${id}"] a.mailopen`)).toBeFocused();
+  // 10. a manager views the templates and uses them, but changes nothing
+  const m = await (await browser.newContext()).newPage(); await open(m, MANAGER, 'de'); await m.goto(URL + '#/settings/set-tpl');
+  await expect(m.locator('#set-tpl')).toContainText('Nur der Inhaber ändert Vorlagen');
+  await expect(m.locator('#tpl-de')).toBeDisabled(); await expect(m.locator('[data-a="bTplSave"]')).toBeDisabled(); await expect(m.locator('#tpl-ai')).toHaveCount(0);
+  await go(m, 'replies'); await m.locator(`#applications [data-a="bAppWa"][data-id="${id}"]`).click();
+  await expect(m.locator(`tr[data-cmp="${id}"] select[data-c="bCmpTpl"] option[value="o:${ownId}"]`)).toHaveCount(1);
+  await m.close();
+  // 11. English
+  await page.locator('[data-a="lang"][data-l="en"]').click(); await page.goto(URL + '#/settings/set-tpl');
+  await expect(page.locator('[data-a="vtab"][data-k="set-tpl"]')).toHaveText(/Templates/);
+  await expect(page.locator('[data-a="bTplPick"][data-id="r:docs"]')).toHaveText('Documents missing');
+  await expect(page.locator('#tpl-ai h3')).toHaveText('Turn message into template');
 });

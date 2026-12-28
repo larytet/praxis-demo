@@ -376,3 +376,17 @@ button.kpi:hover{background:var(--panel)}
 .toasts,.toast{pointer-events:none}.toast{cursor:default}   /* the area itself too: clicks reach what is under it (fix 21) */
 .toast.go,.toast .tclose{pointer-events:auto}
 .toast.go{cursor:pointer}
+/* SET-22 templates: list and editor side by side, German and English side by side, the preview marks what a placeholder became */
+.tplgrid{display:grid;grid-template-columns:minmax(12em,16em) 1fr;gap:16px;align-items:start}
+.tpllist ul{list-style:none;margin:0 0 10px;padding:0}
+.tpllist h3{margin:6px 0 4px}
+.tplitem{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:6px 8px;min-height:32px;color:var(--text);cursor:pointer;font:inherit}
+.tplitem:hover{background:var(--panel2)}
+.tplitem.on{border-color:var(--accent);background:var(--panel2);font-weight:600}
+.tpl2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+.tplcol textarea{width:100%;box-sizing:border-box}
+.tplph{flex-wrap:wrap;gap:6px;margin-top:6px}
+.tplprev{white-space:pre-wrap;overflow-wrap:anywhere;border:1px dashed var(--line);border-radius:6px;padding:8px;min-height:4em;font-size:.92em}
+.tplprev mark.ph{background:color-mix(in srgb,var(--accent) 22%,transparent);color:inherit;border-radius:3px;padding:0 2px;outline:1px solid color-mix(in srgb,var(--accent) 55%,transparent)}
+#tpl-err.bad{color:var(--bad)}
+@media (max-width:900px){.tplgrid,.tpl2{grid-template-columns:1fr}}
