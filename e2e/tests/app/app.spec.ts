@@ -1095,6 +1095,7 @@ test('APP-53 senders (SET-20): entries in Settings; a draft picks who it goes ou
 });
 
 test('APP-54 Replies (INB-14): Source and Status as columns of their own, sortable by keyboard with aria-sort, filters with counts that work together, kept across reloads; hidden rows always counted; open forms survive; the old switch and old stage filters dropped (INB-25); escaped; phone width; DE/EN @p1', async ({ page, request, context }) => {
+  test.setTimeout(60_000);   // many pages and checks: about 30 s on a busy test host already before the mail features
   await context.route(/recruiting\.ki/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>stand-in</title>' }));   // never the real site
   const ap = (n: number, name: string, st: string) => ({ id: `0000000${n}-7b4d-4e8a-9c2f-2b2b3c4d5e6f`, name, email: `inb14-${n}@mail.example`, phone: '+49 170 555100' + n, location: 'Neuss', source: 'Facebook', pipeline_status: st, additional_data: { position: 'MFA (m/w/d)' }, created_at: '2026-12-14T08:00:00Z' });
   const rki = [ap(1, 'Testbewerberin Dora', 'Interview'), ap(2, 'Testbewerber Anton', 'Abgelehnt'), ap(3, 'Testbewerberin Cleo', 'neu'), ap(4, 'Testbewerber Bert', '<b>Warteliste</b>')];
@@ -1324,6 +1325,7 @@ test('APP-56 side panel (UI-8): What\'s new, Show me, Inner works; x and Esc clo
 });
 
 test('APP-57 What\'s new (UI-9): newest first, dated, German and English, every link opens a page where the feature is; a dot with screen-reader text until seen @p1', async ({ page }) => {
+  test.setTimeout(60_000);   // many pages and checks: about 30 s on a busy test host already before the mail features
   await open(page);
   const news = await page.evaluate(() => (window as any).RM.NEWS);
   expect(news.length).toBeGreaterThanOrEqual(8);
