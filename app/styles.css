@@ -370,6 +370,6 @@ button.kpi:hover{background:var(--panel)}
 .tscroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:700px){.cr{flex-wrap:wrap;row-gap:4px}.cr .nm,.cl.fish .cr .nm{min-width:0}}
 /* messages never block what lies under them: clicks pass through, except on the x and on a message that opens a page (UI-13) */
-.toast{pointer-events:none;cursor:default}
+.toasts,.toast{pointer-events:none}.toast{cursor:default}   /* the area itself too: clicks reach what is under it (fix 21) */
 .toast.go,.toast .tclose{pointer-events:auto}
 .toast.go{cursor:pointer}

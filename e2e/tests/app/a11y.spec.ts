@@ -161,6 +161,10 @@ test('UIA-3 keyboard: skip link, a title per page, tabs with arrow keys, alerts,
   const bad = page.locator('.toast', { hasText: 'Testfehler Tastatur' });
   await expect(bad).toHaveAttribute('role', 'alert');
   await page.waitForTimeout(6000); await expect(bad).toBeVisible(); await expect(page.locator('.toast', { hasText: 'Testmeldung Tastatur' })).toBeVisible();
+  // while messages show, a click beside them, in their area, and on their text reaches the page below (only the x and a message with a link take clicks)
+  const hit = await page.evaluate(() => { const r = document.getElementById('toasts')!.getBoundingClientRect(), t = document.querySelector('.toast .tmsg')!.getBoundingClientRect();
+    return [[r.left + 4, r.bottom - 2], [t.left + 4, t.top + 4]].map(([x, y]) => !document.elementFromPoint(x, y)?.closest('#toasts')); });
+  expect(hit).toEqual([true, true]);
   const close = bad.locator('button.tclose'); await expect(close).toHaveAttribute('aria-label', 'Meldung schließen');
   const cb = (await close.boundingBox())!; expect(cb.width).toBeGreaterThanOrEqual(24); expect(cb.height).toBeGreaterThanOrEqual(24);
   await close.focus(); await page.keyboard.press('Enter'); await expect(bad).toHaveCount(0);
