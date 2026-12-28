@@ -1412,7 +1412,7 @@ test('APP-59 logos for light and dark (SET-21): two slots in Settings with label
     await expect.poll(() => vis.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(mode === 'dark' ? 64 : 120);
   }
   // no flash on load in a dark theme, also on the sign-in page
-  await page.evaluate(() => { const R = (window as any).RM; R.S.theme = 'graphite'; R.render(); R.save(); });
+  await page.evaluate(() => { const R = (window as any).RM; R.S.theme = 'graphite'; R.S.themeDark = 'graphite'; R.S.themePref = 'dark'; R.render(); R.save(); });   // an own choice of dark (UI-14)
   await page.reload(); await expect(vis).toHaveCount(1); await expect.poll(() => vis.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(64);
   expect(await page.evaluate(() => (window as any).__flash)).toBe(0);
   const st = await page.evaluate(() => localStorage.getItem('rm.app.state.v1'));   // the saved theme, without the token

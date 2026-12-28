@@ -97,6 +97,7 @@ RM.V_INNER = {
 /* What's new: newest first. Every feature for users adds an entry here (spec UI-9): date, German and English, and the page that shows
    it (link) with the element that must be there (sel). No names of people or of the practice, no applicant details. */
 RM.NEWS = [
+  {id:'n-theme', d:'2026-12-27', link:'#/settings/set-theme', sel:'#set-theme', de:'Farbschema: Hell oder dunkel kann jetzt automatisch dem Computer folgen, und es gibt einen hohen Kontrast. Alle Seiten lassen sich auch bei 400 % Zoom ohne Seitwärts-Scrollen lesen.', en:'Colour theme: light or dark can now follow your computer, and there is a high contrast mode. Every page can be read at 400 % zoom without scrolling sideways.'},
   {id:'n-keyboard', d:'2026-12-27', link:'#/replies', sel:'#applications', de:'Alles geht jetzt auch mit der Tastatur: ein Sprung zum Inhalt, Pfeiltasten in den Reitern, Hinweise und Personen mit Enter. Meldungen bleiben länger und lassen sich schließen.', en:'Everything now works with the keyboard too: a skip to the content, arrow keys in the tabs, alerts and people with Enter. Messages stay longer and can be closed.'},
   {id:'n-labels', d:'2026-12-27', link:'#/contact/templates', sel:'#templates', de:'Jedes Eingabefeld, jede Liste und jedes Datumsfeld hat jetzt einen Namen in Deutsch und Englisch. Bildschirmleser lesen ihn vor, auch wo nur ein Beispieltext im Feld stand.', en:'Every input field, list and date field now has a name in German and English. Screen readers read it out, also where the field only showed an example text.'},
   {id:'n-missmark', d:'2026-12-27', link:'#/replies', sel:'#applications', de:'Antworten: Statt „Fehlt: …“ steht jetzt ein kleines Warnzeichen neben dem Namen. Sein Hinweis nennt alles, was fehlt: Unterlagen, Kontakt oder Name.', en:'Replies: instead of "Missing: …" a small warning mark now sits beside the name. Its tooltip names everything that is missing: documents, contact or name.'},
@@ -299,7 +300,7 @@ RM.syncHash = function () {
 };
 window.addEventListener('popstate', function () { if (!RM.S || location.hash === RM.hashOf()) return; if (RM.applyHash()) { RM.tmp.hashView = RM.S.view; RM.baseRenderNoHash(); } });
 RM.init = function () {
-  RM.load(); if (!RM.THEMES.some(function (x) { return x[0] === RM.S.theme; })) RM.S.theme = 'light'; RM.S.themeCustom = RM.S.themeCustom || {}; RM.S.themeLight = RM.S.themeLight || 'light'; RM.S.themeDark = RM.S.themeDark || 'dark'; RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
+  RM.load(); if (!RM.THEMES.some(function (x) { return x[0] === RM.S.theme; })) RM.S.theme = 'light'; RM.S.themeCustom = RM.S.themeCustom || {}; RM.S.themeLight = RM.S.themeLight || 'light'; RM.S.themeDark = RM.S.themeDark || 'dark'; if (window.RMTheme) { RMTheme.migrate(RM.S); RM.S.theme = RMTheme.resolve(RM.S); } RM.S.ui.bell = false; RM.S.ui.guide = null; RM.S.ui.sel = null; RM.S.ui.regMenu = false; RM.S.ui.picks = [];
   try { if (window.matchMedia('(max-width:700px)').matches && !localStorage.getItem('praxis.sideChosen')) RM.S.side = false; } catch (e) {}   // UI-8: closed on a phone
   var run = RM.S.ui.run; RM.S.ui.run = false; RM.scanTimers(); var fromUrl = RM.applyHash(); if (fromUrl) RM.tmp.defDone = true; RM.render(); if (run) RM.ACT.run();
 };

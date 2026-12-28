@@ -1,7 +1,7 @@
 :root{
   --bg:#f6f7f9;--panel:#fff;--panel2:#f1f3f6;--text:#16191f;--muted:#5d6572;--line:#e1e5ea;
-  --accent:#1f6feb;--accent-ink:#fff;--accent-soft:#e6f0ff;
-  --ok:#17803d;--ok-soft:#e3f5e9;--warn:#a15c00;--warn-soft:#fff1d6;--bad:#c4302b;--bad-soft:#fde8e7;--info:#0b6aa8;--info-soft:#e0f1fb;
+  --accent:#1a64d6;--accent-ink:#fff;--accent-soft:#e6f0ff;
+  --ok:#147536;--ok-soft:#e3f5e9;--warn:#a15c00;--warn-soft:#fff1d6;--bad:#c4302b;--bad-soft:#fde8e7;--info:#0b6aa8;--info-soft:#e0f1fb;
   --shadow:0 6px 24px rgba(15,23,42,.12);--hl:#fff3b0;
   color-scheme:light;
 }
@@ -9,16 +9,16 @@
   --bg:#0f1217;--panel:#171b22;--panel2:#1e232c;--text:#e8ebf0;--muted:#9aa4b2;--line:#2a313c;
   --accent:#5b9cff;--accent-ink:#0b1220;--accent-soft:#16294a;
   --ok:#4cc27a;--ok-soft:#14301f;--warn:#f0b24a;--warn-soft:#3a2b0e;--bad:#ff7b72;--bad-soft:#3d1a18;--info:#5cb8f0;--info-soft:#10283a;
-  --shadow:0 6px 24px rgba(0,0,0,.5);--hl:#5a4c00;
+  --shadow:0 6px 24px rgba(0,0,0,.5);--hl:#3d3400;
   color-scheme:dark;
 }
 /* extra themes (light: paper, mint, sky; dark: midnight, graphite, forest) */
-:root[data-theme=paper]{--bg:#f7f2e7;--panel:#fffdf7;--panel2:#f1eadb;--text:#2b2418;--muted:#6f6553;--line:#e6dcc6;--accent:#9a5b13;--accent-ink:#fff;--accent-soft:#f6e6cc;--shadow:0 6px 24px rgba(60,40,10,.14);--hl:#ffe9a8}
-:root[data-theme=mint]{--bg:#eef6f2;--panel:#fff;--panel2:#e5f0ea;--text:#12231c;--muted:#546a60;--line:#d3e5dc;--accent:#0f8a6a;--accent-ink:#fff;--accent-soft:#d9f3ea;--shadow:0 6px 24px rgba(10,50,35,.12)}
+:root[data-theme=paper]{--bg:#f7f2e7;--panel:#fffdf7;--panel2:#f1eadb;--text:#2b2418;--muted:#6f6553;--line:#e6dcc6;--accent:#8a5010;--accent-ink:#fff;--accent-soft:#f6e6cc;--shadow:0 6px 24px rgba(60,40,10,.14);--hl:#ffe9a8}
+:root[data-theme=mint]{--bg:#eef6f2;--panel:#fff;--panel2:#e5f0ea;--text:#12231c;--muted:#546a60;--line:#d3e5dc;--accent:#0a7056;--accent-ink:#fff;--accent-soft:#d9f3ea;--shadow:0 6px 24px rgba(10,50,35,.12)}
 :root[data-theme=sky]{--bg:#edf3fb;--panel:#fff;--panel2:#e4ecf8;--text:#14213a;--muted:#55627d;--line:#d4def0;--accent:#2f5fd0;--accent-ink:#fff;--accent-soft:#dde7fb;--shadow:0 6px 24px rgba(20,40,100,.12)}
-:root[data-theme=midnight]{--bg:#0a0f1f;--panel:#111a30;--panel2:#18233f;--text:#e6ecfb;--muted:#93a1c4;--line:#24325a;--accent:#7aa2ff;--accent-ink:#0a1020;--accent-soft:#1a2c58;--ok:#4cc27a;--ok-soft:#14301f;--warn:#f0b24a;--warn-soft:#3a2b0e;--bad:#ff7b72;--bad-soft:#3d1a18;--info:#5cb8f0;--info-soft:#10283a;--shadow:0 6px 24px rgba(0,0,10,.6);--hl:#4d4300;color-scheme:dark}
-:root[data-theme=graphite]{--bg:#1b1b1d;--panel:#252528;--panel2:#2e2e32;--text:#ececee;--muted:#a3a3ab;--line:#3a3a40;--accent:#e0a458;--accent-ink:#1b1b1d;--accent-soft:#40331d;--ok:#4cc27a;--ok-soft:#14301f;--warn:#f0b24a;--warn-soft:#3a2b0e;--bad:#ff7b72;--bad-soft:#3d1a18;--info:#5cb8f0;--info-soft:#10283a;--shadow:0 6px 24px rgba(0,0,0,.55);--hl:#5a4c00;color-scheme:dark}
-:root[data-theme=forest]{--bg:#0e1512;--panel:#16211c;--panel2:#1e2c26;--text:#e4f0ea;--muted:#95aba0;--line:#2b3d35;--accent:#5fd0a0;--accent-ink:#08150f;--accent-soft:#16372b;--ok:#4cc27a;--ok-soft:#14301f;--warn:#f0b24a;--warn-soft:#3a2b0e;--bad:#ff7b72;--bad-soft:#3d1a18;--info:#5cb8f0;--info-soft:#10283a;--shadow:0 6px 24px rgba(0,0,0,.55);--hl:#4d4300;color-scheme:dark}
+:root[data-theme=midnight]{--bg:#0a0f1f;--panel:#111a30;--panel2:#18233f;--text:#e6ecfb;--muted:#93a1c4;--line:#24325a;--accent:#7aa2ff;--accent-ink:#0a1020;--accent-soft:#1a2c58;--ok:#4cc27a;--ok-soft:#14301f;--warn:#f0b24a;--warn-soft:#3a2b0e;--bad:#ff7b72;--bad-soft:#3d1a18;--info:#5cb8f0;--info-soft:#10283a;--shadow:0 6px 24px rgba(0,0,10,.6);--hl:#3d3400;color-scheme:dark}
+:root[data-theme=graphite]{--bg:#1b1b1d;--panel:#252528;--panel2:#2e2e32;--text:#ececee;--muted:#a3a3ab;--line:#3a3a40;--accent:#e0a458;--accent-ink:#1b1b1d;--accent-soft:#40331d;--ok:#4cc27a;--ok-soft:#14301f;--warn:#f0b24a;--warn-soft:#3a2b0e;--bad:#ff7b72;--bad-soft:#3d1a18;--info:#5cb8f0;--info-soft:#10283a;--shadow:0 6px 24px rgba(0,0,0,.55);--hl:#3d3400;color-scheme:dark}
+:root[data-theme=forest]{--bg:#0e1512;--panel:#16211c;--panel2:#1e2c26;--text:#e4f0ea;--muted:#95aba0;--line:#2b3d35;--accent:#5fd0a0;--accent-ink:#08150f;--accent-soft:#16372b;--ok:#4cc27a;--ok-soft:#14301f;--warn:#f0b24a;--warn-soft:#3a2b0e;--bad:#ff7b72;--bad-soft:#3d1a18;--info:#5cb8f0;--info-soft:#10283a;--shadow:0 6px 24px rgba(0,0,0,.55);--hl:#3d3400;color-scheme:dark}
 :root[data-theme=paper],:root[data-theme=mint],:root[data-theme=sky]{color-scheme:light}
 .themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0}
 .thm{display:block;text-align:left;border:2px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);padding:8px;cursor:pointer}
@@ -334,3 +334,42 @@ button.kpi:hover{background:var(--panel)}
 .toast .tclose{background:none;border:0;color:var(--muted);font-size:18px;line-height:1;min-width:24px;min-height:24px;padding:0;margin:-3px -6px -3px 0;cursor:pointer}
 .toast .tclose:hover{color:var(--text)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* page tabs (they had the browser's grey button look in dark themes) and text on the ad timeline bars (UI-14) */
+.vtabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--line)}
+.vtabs button{border:1px solid var(--line);border-bottom:0;background:var(--panel2);color:var(--text);padding:6px 12px;border-radius:8px 8px 0 0;min-height:32px}
+.vtabs button.on{background:var(--panel);color:var(--accent);font-weight:600;box-shadow:0 1px 0 var(--panel)}
+.vtabs button .cnt{color:var(--muted);font-weight:400}
+:root{--bar-ink:#fff}
+:root[data-mode=dark]{--bar-ink:#0b1220}
+/* high contrast (UI-14): stronger text, clear borders, thick focus frame; on by the setting or by the computer */
+:root[data-hc][data-mode=light]{--bg:#fff;--panel:#fff;--panel2:#f0f0f0;--text:#000;--muted:#262626;--line:#000;--accent:#0039a6;--accent-ink:#fff;--accent-soft:#dfe8fb;--ok:#0b5c24;--ok-soft:#e6f4ea;--warn:#7a4200;--warn-soft:#fff2d9;--bad:#a10f0a;--bad-soft:#fde9e8;--info:#064a78;--info-soft:#e3f1fb;--hl:#ffe14d;--bar-ink:#fff;color-scheme:light}
+:root[data-hc][data-mode=dark]{--bg:#000;--panel:#000;--panel2:#161616;--text:#fff;--muted:#e3e3e3;--line:#fff;--accent:#9cc3ff;--accent-ink:#000;--accent-soft:#0d2246;--ok:#7be3a1;--ok-soft:#0b2616;--warn:#ffcc66;--warn-soft:#2e2000;--bad:#ff9c95;--bad-soft:#2e0c0a;--info:#8fd3ff;--info-soft:#082236;--hl:#5c4d00;--bar-ink:#000;color-scheme:dark}
+:root[data-hc] .card,:root[data-hc] .btn,:root[data-hc] .tag,:root[data-hc] .chip,:root[data-hc] .kpi,:root[data-hc] .toast,:root[data-hc] input,:root[data-hc] select,:root[data-hc] textarea,:root[data-hc] .vtabs button,:root[data-hc] .seg{border:1px solid var(--line)}
+:root[data-hc] .tag{border-width:1px}
+:root[data-hc] a{text-decoration:underline}
+:root[data-hc] :focus-visible{outline:3px solid var(--text);outline-offset:2px;box-shadow:0 0 0 5px var(--bg)}
+:root[data-hc] .nav button.on,:root[data-hc] .vtabs button.on,:root[data-hc] .seg button.on{outline:2px solid var(--text);outline-offset:-2px;text-decoration:underline}
+:root[data-hc] .muted,:root[data-hc] .small.muted{color:var(--muted)}
+:root[data-hc] .missmark{color:var(--text)}
+:root[data-hc][data-mode=dark] a.brandlink img{background:#fff;border-radius:6px;padding:2px 5px;box-sizing:content-box}
+/* Windows forced colours: the system picks the colours; borders keep the shapes, logo and the G stay as they are */
+@media (forced-colors: active){
+  .card,.btn,.tag,.chip,.kpi,.toast,.vtabs button,.seg,.bellp,.drawer,.menu{border:1px solid CanvasText}
+  .nav button.on,.vtabs button.on,.seg button.on,button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}
+  :focus-visible{outline:3px solid Highlight;outline-offset:2px}
+  a.brandlink img{forced-color-adjust:none;background:#fff;border-radius:6px;padding:2px 5px;box-sizing:content-box}
+  .gsearch svg{forced-color-adjust:none;background:#fff;border-radius:50%}
+  .missmark{color:CanvasText}
+  .skip:focus{outline:3px solid Highlight}
+}
+.optset{border:1px solid var(--line);border-radius:10px;padding:6px 12px 8px;margin:6px 0;min-width:260px}
+.optset legend{font-weight:600;padding:0 4px}
+.optset label{display:flex;gap:8px;align-items:center;min-height:28px}
+/* zoom 200 % and 400 % (UI-14): tables scroll in their own area, rows of the person list wrap */
+.tscroll{max-width:100%;overflow-x:auto}
+.tscroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:700px){.cr{flex-wrap:wrap;row-gap:4px}.cr .nm,.cl.fish .cr .nm{min-width:0}}
+/* messages never block what lies under them: clicks pass through, except on the x and on a message that opens a page (UI-13) */
+.toast{pointer-events:none;cursor:default}
+.toast.go,.toast .tclose{pointer-events:auto}
+.toast.go{cursor:pointer}

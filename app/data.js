@@ -256,9 +256,9 @@ RM.AI_PROVIDERS = [
 RM.AI_TASKS = [['parse', 'Suchanfrage verstehen', 'Understand a search query'], ['match', 'Passung und Brief', 'Matching and brief'], ['draft', 'E-Mail-Entwurf', 'Email draft'], ['classify', 'Antworten einordnen', 'Classify replies']];
 /* themes: id, mode, [de, en], preview colours (bg, panel, accent) */
 RM.THEMES = [
-  ['light', 'light', 'Hell (Standard)', 'Light (default)', '#f6f7f9', '#ffffff', '#1f6feb'],
-  ['paper', 'light', 'Papier', 'Paper', '#f7f2e7', '#fffdf7', '#9a5b13'],
-  ['mint', 'light', 'Minze', 'Mint', '#eef6f2', '#ffffff', '#0f8a6a'],
+  ['light', 'light', 'Hell (Standard)', 'Light (default)', '#f6f7f9', '#ffffff', '#1a64d6'],
+  ['paper', 'light', 'Papier', 'Paper', '#f7f2e7', '#fffdf7', '#8a5010'],
+  ['mint', 'light', 'Minze', 'Mint', '#eef6f2', '#ffffff', '#0a7056'],
   ['sky', 'light', 'Himmel', 'Sky', '#edf3fb', '#ffffff', '#2f5fd0'],
   ['dark', 'dark', 'Dunkel (Standard)', 'Dark (default)', '#0f1217', '#171b22', '#5b9cff'],
   ['midnight', 'dark', 'Mitternacht', 'Midnight', '#0a0f1f', '#111a30', '#7aa2ff'],

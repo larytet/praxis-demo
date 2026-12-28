@@ -77,7 +77,7 @@
   var KEEP = { ok: 10000, info: 10000, warn: 15000, bad: 15000 };
   RM.toast = function (tone, msg, a) {
     var box = document.getElementById('toasts'); if (!box) return;
-    var el = document.createElement('div'); el.className = 'toast ' + (tone || '');
+    var el = document.createElement('div'); el.className = 'toast ' + (tone || '') + (a && a.view ? ' go' : '');
     if (tone === 'bad' || tone === 'warn') el.setAttribute('role', 'alert');
     var txt = document.createElement('span'); txt.className = 'tmsg'; txt.textContent = msg; el.appendChild(txt);
     var x = document.createElement('button'); x.type = 'button'; x.className = 'tclose'; x.setAttribute('aria-label', L('Meldung schließen', 'Close message')); x.textContent = '×'; el.appendChild(x);
@@ -91,7 +91,20 @@
     go();
   };
 
-  var ar = RM.afterRender; RM.afterRender = function () { if (ar) ar(); fixTabs(); title(); };
+  /* wide tables scroll inside their own area, so the page never scrolls sideways at 400 % zoom (UI-14); keyboard-scrollable when needed */
+  var wrapTables = function () {
+    document.querySelectorAll('#main table').forEach(function (t) {
+      var p = t.parentElement; if (!p || p.classList.contains('tscroll')) return;
+      var w = document.createElement('div'); w.className = 'tscroll'; p.insertBefore(w, t); w.appendChild(t);
+    });
+    document.querySelectorAll('#main .tscroll').forEach(function (w) {
+      var wide = w.scrollWidth > w.clientWidth + 1;
+      if (wide) { w.setAttribute('tabindex', '0'); w.setAttribute('role', 'region'); var cap = w.closest('.card'), hd = cap && cap.querySelector('h2,h3'); w.setAttribute('aria-label', (hd ? hd.textContent.trim() + ' – ' : '') + L('Tabelle, seitlich scrollbar', 'table, scrolls sideways')); }
+      else { w.removeAttribute('tabindex'); w.removeAttribute('role'); w.removeAttribute('aria-label'); }
+    });
+  };
+  window.addEventListener('resize', function () { if (RM.S) wrapTables(); });
+  var ar = RM.afterRender; RM.afterRender = function () { if (ar) ar(); wrapTables(); fixTabs(); title(); };
   var rr = RM.render; RM.render = function () { var r = rr.apply(this, arguments); title(); return r; };   // the sign-in page draws without afterRender
   if (RM.S) { fixTabs(); title(); }
 })();

@@ -1839,11 +1839,42 @@ a hire costs. The mock simulates everything (view "Ads").
     it opens; Esc closes it (UI-10) and gives the focus back to its button.
   - Messages are announced (a live region; errors and warnings as alerts),
     stay 10 s (warnings and errors 15 s), pause while they have the
-    keyboard focus, and have a close button of 24 px. The × on a search filter
+    keyboard focus, and have a close button of 24 px. They never block
+    what lies under them: clicks pass through, except on the × and on a
+    message that opens a page. The × on a search filter
     is at least 24 px.
   - Tests: UIA-2 (names of symbol buttons), UIA-3 (each point above),
     UIA-4 (sign in, Replies, filter, correct, accept, undo, discard a
     draft, change a setting, by keyboard only).
+- UI-14 **Colour theme, high contrast, zoom.** [added, 28 Dec 2026]
+  (`app/theme.js`, loaded in the page head, so no flash of the wrong theme)
+  - Settings, Farbschema: "Hell oder dunkel" Automatic / Light / Dark and
+    "Hoher Kontrast" Automatic / On / Off, saved per browser. Automatic
+    light/dark follows the computer or browser (prefers-color-scheme) live,
+    without a reload, with the chosen light and the chosen dark theme.
+    The header button and picking a theme of the other mode are own
+    choices. A stored "light" from before counts as not chosen (Automatic);
+    another stored theme is kept as the own choice. The sign-in page
+    follows too.
+  - Automatic high contrast follows prefers-contrast: more and Windows
+    forced colours. High contrast: black or white page, strong text and
+    borders, a thick focus frame, links underlined, the current page and
+    tab marked by more than colour; logo, the G and the warning mark stay
+    visible (logo and G on a white plate in dark high contrast and in
+    forced colours, where the system's colours are kept and borders mark
+    the shapes).
+  - Text contrast at least 4.5:1 (3:1 for large text) on every page and
+    tab in all 8 themes and in high contrast: light accent #1a64d6 (was
+    #1f6feb, 4.03 on its pale background), light green #147536 (was
+    #17803d, 4.41), paper accent #8a5010, mint accent #0a7056, a darker
+    highlight in dark themes, styled page tabs (they had the browser's
+    grey in dark themes), the text on the ad timeline bars.
+  - Zoom 200 % and 400 % of a 1280 px window (640 and 320 CSS px): no
+    sideways page scroll and nothing outside the window; wide tables
+    scroll inside their own area (keyboard-scrollable, named), rows of
+    the person list wrap. The Replies row wraps with all its buttons.
+  - Tests: UIA-5 (contrast, axe), UIA-6 (Automatic, own choices, old
+    "light", high contrast, no flash), UIA-7 (zoom).
 - UI-9 **What's new.** [added, 27 Dec 2026] The side panel's tab "Neu" lists
   the changes for users, newest first: a date, one or two plain sentences in
   German and English, and a link that opens the page with the feature. The

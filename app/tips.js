@@ -3,7 +3,7 @@
 var A = { /* data-a actions */
   nav:['Wechselt die Ansicht. Das graue Wort rechts zeigt die Tiefe im Mock.', 'Switches the view. The grey word on the right shows how deep the mock goes there.'],
   lang:['Sprache der Oberfläche und der Beispieldaten.', 'Language of the interface and of the sample data.'],
-  theme:['Wechselt zum hellen oder dunklen Farbschema; das Zeichen zeigt, wohin (Sonne: hell, Mond: dunkel).', 'Switches to the light or dark theme; the icon shows where to (sun: light, moon: dark).'],
+  theme:['Wechselt zum hellen oder dunklen Farbschema; das Zeichen zeigt, wohin (Sonne: hell, Mond: dunkel). Danach folgt die Seite nicht mehr automatisch dem Computer; „Automatisch“ steht unter Einstellungen, Farbschema.', 'Switches to the light or dark theme; the icon shows where to (sun: light, moon: dark). After that the page no longer follows your computer; "Automatic" is under Settings, Theme.'],
   guide:['Führt in 12 Schritten durch die echten Seiten, in der Reihenfolge der täglichen Arbeit. Ändert nichts und sendet nichts.', 'Walks through the real pages in 12 steps, in the order of daily work. Changes nothing and sends nothing.'],
   toggleSide:['Show me: blendet das Seitenfeld ein oder aus (Neu, Show me, Innenleben). Der Punkt zeigt Neues, das du noch nicht gesehen hast.', "Show me: shows or hides the side panel (What\'s new, Show me, Inner works). The dot means news you have not seen yet."],
   sideTab:['Wechselt den Bereich des Seitenfelds.', 'Switches the section of the side panel.'],

@@ -2,20 +2,8 @@
 // Made-up data only. axe-core plus our own stricter checks (a placeholder alone is not a name).
 import { test, expect, Page, APIRequestContext } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { OWNER, reset, call, mkCandidate, mkPosition, sendFirst, aiOn } from '../backend/helpers';
-
-export const VIEWS = ['overview', 'search', 'roles', 'contact', 'replies', 'pipeline', 'decisions', 'metrics', 'usage', 'contracts', 'ads', 'settings'];
-
-export async function seed(request: APIRequestContext) {
-  await reset(request); await aiOn(request);
-  const p = await mkPosition(request); const c = await mkCandidate(request, { name: 'Testperson Zugang' }); await sendFirst(request, c, p);
-  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als MFA in Neuss.', from_name: 'Testbewerberin Zugang', from_email: 'zugang@mail.example', from_mobile: '0171 5550190' });
-}
-export async function signIn(page: Page, lang = 'de') {
-  await page.addInitScript((t) => { localStorage.setItem('praxis.token', t as string); }, OWNER);
-  await page.goto('/app/'); await expect(page.locator('nav.nav')).toBeVisible();
-  await page.locator(`[data-a="lang"][data-l="${lang}"]`).click(); await page.waitForLoadState('networkidle');
-}
+import { OWNER, reset, call, aiOn } from '../backend/helpers';
+import { VIEWS, seed, signIn, walk } from './a11yhelp';
 
 // every visible field needs a name from a label, aria-label or aria-labelledby; a placeholder or a tooltip alone is not enough
 const unnamedFields = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll('input, select, textarea')).filter((el: any) => {
@@ -31,23 +19,6 @@ async function scanNames(page: Page, where: string, out: Set<string>) {
   for (const f of await unnamedFields(page)) out.add(`${where}: field without a name: ${f}`);
   const r = await new AxeBuilder({ page }).withRules(NAME_RULES).analyze();
   for (const v of r.violations) for (const n of v.nodes) out.add(`${where}: ${v.id} ${n.html.slice(0, 120)}`);
-}
-
-// opens what a person can open on the current page: sub tabs, collapsed sections, menus and popups, the forms on a row
-export async function walk(page: Page, where: string, visit: (w: string) => Promise<void>) {
-  await visit(where);
-  const tabs = await page.locator('[data-a="vtab"]').count();
-  for (let i = 0; i < tabs; i++) { const t = page.locator('[data-a="vtab"]').nth(i); if (await t.isVisible()) { await t.click(); await page.waitForLoadState('networkidle'); await visit(`${where}/tab${i}`); } }
-  await page.evaluate(() => document.querySelectorAll('main details').forEach((d) => ((d as HTMLDetailsElement).open = true))); await visit(`${where}/details`);
-  const n = Math.min(await page.locator('main [aria-expanded="false"]:visible').count(), 12);
-  for (let i = 0; i < n; i++) {
-    const e = page.locator('main [aria-expanded="false"]:visible').nth(i); if (!(await e.count())) break;
-    await e.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(150); await visit(`${where}/open${i}`); await page.keyboard.press('Escape');
-  }
-  for (const a of ['bAppEdit', 'bCmtEdit', 'bSmartGo', 'bAppWa']) {
-    const b = page.locator(`main [data-a="${a}"]:visible`).first();
-    if (await b.count()) { await b.click().catch(() => {}); await page.waitForTimeout(300); await visit(`${where}/${a}`); await page.keyboard.press('Escape'); }
-  }
 }
 
 test('UIA-1 every text field, list, date field and control has a name on every page, with panels, menus and forms open, in German and English; a placeholder alone does not count (fix 19) @p1', async ({ page, request }) => {
@@ -235,4 +206,117 @@ test('UIA-4 the main steps by keyboard only: sign in, open Replies, filter, corr
   const ai = page.locator('#ai-on'); await arrowToTab(page, () => ai);
   await expect(ai).toBeChecked(); await tabTo(page, ai); await page.keyboard.press('Space');
   await expect.poll(async () => (await call(request, 'GET', '/api/ai')).json.on).toBe(false);
+});
+
+// every page and page tab, in one theme: what axe's colour-contrast rule finds
+async function contrastProblems(page: Page, where: string, out: Set<string>) {
+  for (const v of VIEWS) {
+    await page.locator(`nav [data-v="${v}"]`).click(); await page.waitForLoadState('networkidle');
+    const tabs = await page.locator('#main .vtabs [role="tab"]').count();
+    for (let i = 0; i < Math.max(tabs, 1); i++) {
+      if (tabs) { await page.locator('#main .vtabs [role="tab"]').nth(i).click(); await page.waitForLoadState('networkidle'); }
+      const r = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+      for (const vi of r.violations) for (const n of vi.nodes) { const d: any = (n.any[0] || {}).data || {}; out.add(`${where}: ${d.fgColor} on ${d.bgColor} = ${d.contrastRatio} (${v}${tabs ? '/' + i : ''} ${n.target.join(' ').slice(0, 60)})`); }
+    }
+  }
+}
+
+test('UIA-5 text contrast at least 4.5:1 (3:1 for large text) on every page and tab in all 8 themes and in high contrast light and dark (fix 20) @p1', async ({ page, request }) => {
+  test.setTimeout(1200000);
+  await seed(request); await signIn(page, 'de');
+  const themes: string[] = await page.evaluate(() => (window as any).RM.THEMES.map((t: any) => t[0]));
+  const out = new Set<string>();
+  for (const th of themes) { await page.evaluate((x) => { const R = (window as any).RM; R.S.contrast = 'off'; R.S.theme = x; R.render(); }, th); await contrastProblems(page, th, out); }
+  for (const th of ['light', 'dark']) { await page.evaluate((x) => { const R = (window as any).RM; R.S.contrast = 'on'; R.S.theme = x; R.render(); }, th); await expect(page.locator('html')).toHaveAttribute('data-hc', ''); await contrastProblems(page, 'high contrast ' + th, out); }
+  expect([...out]).toEqual([]);
+});
+
+test('UIA-6 light/dark Automatic follows the browser live, the header button and a picked theme are own choices, an old stored "light" counts as not chosen, other stored themes stay; high contrast Automatic/On/Off; the sign-in page follows without a flash (fix 20) @p1', async ({ page, request }) => {
+  test.setTimeout(180000);
+  await seed(request);
+  const KEY = 'rm.app.state.v1';
+  // the theme at the moment the page's own scripts start drawing (before RM.init): no flash of the wrong theme
+  await page.addInitScript(() => { document.addEventListener('readystatechange', () => { if (document.readyState === 'interactive') (window as any).__early = document.documentElement.dataset.theme; }); });
+  const early = () => page.evaluate(() => (window as any).__early);
+  const theme = () => page.locator('html').getAttribute('data-theme');
+  // sign-in page, nothing stored: follows the browser
+  await page.emulateMedia({ colorScheme: 'dark' }); await page.goto('/app/'); await expect(page.locator('#btoken')).toBeVisible();
+  expect(await early()).toBe('dark'); expect(await theme()).toBe('dark');
+  await page.emulateMedia({ colorScheme: 'light' }); await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');   // live, no reload
+  // an old stored 'light' (the old default) counts as not chosen: Automatic
+  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k) || '{}'); s.theme = 'light'; delete s.themePref; delete s.contrast; localStorage.setItem(k, JSON.stringify(s)); }, KEY);
+  await page.emulateMedia({ colorScheme: 'dark' }); await page.reload(); await expect(page.locator('#btoken')).toBeVisible();
+  expect(await early()).toBe('dark'); expect(await theme()).toBe('dark');
+  // another stored theme is kept
+  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k) || '{}'); s.theme = 'paper'; s.themeLight = 'light'; delete s.themePref; localStorage.setItem(k, JSON.stringify(s)); }, KEY);
+  await page.reload(); await expect(page.locator('#btoken')).toBeVisible(); expect(await early()).toBe('paper'); expect(await theme()).toBe('paper');
+  // signed in: the setting, in German; Automatic again; the chosen dark theme is used in dark
+  await page.evaluate(() => localStorage.setItem('praxis.token', 'owner-token')); await page.reload(); await expect(page.locator('nav.nav')).toBeVisible();
+  await page.locator('[data-a="lang"][data-l="de"]').click();
+  await page.goto('/app/#/settings'); await page.reload(); await expect(page.locator('nav.nav')).toBeVisible();
+  const pref = (v: string) => page.locator(`input[data-c="themePref"][value="${v}"]`);
+  const ctr = (v: string) => page.locator(`input[data-c="contrast"][value="${v}"]`);
+  if (!(await pref('auto').isVisible())) { for (const t of await page.locator('#main .vtabs [role="tab"]').all()) { await t.click(); if (await pref('auto').isVisible()) break; } }
+  await expect(page.locator('fieldset.optset legend', { hasText: 'Hell oder dunkel' })).toBeVisible(); await expect(page.locator('fieldset.optset legend', { hasText: 'Hoher Kontrast' })).toBeVisible();
+  await expect(pref('light')).toBeChecked();
+  await pref('auto').check(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.locator('[data-a="setTheme"][data-id="midnight"]').click(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight'); await expect(pref('auto')).toBeChecked();   // the dark one on screen: still Automatic
+  await page.emulateMedia({ colorScheme: 'light' }); await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper');
+  await page.emulateMedia({ colorScheme: 'dark' }); await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight');
+  // the header button is an own choice: the browser no longer decides
+  await page.locator('header [data-a="theme"]').click(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper'); await expect(pref('light')).toBeChecked();
+  await page.emulateMedia({ colorScheme: 'light' }); await page.emulateMedia({ colorScheme: 'dark' }); await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper');
+  await page.reload(); await expect(page.locator('nav.nav')).toBeVisible(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper');   // kept in this browser
+  // high contrast: Automatic follows forced colours, On and Off are own choices, kept
+  await expect(ctr('auto')).toBeChecked(); await expect(page.locator('html')).not.toHaveAttribute('data-hc', '');
+  await page.emulateMedia({ forcedColors: 'active' }); await expect(page.locator('html')).toHaveAttribute('data-hc', '');
+  await page.emulateMedia({ forcedColors: 'none' }); await expect(page.locator('html')).not.toHaveAttribute('data-hc', '');
+  await ctr('on').check(); await expect(page.locator('html')).toHaveAttribute('data-hc', '');
+  const panel = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--line').trim()); expect(panel).toBe('#000');   // clear borders
+  await page.reload(); await expect(page.locator('nav.nav')).toBeVisible(); await expect(page.locator('html')).toHaveAttribute('data-hc', '');
+  expect(await early()).toBe('paper');
+  await ctr('off').check(); await page.emulateMedia({ forcedColors: 'active' }); await expect(page.locator('html')).not.toHaveAttribute('data-hc', '');
+  await page.emulateMedia({ forcedColors: 'none' });
+  // in high contrast the logo, the G and the warning mark stay visible
+  await ctr('on').check(); await page.locator('nav [data-v="replies"]').click(); await page.waitForLoadState('networkidle');
+  for (const sel of ['#applications .missmark svg', '#applications .gsearch svg']) { const b = await page.locator(sel).first().boundingBox(); expect(b && b.width > 8 && b.height > 8, sel).toBe(true); }
+  const mm = await page.locator('#applications .missmark').first().evaluate((el) => getComputedStyle(el).color); expect(mm).toBe('rgb(0, 0, 0)');
+});
+
+// a page is usable at 200 % and 400 % zoom of a 1280 px window (640 and 320 CSS px): no sideways page scroll, nothing outside the
+// window, except wide tables inside their own scroll area
+const overflow = (page: Page) => page.evaluate(() => {
+  const W = document.documentElement.clientWidth, bad: string[] = [];
+  if (document.documentElement.scrollWidth > W + 1) bad.push(`page scrolls sideways: ${document.documentElement.scrollWidth} > ${W}`);
+  const LAYOUT = (n: Element) => n.id === 'main' || n.id === 'app' || n.classList.contains('body') || n.classList.contains('app');   // the page's own frames do not count as a table's scroll area
+  for (const n of Array.from(document.querySelectorAll('#main, #app, .body')) as HTMLElement[]) if (n.scrollWidth > n.clientWidth + 1) bad.push(`${n.id || n.className} scrolls sideways: ${n.scrollWidth} > ${n.clientWidth}`);
+  const scrolls = (el: Element | null) => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (LAYOUT(n)) return false; const o = getComputedStyle(n).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; };
+  for (const el of Array.from(document.querySelectorAll('#app *'))) {
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+    const cs = getComputedStyle(el); if (cs.position === 'fixed' || cs.visibility === 'hidden') continue;
+    const box = (el.closest('#main') || document.documentElement).getBoundingClientRect(), R = Math.min(W, box.right);
+    if ((r.right > R + 1 || r.left < -1) && !scrolls(el.parentElement) && !el.closest('.sr,.skip,[aria-hidden="true"]')) bad.push(`${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}.${(el.className || '').toString().split(' ')[0]} ${Math.round(r.left)}..${Math.round(r.right)} > ${Math.round(R)}`);
+  }
+  return bad.slice(0, 8);
+});
+
+test('UIA-7 zoom: every page and tab at 200 % and 400 % (640 and 320 CSS px wide) has no sideways page scroll and nothing outside the window, except wide tables in their own scroll area; the Replies row with all its buttons (fix 20) @p1', async ({ page, request }) => {
+  test.setTimeout(900000);
+  await seed(request);
+  await call(request, 'POST', '/api/applications/inbound', { text: 'Ich bewerbe mich als Ärztin.', from_name: 'Testbewerberin Mitsehrlangemnachnamen-Doppelname', from_email: 'eine.sehr.lange.adresse.zum.testen@mail.example' });
+  await signIn(page, 'de');
+  const out = new Set<string>();
+  for (const [w, h] of [[640, 400], [320, 256]]) {
+    await page.setViewportSize({ width: w, height: h });
+    if (await page.locator('#sidepanel').isVisible()) { await page.locator('header [data-a="toggleSide"]').click(); await expect(page.locator('#sidepanel')).toHaveCount(0); }   // on a narrow window the side panel lies over the page; a person closes it first
+    for (const v of VIEWS) {
+      await page.locator(`nav [data-v="${v}"]`).click(); await page.waitForLoadState('networkidle');
+      const tabs = await page.locator('#main .vtabs [role="tab"]').count();
+      for (let i = 0; i < Math.max(tabs, 1); i++) {
+        if (tabs) { await page.locator('#main .vtabs [role="tab"]').nth(i).click(); await page.waitForLoadState('networkidle'); }
+        for (const b of await overflow(page)) out.add(`${w}px ${v}${tabs ? '/' + i : ''}: ${b}`);
+      }
+    }
+  }
+  expect([...out]).toEqual([]);
 });
