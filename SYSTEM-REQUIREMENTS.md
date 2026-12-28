@@ -1183,6 +1183,13 @@ more frequent than outbound search. It is not confirmed with the owner.
   Tooltip "Bei Google suchen" / "Search in Google", plus that the name, email
   and phone go to Google. The link on the name keeps its own, narrower search.
   Our server never sees the search, so no contact data reaches our logs.
+- INB-24 **A narrow Details column.** [added, 28 Dec 2026] On Replies the
+  column "Angaben" / "Details" is at most 24em wide (about 340 px) on screens
+  wider than 700 px; the space it does not take goes to the other columns.
+  Long text wraps over several lines, also a long link or email address with
+  no space. Nothing is cut with "…" and nothing scrolls inside the cell; the
+  excerpt of the message stays its first 160 characters. Below 700 px the
+  columns stack under the name, as before.
 - INB-23 **One mark for missing information.** [added, 27 Dec 2026] Instead
   of the tag "Fehlt: …" a small warning mark (an inline triangle with "!",
   so not by colour alone) beside the applicant's name, one per row however

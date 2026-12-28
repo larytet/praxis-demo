@@ -1761,3 +1761,31 @@ test('APP-67 one warning mark beside the name for missing information (INB-23): 
   expect(await page.evaluate(() => (window as any).RM.BE.missItems({ missing: ['Lebenslauf', 'Röntgenschein'], from_name: 'X', from_email: 'x@mail.example' }))).toEqual(['CV', 'Röntgenschein']);
   expect(((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === doc).missing).toEqual(['Lebenslauf', 'Approbation']);   // stored in German
 });
+
+test('APP-68 Replies: the Details column has a width limit and long text wraps over several lines, also a long link or address; nothing is cut or overlaps; the decision buttons stay in view at 1366 and 1920 px (INB-24) @p1', async ({ page, request }) => {
+  await reset(request);
+  const long = 'Bewerbung als Medizinische Fachangestellte mit Erfahrung in Abrechnung und Labor (m/w/d). Qualifikation: qualified. Anzeige: [Bild] Assistent - 29.07.2026. (Quelle bei Testportal https://bewerbung.example/stellen/mfa-abrechnung-und-labor-vollzeit-teilzeit-0123456789 oder langeadresse.ohne.leerzeichen@mail.example)';
+  const r = await call(request, 'POST', '/api/applications/inbound', { text: long, from_name: 'Testperson Breite', from_email: 'breite@mail.example' });
+  for (const [w, hgt] of [[1366, 800], [1920, 1080]]) {
+    await page.setViewportSize({ width: w, height: hgt });
+    await open(page); await go(page, 'replies');
+    const row = page.locator(`#applications tr[data-app="${r.json.id}"]`);
+    await expect(row).toBeVisible();
+    const m = await row.evaluate((tr) => {
+      const tds = [...tr.children] as HTMLElement[], det = tds[4], dec = tds[5], tab = tr.closest('table')!;
+      const excerpt = [...det.querySelectorAll('div')].pop() as HTMLElement, lh = parseFloat(getComputedStyle(excerpt).lineHeight) || 18;
+      const over = [det, ...det.querySelectorAll('*')].filter((e) => (e as HTMLElement).scrollWidth > (e as HTMLElement).clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible').length;
+      const r = (e: Element) => e.getBoundingClientRect();
+      return { det: Math.round(r(det).width), lines: Math.round(r(excerpt).height / lh), spill: [...det.querySelectorAll('*')].some((e) => r(e).right > r(det).right + 1),
+        over, decRight: Math.round(r(dec).right), view: document.documentElement.clientWidth, sideScroll: document.documentElement.scrollWidth > document.documentElement.clientWidth || tab.parentElement!.scrollWidth > tab.parentElement!.clientWidth + 1,
+        text: excerpt.textContent };
+    });
+    console.log(`APP-68 ${w}px: Details ${m.det} px, ${m.lines} lines, decision column ends at ${m.decRight} of ${m.view} px`);
+    expect(m.det, `Details column at ${w}px`).toBeLessThanOrEqual(400);
+    expect(m.lines).toBeGreaterThan(1);
+    expect(m.spill, 'nothing sticks out of the cell').toBe(false);
+    expect(m.over, 'no scrolling or cut inside the cell').toBe(0);
+    expect(m.sideScroll, 'no sideways scrolling').toBe(false);
+    expect(m.text).toBe(long.slice(0, 160));   // the excerpt as before: its first 160 characters, not cut further
+  }
+});
