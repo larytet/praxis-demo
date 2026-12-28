@@ -730,7 +730,11 @@ BE.appsCard = function () {
     '<textarea id="ba-text" aria-label="' + h(L('Text der Bewerbung', 'Text of the application')) + '" rows="5" style="width:100%" placeholder="' + h(L('Text der Bewerbung', 'Text of the application')) + '"></textarea><button class="btn sm" data-a="bAppAdd">' + L('Lesen lassen', 'Have it read') + '</button></details></div>';
 };
 var rp0 = RM.V.replies;
-RM.V.replies = function () { var out = rp0.apply(this, arguments); return BE.token && BE.data ? BE.appsCard() + out : out; };
+RM.V.replies = function () {
+  var out = rp0.apply(this, arguments); if (!BE.token || !BE.data) return out;
+  var m = /^<h1 class="sr"[^>]*>[^<]*<\/h1>/.exec(out);   // INB-26: the hidden page heading stays first
+  return m ? m[0] + BE.appsCard() + out.slice(m[0].length) : BE.appsCard() + out;
+};
 var appsRefresh = function (p, msg) { return p.then(function (r) { if (msg) RM.toast(r && r.ok === false ? 'bad' : 'ok', typeof msg === 'function' ? msg(r) : msg); BE.apps = null; BE.appsGone = null; BE.appsAcc = null; return BE.sync(true); }).catch(function (e) { RM.toast('bad', e.message); }); };
 RM.ACT.bAppAdd = function () {
   var t = val('ba-text'); if (!t) return RM.toast('warn', L('Bitte Text einfügen', 'Please paste the text'));

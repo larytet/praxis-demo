@@ -99,7 +99,7 @@ test('APP-7 low-confidence reply waits for a person; the person confirms the cla
   expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('sent');       // not acted on automatically
   await page.locator('#replylist select').selectOption('interested'); await page.locator('[data-a="bClassify"]').click();
   await expect(toast(page)).toContainText(/Class saved/);
-  await expect(page.locator('#replylist')).not.toContainText('Reply Test');
+  await expect(page.locator('#replylist')).toHaveCount(0);                                       // the last open reply: the block goes (INB-26)
   expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('interested');
   expect((await call(request, 'GET', '/api/decisions')).json.some((d: any) => d.kind === 'classify' && d.outcome === 'edited')).toBe(true);
 });
@@ -1960,4 +1960,26 @@ test('APP-70 message templates (SET-22): own Settings tab, the old address leads
   await expect(page.locator('[data-a="vtab"][data-k="set-tpl"]')).toHaveText(/Templates/);
   await expect(page.locator('[data-a="bTplPick"][data-id="r:docs"]')).toHaveText('Documents missing');
   await expect(page.locator('#tpl-ai h3')).toHaveText('Turn message into template');
+});
+
+test('APP-71 the "Replies" review block (INB-26): hidden while no reply waits, one hidden h1 keeps the page title; shown at once when a logged reply waits, can be confirmed, hidden again after the last one; "All replies" and "Log a reply" always there; English @p1', async ({ page, request }) => {
+  const c = await mkCandidate(request, { name: 'Reply Hide' }); await sendFirst(request, c.id, await mkPosition(request));
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  const h1 = page.locator('#main h1'), review = page.locator('#replylist'), note = page.locator('#main .note', { hasText: 'Antworten kommen per E-Mail' });
+  const hiddenState = async (lang: 'de' | 'en') => {
+    await expect(review).toHaveCount(0); await expect(note).toHaveCount(0);
+    await expect(h1).toHaveCount(1); await expect(h1).toHaveClass('sr'); await expect(h1).toHaveText(lang === 'de' ? 'Antworten' : 'Replies');
+    expect(await page.evaluate(() => document.querySelector('#main')!.querySelector('h1,h2,.card') === document.querySelector('#main h1'))).toBe(true);   // first on the page
+    await expect(page.locator('#replydone h2')).toContainText(lang === 'de' ? 'Alle Antworten' : 'All replies');
+    await expect(page.locator('#br-t')).toBeVisible();
+  };
+  await hiddenState('de');
+  // a reply the engine is unsure about waits: the block appears without a reload
+  await page.locator('#br-c').selectOption({ label: 'Reply Hide' }); await page.locator('#br-t').fill('Hmm, schwer zu sagen.'); await page.locator('[data-a="bReply"]').click();
+  await expect(review).toContainText('Reply Hide'); await expect(note).toHaveCount(1);
+  await expect(h1).toHaveCount(1); await expect(h1).not.toHaveClass('sr'); await expect(h1).toBeVisible();
+  // confirm it: the last open reply, so the block goes again
+  await page.locator('#replylist select').selectOption('interested'); await page.locator('[data-a="bClassify"]').click();
+  await hiddenState('de');
+  await page.locator('[data-a="lang"][data-l="en"]').click(); await hiddenState('en');
 });

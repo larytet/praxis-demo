@@ -1276,6 +1276,17 @@ more frequent than outbound search. It is not confirmed with the owner.
   Tooltip "Bei Google suchen" / "Search in Google", plus that the name, email
   and phone go to Google. The link on the name keeps its own, narrower search.
   Our server never sees the search, so no contact data reaches our logs.
+- INB-26 **The "Replies" block only when a reply waits.** [added, 28 Dec
+  2026] On #/replies the heading "Antworten" / "Replies", its note ("Replies
+  arrive by email (IMAP) and WhatsApp …") and the card "Zu prüfen" / "To
+  review" are shown only while at least one reply waits for a person's
+  confirmation. Otherwise they are not rendered (not removed from the code),
+  and the page keeps one h1 "Antworten" / "Replies", visually hidden, as the
+  first thing on the page; the applications are then at the top. A reply that
+  needs review (from the mail box, WhatsApp or "Log a reply") brings the block
+  back at the next redraw; confirming the last one hides it again. "Alle
+  Antworten" / "All replies" with "Log a reply" always stays. The tour step
+  "Classify replies" points at "All replies" while the block is hidden.
 - INB-25 **Decided in recruiting.ki: a list of its own.** [added, 28 Dec
   2026] "recruiting.ki collects, we decide here." recruiting.ki stays
   read-only: nothing is written there.
