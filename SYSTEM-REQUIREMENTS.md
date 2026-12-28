@@ -911,6 +911,27 @@ the engine suggests switching that rule off.
   link is real and holds no number. The real integration uses the WhatsApp
   Business API for sending, status and replies.
 
+- MSG-9 **Nothing vanishes when a send cannot happen now.** [added, 28 Dec
+  2026] Quiet hours, a daily limit, the AI or provider budget, a mail
+  server or provider that is down, or the kill switch only delay a message:
+  a person's message stays a draft with the reason and can be sent again
+  from the same draft; an automatic one stays scheduled and is tried again
+  15 minutes later. Lasting reasons (do-not-contact, no channel, role not
+  open, first contact done, an unfilled placeholder) still block. A
+  follow-up task whose send failed stays open with its (edited) text. A
+  task or an offer is sent once even after a double click (the second click
+  gets "already being sent"). No reminder goes to a person who replied
+  after our last message (a scheduled one is cancelled), whatever the
+  reply's class. The do-not-contact list covers every record of a person
+  (the suppression list by email and phone), not only the record that
+  opted out.
+- MSG-10 **The opt-out link shows a page.** [added, 28 Dec 2026] Opening
+  the link in a mail shows a short page (German and English) with the
+  button "Keine Nachrichten mehr / Stop messages"; only the button (a POST)
+  puts the person on the do-not-contact list, so a link scanner that opens
+  every link does not. Mail programs' one-click unsubscribe (header
+  List-Unsubscribe-Post, RFC 8058) opts out at once.
+
 ### 5.5 Reply handling [P1]
 - CON-13 **WhatsApp for several businesses (requirements only, not built
   yet).** The product must allow several businesses (for example several
@@ -988,16 +1009,21 @@ more frequent than outbound search. It is not confirmed with the owner.
   spam, other), the profession, specialty, town and languages, proposes an open
   role, and lists missing documents (CV, licence, certificates). Nothing becomes
   a candidate and nothing is sent until a person decides.
-- INB-2 **The model sees no identity.** Name, email, phone numbers and links are
-  removed before the text goes to the model. Age, origin, photo and family status
-  are never read (NFR-9, NFR-15). An unusable model answer falls back to the rules.
+- INB-2 **The model sees no identity when it reads a message.** Name, email,
+  phone numbers and links are removed before the text goes to the model. Age,
+  origin, photo and family status are never read (NFR-9, NFR-15). An unusable
+  model answer falls back to the rules. [changed, 28 Dec 2026] Two exceptions,
+  both only after a person's click on one applicant: the smart Google search
+  (INB-22: name, profession, town) and "Read CV" (INB-31: the whole PDF, with
+  name, address and photo).
 - INB-3 **Accept.** A person accepts: the candidate is created with the lawful
   basis "application" (the person sent the data), the role is assigned, and a thank-you
   with the privacy notice and the list of missing documents is DRAFTED. It is sent only
   when a person approves it. Sending it counts as the information given and does not
   start the follow-up timer.
 - INB-4 **Known people and the do-not-contact list.** A message from a known
-  person joins that person's history (no second record). A message from a person on
+  person joins that person's history (no second record) and waits under
+  "To review" on Replies like any reply [changed, 28 Dec 2026]. A message from a person on
   the do-not-contact list is not stored.
 - INB-5 **Dismiss and retention.** "Not suitable" and "Spam" (and the other
   reasons) only mark the application: state, reason, who and when. Nothing is
@@ -1025,10 +1051,12 @@ more frequent than outbound search. It is not confirmed with the owner.
   decided by a person. The source is shown on the proposal (for example
   "recruiting.ki"). A person known already (same email or mobile number) joins
   that person's history. Built: the recruiting.ki connector (SET-16) and mailbox
-  reading (IMAP): mail from an unknown sender becomes a proposal (subject,
-  text, attachment names); automatic and bulk mail and bounce notices do not;
-  setting `mailbox_applications` turns it off. Planned: a web form. Not built:
-  reading attachments (CVs are only listed by file name).
+  reading (IMAP, INB-29): mail from an unknown sender becomes a proposal
+  (subject, text, attachments listed, INB-30); automatic mail that does not
+  read as an application and bounce notices of unknown addresses go to the
+  list "Automatic emails" (INB-28), never dropped; setting
+  `mailbox_applications` turns it off. Planned: a web form. A CV is read only
+  on a click (INB-31).
 - INB-9 **Applications and the legal basis.** The person sent their data, so the
   basis is the application itself (GDPR Art. 6(1)(b), and section 26 BDSG for
   employment), and the information (Art. 13) goes in the thank-you message. This
@@ -1287,6 +1315,78 @@ more frequent than outbound search. It is not confirmed with the owner.
   back at the next redraw; confirming the last one hides it again. "Alle
   Antworten" / "All replies" with "Log a reply" always stays. The tour step
   "Classify replies" points at "All replies" while the block is hidden.
+- INB-27 **Mail as it really arrives.** [added, 28 Dec 2026] Text parts are
+  decoded with their charset (UTF-8, ISO-8859-1, ISO-8859-15, windows-1252;
+  invalid UTF-8 is read as windows-1252), and so are the sender's name, the
+  subject and file names; a sender line the mail library refuses still gives
+  the address and name, so no mail is lost for it. HTML-only mail becomes
+  text (styles and scripts dropped, entities decoded). The quoted old message
+  ("On … wrote:", also wrapped over two lines, "Am … schrieb …:", an Outlook
+  "Von: … Gesendet: …" block, "-----Original Message-----", lines starting
+  with ">") is kept apart: the rules and the model read only the person's own
+  words, the view folds the quote away ("Quoted earlier message"), and the
+  stored text stays as it came. The rules read the text with white space made
+  one space, so a wrapped "Medizinische / Fachangestellte" is found. For mail,
+  a document counts as there only when a file is really attached: a file
+  named like it (Lebenslauf, CV, Zeugnis, Approbation …), or the word in the
+  text together with an attached PDF, Word file or picture; "Lebenslauf
+  folgt" with nothing attached stays missing. Pasted text keeps the old rule.
+- INB-28 **Automatic emails.** [added, 28 Dec 2026] Mail that is
+  auto-submitted, bulk or list mail (Precedence, List-Unsubscribe, List-Id)
+  or from a no-reply address is never dropped. If it reads as an application
+  (job portals send from noreply; the applicant in Reply-To is used as the
+  contact), it stays in the open list. Everything else, bounce notices for
+  addresses we do not know and mail that could not be read, goes to the
+  collapsed list "Automatische E-Mails / Automatic emails" on Replies: not
+  counted as open, no reminder, kept for the retention period like dismissed
+  applications. "In die offene Liste / To the open list" moves one (audited;
+  nothing is sent).
+- INB-29 **Reading the mailbox reliably.** [added, 28 Dec 2026] Mail is
+  found by UID within UIDVALIDITY, so mail someone opened in Outlook first is
+  read too; on the first connection (or a new UIDVALIDITY) only unread mail of
+  the last 14 days is read, never years of old mail. A mail is stored first
+  and marked as read afterwards; a stop in between leaves it unread and it is
+  read again next time, stored once (its UID, its Message-Id; a reply too). A
+  mail that cannot be read, or is over 40 MB, is listed as such in "Automatic
+  emails" and never stops the others. Without a password no login is tried
+  (no default password outside the test mode). After a failure the worker
+  waits longer each time (a refused login 5, 15, then 60 minutes; other
+  errors 1 to 30 minutes); "Check now" reads at once. Settings, tab
+  "E-Mail-Postfach / Mailbox", shows whether reading is on, the last
+  successful read, the last error in plain words (no password, login
+  refused, server not reachable, no answer in time, secure connection failed,
+  unexpected answer) with since when and the next try, and how many mails
+  could not be read; never the password or the server's own words. One alert
+  when reading starts to fail (or the reason changes), not one per try. A
+  failure of the other timers never stops reading the mailbox.
+- INB-30 **Attachments: listed, opened from the mailbox.** [added, 28 Dec
+  2026] No attachment is stored in the database and no PDF is parsed on our
+  server. Per mail only name, type and size are kept, and what is needed to
+  find the file again in the mailbox (Message-Id, UID, UIDVALIDITY, part
+  number). "Öffnen / Open" fetches the file from the mailbox on the click and
+  passes the bytes through: signed-in users only, as a download
+  (Content-Disposition: attachment, nosniff, no-store), at most 25 MB, a
+  cleaned file name; nothing is written to disk, database or log (the audit
+  names the file's id only). If the mail is no longer in the mailbox, the
+  page says so. Word files and pictures can only be opened.
+- INB-31 **"Read CV" with Claude, only on a click.** [added, 28 Dec 2026] For
+  a PDF of up to 5 MB (and at most 20 pages where the page marks can be
+  counted; password-protected PDFs are refused), the button "Lebenslauf von
+  Claude lesen lassen / Have Claude read the CV" first asks, with the
+  estimated cost, and says that the whole file, with name, address and photo,
+  goes to Claude (Anthropic). One file per click. The PDF goes unparsed as a
+  document block through the AI adapter, with its monthly budget, metering
+  and the rule that the AI must be switched on. The answer is data: the
+  prompt says to ignore instructions inside the CV; HTML, Markdown, contact
+  details and any line about health, family, religion, age, origin or the
+  photo are removed by the app whatever the answer says; the text is at most
+  2,000 characters. Saved is only that text, marked "Von KI gelesen, nicht
+  geprüft / Read by AI, not checked", with who, when and the real cost; it
+  can be deleted, and it goes with the application (retention, erasure).
+  Profession, town and languages read from it are only suggestions a person
+  uses with one click (as a correction, INB-10). Audit without content.
+  Never automatic: not by a rule, the autopilot or a timer.
+
 - INB-25 **Decided in recruiting.ki: a list of its own.** [added, 28 Dec
   2026] "recruiting.ki collects, we decide here." recruiting.ki stays
   read-only: nothing is written there.

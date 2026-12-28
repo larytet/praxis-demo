@@ -1,9 +1,6 @@
 package main
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -106,6 +103,7 @@ func detectLang(text string) string {
 
 // rulesFacts is the fallback when no model is on or its answer is unusable.
 func rulesFacts(text string) inboundFacts {
+	text = ruleText(text) // INB-27: own words only, white space made one space
 	f := inboundFacts{Kind: "other"}
 	fl := fold(text)
 	switch {
@@ -223,30 +221,48 @@ func anyOf(hay string, words []string) bool {
 	return false
 }
 
-func missingItems(f inboundFacts, text, email, mobile string, files []string) []string {
+func missingItems(f inboundFacts, text, email, mobile string, files []string, mailOnly bool) []string {
 	out := []string{}
-	has := func(w string) bool {
-		for _, x := range files {
-			if strings.Contains(fold(x), w) {
-				return true
+	t := fold(ruleText(text))
+	docs := 0 // attachments that can hold a document (PDF, Word, a picture or scan)
+	for _, x := range files {
+		if reDocFile.MatchString(x) {
+			docs++
+		}
+	}
+	has := func(words ...string) bool {
+		for _, w := range words {
+			for _, x := range files {
+				if strings.Contains(fold(x), w) {
+					return true
+				}
 			}
 		}
-		return strings.Contains(fold(text), w)
+		for _, w := range words {
+			if strings.Contains(t, w) {
+				// INB-27: in a mail, a word in the text counts only when a document is really attached ("Lebenslauf anbei" with a
+				// file "Scan_001.pdf"); "Lebenslauf folgt" with nothing attached stays missing
+				return !mailOnly || docs > 0
+			}
+		}
+		return false
 	}
 	if email == "" && mobile == "" {
 		out = append(out, "Kontakt")
 	}
-	if !has("lebenslauf") && !has("cv") && !has("resume") {
+	if !has("lebenslauf", "cv", "resume", "vita") {
 		out = append(out, "Lebenslauf")
 	}
 	if f.Prof == "doctor" && !has("approbation") {
 		out = append(out, "Approbation")
 	}
-	if f.Prof == "mfa" && !has("zeugnis") && !has("ausbildung") {
+	if f.Prof == "mfa" && !has("zeugnis", "ausbildung") {
 		out = append(out, "Zeugnisse")
 	}
 	return out
 }
+
+var reDocFile = regexp.MustCompile(`(?i)\.(pdf|docx?|odt|rtf|jpe?g|png|heic|tiff?)$`)
 
 func (a *App) inboundOr404(id any) Row {
 	r := a.one("SELECT * FROM inbound WHERE id=?", id)
@@ -282,6 +298,10 @@ func (a *App) inboundView(r Row) Row {
 	// INB-22: whether the smart search can act for this row, why not, and its rough cost before the click
 	out["smart_why"], out["smart_est_cents"] = a.smartWhy(out), math.Round(a.smartEst()*100)/100
 	out["rki_decided"] = rkiDecided(r) // INB-25: shown in its own list, left out of the open counts
+	// INB-27: the person's own words and the quoted old message, folded away in the view; the stored text stays as it came
+	own, quoted := splitQuoted(str(out, "text"))
+	out["own_text"], out["quoted"] = own, quoted
+	out["files"] = a.filesOf("inbound_id", num(r, "id")) // INB-30: attachments as listed (name, type, size), never their content
 	return out
 }
 
@@ -470,6 +490,9 @@ func (a *App) inboundTimers() {
 func (a *App) inboundRetention() int {
 	cut := iso(a.clock.Now().AddDate(0, -a.retentionMonths(), 0))
 	a.run("DELETE FROM inbound_fix WHERE inbound_id IN (SELECT id FROM inbound WHERE state='dismissed' AND decided_at<=?)", cut)
+	// INB-28: automatic mail nobody moved to the open list is kept no longer than the retention period either; attachments' list too
+	a.run("DELETE FROM mail_file WHERE inbound_id IN (SELECT id FROM inbound WHERE (state='dismissed' AND decided_at<=?) OR (state='auto' AND created_at<=?))", cut, cut)
+	a.run("UPDATE inbound SET state='dismissed', dismiss_reason='automatic', decided_at=created_at WHERE state='auto' AND created_at<=?", cut)
 	n := int(a.changes("UPDATE inbound SET state='purged', text='', from_name='', from_email='', from_mobile='', subject='', extracted='{}', summary='', comment=NULL, comment_by=NULL, comment_at=NULL, rki_status=NULL, rki_status_type=NULL, rki_status_at=NULL WHERE state='dismissed' AND decided_at<=?", cut))
 	if n > 0 {
 		a.audit("system:retention", "inbound_purged", Row{"count": n})
@@ -519,7 +542,8 @@ func (a *App) ingestInbound(r *Req, body map[string]any, source, ext string) Row
 			}
 		}
 	}
-	facts, viaModel, note := a.modelFacts(r, text, name)
+	own, _ := splitQuoted(text)
+	facts, viaModel, note := a.modelFacts(r, own, name)
 	if !viaModel {
 		facts = rulesFacts(text)
 	}
@@ -534,7 +558,7 @@ func (a *App) ingestInbound(r *Req, body map[string]any, source, ext string) Row
 		prof = rulesFacts(text).Prof
 	}
 	facts.Prof = prof
-	facts.Missing = missingItems(facts, text, email, mobile, files) // a model cannot see the attachments, so this is always computed here
+	facts.Missing = missingItems(facts, text, email, mobile, files, bb(body, "mail_only")) // a model cannot see the attachments, so this is always computed here
 	var role int64
 	reason := ""
 	if facts.Kind == "application" || facts.Kind == "inquiry" {
@@ -550,8 +574,17 @@ func (a *App) ingestInbound(r *Req, body map[string]any, source, ext string) Row
 	if viaModel {
 		ai = 1
 	}
-	id := a.run(`INSERT INTO inbound(source,ext_id,channel,from_name,from_email,from_mobile,subject,text,kind,prof,extracted,summary,missing,suggested_role_id,role_reason,ai,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?)`,
-		srcArg, extArg, ch, name, email, mobile, bs(body, "subject"), text, facts.Kind, prof, string(ex), facts.Summary, string(ms), roleArg, reason, ai, a.clock.ISO())
+	// INB-28: automatic mail stays in the open list when it reads as an application (job portals send from noreply); everything
+	// else automatic goes to the collapsed list "Automatic emails", not counted, and can be moved to the open list
+	state, autoArg := "new", any(nil)
+	if bb(body, "auto") {
+		autoArg = 1
+		if facts.Kind != "application" {
+			state = "auto"
+		}
+	}
+	id := a.run(`INSERT INTO inbound(source,ext_id,channel,from_name,from_email,from_mobile,subject,text,kind,prof,extracted,summary,missing,suggested_role_id,role_reason,ai,state,auto,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		srcArg, extArg, ch, name, email, mobile, bs(body, "subject"), text, facts.Kind, prof, string(ex), facts.Summary, string(ms), roleArg, reason, ai, state, autoArg, a.clock.ISO())
 	out := a.inboundView(a.one("SELECT * FROM inbound WHERE id=?", id))
 	out["model_note"] = note
 	// a message from someone we already know joins that person's history and does not make a second record
@@ -567,50 +600,15 @@ func (a *App) ingestInbound(r *Req, body map[string]any, source, ext string) Row
 			}
 		}
 	}
-	if known != nil {
+	if known != nil && state == "new" {
 		cid := num(known, "id")
 		a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", cid, ch, text, "unknown", 0.0, a.clock.ISO())
+		// review: the message is new for a person: it waits in "To review" on Replies like any reply (it was only an alert before)
+		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", cid, "review_reply", "open", a.clock.ISO())
 		a.run("UPDATE inbound SET state='linked', candidate_id=? WHERE id=?", cid, id)
 		a.alert("inbound_known", "Message from a known person: "+str(known, "name"), cid)
 		out["state"], out["candidate_id"] = "linked", cid
 	}
 	a.audit(who, "inbound_received", Row{"id": id, "kind": facts.Kind, "ai": ai, "source": source})
 	return out
-}
-
-// mailboxApplication hands a message from an unknown sender to the applications inbox (INB-8). Automatic mail is skipped, a message
-// is stored once (its Message-Id), and a failure to read one message never stops the others. Setting mailbox_applications=0 turns it off.
-func (a *App) mailboxApplication(ctx context.Context, m inMail) (stored bool) {
-	if m.from == "" || m.auto || a.settingInt("mailbox_applications", 1) == 0 {
-		return false
-	}
-	defer func() {
-		if rec := recover(); rec != nil {
-			stored = false
-		}
-	}()
-	text := m.plain
-	if text == "" {
-		text = strings.TrimSpace(m.text)
-	}
-	if text == "" && len(m.files) == 0 {
-		return false
-	}
-	if text == "" {
-		text = "(kein Text; Anhang: " + strings.Join(m.files, ", ") + ")"
-	}
-	if len(text) > 20000 {
-		text = text[:20000]
-	}
-	files := make([]any, len(m.files))
-	for i, f := range m.files {
-		files[i] = f
-	}
-	ext := m.msgID
-	if ext == "" {
-		sum := sha256.Sum256([]byte(m.from + "\n" + m.subject + "\n" + text))
-		ext = "h-" + hex.EncodeToString(sum[:8])
-	}
-	out := a.ingestInbound(&Req{Ctx: ctx, Body: map[string]any{}}, map[string]any{"text": text, "channel": "email", "subject": m.subject, "from_email": m.from, "from_name": m.name, "attachments": files}, "mailbox", ext)
-	return out["id"] != nil && out["duplicate"] == nil
 }

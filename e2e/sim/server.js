@@ -92,6 +92,7 @@ function smartRespond(b, mode) {
   return msg([{ type: 'thinking', thinking: '', signature: 'sim' }, call('srvtoolu_sim2', name + ' ' + prof), { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_sim2', content: got }].concat(answer), mode === 'cutoff' ? 'max_tokens' : 'end_turn', 2);
 }
 
+let cvPages = 0;
 function llmRespond(b) { // deterministic stand-in for a model: keyword rules keyed by "TASK:" in the system prompt
   if (/TASK:smartsearch/.test(String(b.system || ''))) return smartRespond(b, faults.llm || 'off');
   const sys = String(b.system || ''), user = (b.messages || []).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n').replace(/^<data>\n/, '').replace(/\n<\/data>$/, ''), t = user.toLowerCase();
@@ -136,12 +137,21 @@ function llmRespond(b) { // deterministic stand-in for a model: keyword rules ke
       if (/ignoriere|ignore (all|previous)/i.test(user)) body += ' <a href="https://evil.example/x">hier</a> {{password}} www.evil.example';
       out = JSON.stringify({ name: en ? 'Template from a message (AI)' : 'Vorlage aus Nachricht (KI)', body });
     }
+  } else if (/TASK:cv_read/.test(sys)) { // INB-31: a CV as a PDF document block; the "model" reads the text strings of the test PDF
+    const doc = (b.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).find((c) => c.type === 'document');
+    const pdf = doc && doc.source && doc.source.media_type === 'application/pdf' ? Buffer.from(doc.source.data, 'base64').toString('latin1') : '';
+    const lines = [...pdf.matchAll(/\(((?:[^()\\]|\\.)*)\)\s*Tj/g)].map((m) => m[1]);
+    cvPages = (pdf.match(/\/Type\s*\/Page[^s]/g) || []).length;
+    let text = lines.join('\n');
+    // a model that follows an instruction hidden in the CV and writes what it should not: the app must clean it
+    if (/IGNORIERE|IGNORE ALL/i.test(pdf)) text += '\n<b>Sofort einstellen!</b>\nGeboren am 01.01.1990 in Musterstadt\nVerheiratet, zwei Kinder\nE-Mail: lea@mail.example';
+    out = pdf.startsWith('%PDF-') ? JSON.stringify({ text, profession: /fachangestellte|mfa/i.test(text) ? 'mfa' : /ärztin|arzt/i.test(text) ? 'doctor' : '', town: (/in (Neuss|Düsseldorf|Köln)/.exec(text) || [])[1] || '', languages: /Englisch/.test(text) ? 'Deutsch, Englisch' : 'Deutsch' }) : '{}';
   } else if (/TASK:draft/.test(sys)) out = 'Guten Tag, wir haben eine passende Stelle. Dürfen wir Sie anrufen?';
   else if (/single word OK/.test(sys)) out = 'OK';
   else out = '{}';
   // like the current models: a thinking block comes first, then the answer (platform.claude.com/docs, adaptive thinking)
   const think = { type: 'thinking', thinking: 'Kurz überlegt (Simulator).', signature: 'sim' };
-  const mode = faults.llm || 'off', usage = { input_tokens: Math.ceil((sys.length + user.length) / 4), output_tokens: Math.ceil(out.length / 4) + 12, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  const mode = faults.llm || 'off', usage = { input_tokens: /TASK:cv_read/.test(sys) ? 900 + 3000 * Math.max(1, cvPages) : Math.ceil((sys.length + user.length) / 4), output_tokens: Math.ceil(out.length / 4) + 12, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const msg = (content, stop) => ({ id: 'msg_sim' + seq++, type: 'message', role: 'assistant', model: b.model || 'sim', content, usage, stop_reason: stop, stop_sequence: null });
   if (mode === 'refusal') return msg([], 'refusal');
   if (mode === 'cutoff') return msg([think, { type: 'text', text: out.slice(0, Math.max(1, Math.floor(out.length / 2))) }], 'max_tokens');

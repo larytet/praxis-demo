@@ -57,7 +57,7 @@ Nothing becomes a `candidate` and nothing is sent before a person accepts.
 | Mailbox polling (IMAP) of the application address (`pollMail`, `mailparse.go`) | built: unknown senders become proposals, known candidates stay replies |
 | Web form | planned |
 
-The model reads only redacted text (no name, address, number or link, NFR-15). Applicant
+The model reads only redacted text (no name, address, number or link, NFR-15) when it reads a message; two exceptions only after a person's click: the smart Google search (INB-22) and "Read CV" (INB-31, the whole PDF). Attachments are never stored; they are fetched from the mailbox on a click (INB-30). Applicant
 data from another system keeps its source on the proposal. Campaign and ad management
 stay with the vendor (spec ADS-13). Meta direct (Marketing, Pages, Lead webhook) would be a
 separate adapter behind `MetaAds` and is not planned before the approvals exist.

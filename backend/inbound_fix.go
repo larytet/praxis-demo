@@ -77,7 +77,14 @@ func (a *App) inboundApply(r Row) Row {
 	var f inboundFacts
 	b, _ := json.Marshal(ex)
 	json.Unmarshal(b, &f)
-	need := missingItems(f, str(r, "text"), str(out, "from_email"), str(out, "from_mobile"), nil)
+	var files []string
+	mailOnly := str(r, "source") == "mailbox"
+	if mailOnly {
+		for _, x := range a.all("SELECT name FROM mail_file WHERE inbound_id=?", num(r, "id")) {
+			files = append(files, str(x, "name"))
+		}
+	}
+	need := missingItems(f, str(r, "text"), str(out, "from_email"), str(out, "from_mobile"), files, mailOnly)
 	keep := []string{}
 	for _, m := range ms {
 		if m == "Lebenslauf" {

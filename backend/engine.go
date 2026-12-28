@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"html"
 	"regexp"
 	"strings"
 	"time"
@@ -38,7 +39,7 @@ func (a *App) canSend(c Row, kind string, auto bool, positionID any) Guard {
 	if auto && a.settingInt("kill", 0) == 1 {
 		return Guard{Reason: "kill_switch"}
 	}
-	if a.exists("SELECT 1 x FROM dnc WHERE candidate_id=?", num(c, "id")) {
+	if a.exists("SELECT 1 x FROM dnc WHERE candidate_id=?", num(c, "id")) || a.suppressed(str(c, "email"), str(c, "mobile")) { // review: a second record too
 		return Guard{Reason: "do_not_contact"}
 	}
 	if ch == "none" {
@@ -95,6 +96,10 @@ func (a *App) hasWaWindow(c Row) bool {
 	return err == nil && a.clock.Now().Sub(t) < 24*time.Hour
 }
 
+// sendLater: reasons that pass (time, limits, a provider or mail server down, the budget); the message is kept (MSG-9)
+var sendLater = map[string]bool{"quiet_hours": true, "daily_limit": true, "provider_error": true, "daily_limit_exceeded": true, "budget_exceeded": true,
+	"metering_failed": true, "kill_switch": true, "not_connected": true, "timeout": true}
+
 type DeliverResult struct {
 	Sent    bool
 	Channel string
@@ -106,6 +111,16 @@ func (a *App) deliver(ctx context.Context, msgID int64, auto bool) DeliverResult
 	c := a.one("SELECT * FROM candidate WHERE id=?", num(m, "candidate_id"))
 	g := a.canSend(c, str(m, "kind"), auto, m["position_id"])
 	block := func(reason, action string) DeliverResult {
+		if sendLater[reason] { // MSG-9: a passing reason loses nothing: a person's message stays a draft that can be sent again,
+			// an automatic one stays scheduled and is tried again later
+			if auto {
+				a.run("UPDATE message SET state='scheduled', block_reason=?, send_after=? WHERE id=?", reason, iso(a.clock.Now().Add(15*time.Minute)), msgID)
+			} else {
+				a.run("UPDATE message SET state='draft', block_reason=? WHERE id=?", reason, msgID)
+			}
+			a.audit("system", action, map[string]any{"message": msgID, "reason": reason, "kept": true})
+			return DeliverResult{Reason: reason}
+		}
 		a.run("UPDATE message SET state='blocked', block_reason=? WHERE id=?", reason, msgID)
 		a.audit("system", action, map[string]any{"message": msgID, "reason": reason})
 		return DeliverResult{Reason: reason}
@@ -132,7 +147,7 @@ func (a *App) deliver(ctx context.Context, msgID int64, auto bool) DeliverResult
 			}
 		}
 		err = a.adapters.smtpSend(ctx, cid, env("MAIL_FROM", "recruiting@praxis.test"), str(c, "email"), subject,
-			str(m, "body")+"\n\n"+stop+": "+optoutLink(c), map[string]string{"List-Unsubscribe": "<" + optoutLink(c) + ">"})
+			str(m, "body")+"\n\n"+stop+": "+optoutLink(c), map[string]string{"List-Unsubscribe": "<" + optoutLink(c) + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"})
 	} else {
 		var res *HTTPResult
 		if a.hasWaWindow(c) {
@@ -297,6 +312,9 @@ func (a *App) tick(ctx context.Context) map[string]int {
 		if a.exists("SELECT 1 x FROM task WHERE candidate_id=? AND kind='follow_up' AND state='open'", id) || a.exists("SELECT 1 x FROM message WHERE candidate_id=? AND state='scheduled'", id) {
 			continue
 		}
+		if a.repliedSince(id) { // MSG-9: a reply waits for a person's look: no reminder to someone who answered
+			continue
+		}
 		rule := a.ruleFor("follow_up", str(c, "prof"))
 		body := a.draft(c, "follow")
 		if (rule != nil && num(rule, "level") >= 4) || a.autopilotTake("follow_up", id) { // automatic, with an undo window before sending
@@ -312,6 +330,10 @@ func (a *App) tick(ctx context.Context) map[string]int {
 		}
 	}
 	for _, m := range a.all("SELECT * FROM message WHERE state='scheduled' AND send_after<=?", iso(now)) {
+		if m["kind"] != "first" && a.repliedSince(num(m, "candidate_id")) { // MSG-9: the person answered meanwhile: no reminder
+			a.run("UPDATE message SET state='cancelled', block_reason='replied' WHERE id=?", num(m, "id"))
+			continue
+		}
 		if r := a.deliver(ctx, num(m, "id"), true); r.Sent {
 			out["sent_scheduled"]++
 		}
@@ -364,30 +386,53 @@ func (a *App) undoAuto(msgID, userID int64) bool {
 
 // ---- replies (5.5)
 func (a *App) ingestReply(ctx context.Context, c Row, text, channel string) (Classification, error) {
+	cls, _, err := a.ingestReplyFull(ctx, c, text, channel, "")
+	return cls, err
+}
+
+// ingestReplyFull: a reply is classified by the person's own words (INB-27: the quoted old message is kept apart in reply.quoted);
+// a mail reply carries its Message-Id and is stored once (INB-29). Returns the reply's id (0 when it was there already).
+func (a *App) ingestReplyFull(ctx context.Context, c Row, text, channel, extID string) (Classification, int64, error) {
 	now := a.clock.Now()
+	own, quoted := splitQuoted(text)
+	var extArg, quotedArg any
+	if extID != "" {
+		extArg = extID
+		if a.exists("SELECT 1 x FROM reply WHERE ext_id=?", extID) {
+			return Classification{}, 0, nil
+		}
+	}
+	if quoted != "" {
+		quotedArg = quoted
+	}
 	var cls Classification
 	if a.llmOn() {
-		cls, _ = a.classifyLLM(ctx, text, now)
+		cls, _ = a.classifyLLM(ctx, own, now)
 	} else {
-		res, err := a.metered(ctx, "llm", fmt.Sprint(num(c, "id")), llmQty(text), func() (any, error) { return classify(text, now), nil })
+		res, err := a.metered(ctx, "llm", fmt.Sprint(num(c, "id")), llmQty(own), func() (any, error) { return classify(own, now), nil })
 		if err != nil {
-			return Classification{}, err
+			return Classification{}, 0, err
 		}
 		cls = res.(Classification)
 	}
 	id := num(c, "id")
-	a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at) VALUES (?,?,?,?,?,?)", id, channel, text, cls.Intent, cls.Confidence, a.clock.ISO())
+	rid := a.run("INSERT INTO reply(candidate_id,channel,text,intent,confidence,created_at,ext_id,quoted) VALUES (?,?,?,?,?,?,?,?)", id, channel, own, cls.Intent, cls.Confidence, a.clock.ISO(), extArg, quotedArg)
 	// A person confirms the class (RSP-5, 4.5). Only an owner-made rule ("classify" for this profession, level 3 or 4) lets a confident class be applied at once.
 	rule := a.ruleFor("classify", str(c, "prof"))
 	trusted := rule != nil && num(rule, "level") >= 3
 	if cls.Confidence < a.settingFloat("min_confidence", 0.6) || (!trusted && !a.autopilotTake("classify", id)) {
 		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", id, "review_reply", "open", a.clock.ISO())
-		return cls, nil
+		return cls, rid, nil
 	}
 	a.auditAuto(rule, trusted, "auto_classified", map[string]any{"candidate": id, "intent": cls.Intent, "confidence": cls.Confidence,
 		"evidence": a.count("SELECT COUNT(*) n FROM decision WHERE kind='classify' AND prof=? AND outcome='accepted'", str(c, "prof"))})
 	a.applyIntent(c, cls.Intent, cls.RemindAt)
-	return cls, nil
+	return cls, rid, nil
+}
+
+// repliedSince: the person answered after our last message (any reply, whatever its class)
+func (a *App) repliedSince(cid int64) bool {
+	return a.exists(`SELECT 1 x FROM reply r WHERE r.candidate_id=? AND r.created_at >= COALESCE((SELECT MAX(sent_at) FROM message m WHERE m.candidate_id=? AND m.state='sent'),'')`, cid, cid)
 }
 
 // applyIntent moves the candidate according to a reply class. Used for confident classifications and for a person's choice.
@@ -447,6 +492,17 @@ func (a *App) classifyByPerson(replyID, userID int64, intent, remindAt string) b
 	return true
 }
 
+// optoutPage: plain HTML, German and English, no script; the form posts to the same address.
+func optoutPage(token string, done bool) *Raw {
+	body := `<p>Möchten Sie keine Nachrichten mehr von uns bekommen? / Do you want to stop receiving messages from us?</p>
+<form method="post" action="/optout/` + html.EscapeString(token) + `"><button type="submit" style="font-size:1.1em;padding:.6em 1.2em">Keine Nachrichten mehr / Stop messages</button></form>`
+	if done {
+		body = `<p><b>Erledigt.</b> Sie bekommen keine Nachrichten mehr von uns.</p><p><b>Done.</b> You will not receive any more messages from us.</p>`
+	}
+	return &Raw{Type: "text/html; charset=utf-8", Inline: true, Private: true, CSP: "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+		Body: `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Abmelden / Unsubscribe</title></head><body style="font-family:sans-serif;max-width:36em;margin:2em auto;padding:0 1em;line-height:1.5">` + body + `</body></html>`}
+}
+
 func (a *App) optOut(token string) bool {
 	c := a.one("SELECT * FROM candidate WHERE optout_token=?", token)
 	if c == nil {
@@ -465,35 +521,6 @@ func (a *App) markDNC(id int64, reason, actor string) {
 	a.run("UPDATE candidate SET state='dnc', due_at=NULL WHERE id=?", id)
 	a.run("UPDATE message SET state='cancelled' WHERE candidate_id=? AND state IN ('draft','scheduled')", id)
 	a.audit(actor, reason, map[string]any{"candidate": id})
-}
-
-func (a *App) pollMail(ctx context.Context) (int, error) {
-	if env("IMAP_HOST", "") == "" {
-		return 0, nil
-	}
-	msgs, err := a.adapters.imapFetchUnseen()
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, m := range msgs {
-		if m.bounce { // the address does not work: the person goes to "verify contact", no reply is invented
-			if a.handleBounce(m.text) {
-				n++
-			}
-			continue
-		}
-		if c := a.one("SELECT * FROM candidate WHERE lower(email)=?", m.from); c != nil {
-			if _, err := a.ingestReply(ctx, c, m.text, "email"); err == nil {
-				n++
-			}
-			continue
-		}
-		if a.mailboxApplication(ctx, m) { // someone we do not know wrote to the practice: a proposal, never a candidate
-			n++
-		}
-	}
-	return n, nil
 }
 
 // editShare is the share of words that changed between the draft and the edited text: 1 - (common words in order) / (words in the longer text).

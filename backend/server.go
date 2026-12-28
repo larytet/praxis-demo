@@ -45,8 +45,9 @@ func (r *Req) Hdr(k string) string {
 // Raw is a handler result that is sent as it is, not as JSON.
 type Raw struct {
 	Type, Name, Body string
-	Inline           bool // shown in the page (an image), not downloaded
-	Private          bool // behind a sign-in: never kept by a shared cache
+	Inline           bool   // shown in the page (an image), not downloaded
+	Private          bool   // behind a sign-in: never kept by a shared cache
+	CSP              string // a page of its own (the opt-out page): shown, with this policy
 }
 
 type opts struct{ public, owner, webhook, selfAuth bool } // selfAuth: a webhook that checks its own signature (not APP_SECRET or WEBHOOK_SECRET)
@@ -355,6 +356,14 @@ func (a *App) routes() []route {
 			a.run("UPDATE task SET state='done' WHERE id=?", num(t, "id"))
 			return ok()
 		}
+		key := fmt.Sprintf("task:%d", num(t, "id"))
+		if !a.claim(key) { // MSG-9: a double click sends once
+			bad(409, "already being sent")
+		}
+		defer a.release(key)
+		if !a.exists("SELECT 1 x FROM task WHERE id=? AND state='open'", num(t, "id")) {
+			bad(409, "task is done")
+		}
 		return deliverJSON(a.approveTask(r.Ctx, t, uid(r), bs(r.Body, "body")))
 	})
 	add("POST", "/api/tasks/:id/reject", ANY, func(r *Req) any {
@@ -380,20 +389,24 @@ func (a *App) routes() []route {
 		return clsJSON(cls)
 	})
 	add("GET", "/api/replies", ANY, func(r *Req) any {
-		return a.all("SELECT r.*, c.name AS cand_name, c.state AS cand_state FROM reply r LEFT JOIN candidate c ON c.id=r.candidate_id ORDER BY r.id DESC")
+		rows := a.all("SELECT r.*, c.name AS cand_name, c.state AS cand_state FROM reply r LEFT JOIN candidate c ON c.id=r.candidate_id ORDER BY r.id DESC")
+		files := map[int64][]Row{} // INB-30: attachments of mail replies, as listed
+		for _, f := range a.all("SELECT id,reply_id,name,type,size,ai_text,ai_hints,ai_by,ai_at,ai_cents FROM mail_file WHERE reply_id IS NOT NULL ORDER BY id") {
+			files[num(f, "reply_id")] = append(files[num(f, "reply_id")], fileView(f))
+		}
+		for _, x := range rows {
+			x["files"] = files[num(x, "id")]
+			if x["files"] == nil {
+				x["files"] = []Row{}
+			}
+		}
+		return rows
 	})
 	add("POST", "/api/replies/:id/classify", ANY, func(r *Req) any {
 		if !a.classifyByPerson(toInt(r.P["id"]), uid(r), bs(r.Body, "intent"), bs(r.Body, "remind_at")) {
 			bad(404, "reply")
 		}
 		return ok()
-	})
-	add("POST", "/api/mail/poll", ANY, func(r *Req) any {
-		n, err := a.pollMail(r.Ctx)
-		if err != nil {
-			panic(err)
-		}
-		return Row{"processed": n}
 	})
 	add("POST", "/webhooks/whatsapp", WEBHOOK, func(r *Req) any {
 		n := 0
@@ -445,11 +458,19 @@ func (a *App) routes() []route {
 		}
 		return Row{"processed": n}
 	})
+	// MSG-10: the link in a mail shows a page with a button; only the button (a POST) opts out, so a link scanner that opens every
+	// link does not. Mail programs' one-click unsubscribe (RFC 8058: POST with List-Unsubscribe=One-Click) opts out at once.
 	add("GET", "/optout/:token", PUBLIC, func(r *Req) any {
+		if !a.exists("SELECT 1 x FROM candidate WHERE optout_token=?", r.P["token"]) {
+			bad(404, "unknown link")
+		}
+		return optoutPage(r.P["token"], false)
+	})
+	add("POST", "/optout/:token", PUBLIC, func(r *Req) any {
 		if !a.optOut(r.P["token"]) {
 			bad(404, "unknown link")
 		}
-		return ok()
+		return optoutPage(r.P["token"], true)
 	})
 
 	// ---- decisions, suggestions, rules, kill switch
@@ -697,6 +718,8 @@ func (a *App) routes() []route {
 	rs = append(rs, a.routesInbound()...)
 	rs = append(rs, a.routesPublications()...)
 	rs = append(rs, a.routesConnections()...)
+	rs = append(rs, a.routesMailbox()...)
+	rs = append(rs, a.routesAttachments()...)
 	rs = append(rs, a.routesInboundFix()...)
 	rs = append(rs, a.routesRecruitingKi()...)
 	return rs
@@ -781,7 +804,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		bad(413, "too large")
 	}
 	body := map[string]any{}
-	if len(raw) > 0 {
+	if len(raw) > 0 && strings.HasPrefix(req.URL.Path, "/optout/") { // MSG-10: a form or a one-click unsubscribe, not JSON
+		body["form"] = string(raw)
+	} else if len(raw) > 0 {
 		if json.Unmarshal(raw, &body) != nil {
 			bad(400, "invalid json")
 		}
@@ -846,7 +871,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				}
 				w.Header().Set("content-security-policy", "default-src 'none'; sandbox")
 			} else {
-				w.Header().Set("content-disposition", `attachment; filename="`+raw.Name+`"`)
+				disp := `attachment; filename="` + asciiName(raw.Name) + `"`
+				if asciiName(raw.Name) != raw.Name { // INB-30: the real name for browsers that read it (RFC 6266)
+					disp += `; filename*=UTF-8''` + url.PathEscape(raw.Name)
+				}
+				w.Header().Set("content-disposition", disp)
+				w.Header().Set("content-security-policy", "default-src 'none'; sandbox")
+				if raw.Private {
+					w.Header().Set("cache-control", "private, no-store")
+				}
+			}
+			if raw.CSP != "" {
+				w.Header().Set("content-security-policy", raw.CSP)
+				w.Header().Del("content-disposition")
 			}
 			w.Header().Set("x-content-type-options", "nosniff")
 			w.Write([]byte(raw.Body))
@@ -881,7 +918,14 @@ func main() {
 					}
 				}()
 				a.tick(context.Background())
-				a.pollMail(context.Background())
+			}()
+			func() { // INB-29, review: a failure in the timers above never stops reading the mailbox
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("mailbox worker: %v", r)
+					}
+				}()
+				a.pollMailAuto(context.Background())
 			}()
 		}
 	}()

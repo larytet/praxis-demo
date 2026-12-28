@@ -20,7 +20,7 @@ func (a *App) afterTimers() {
 	// AFT-2: during the notice period a person is reminded to stay in touch, every notice_reminder_days.
 	for _, f := range a.all("SELECT f.*, c.name FROM aftercare f JOIN candidate c ON c.id=f.candidate_id WHERE f.stage IN ('notice','preboarding') AND f.next_contact IS NOT NULL AND f.next_contact<=?", iso(now)) {
 		cid := num(f, "candidate_id")
-		a.run("INSERT INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", cid, "notice_contact", "open", a.clock.ISO())
+		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", cid, "notice_contact", "open", a.clock.ISO())
 		a.alert("notice_contact", "Stay in touch during the notice period: "+str(f, "name"), cid)
 		a.run("UPDATE aftercare SET next_contact=? WHERE candidate_id=?", iso(now.AddDate(0, 0, a.settingInt("notice_reminder_days", 14))), cid)
 	}
@@ -31,7 +31,7 @@ func (a *App) afterTimers() {
 	}
 	for _, p := range a.all("SELECT p.*, c.name FROM talent_pool p JOIN candidate c ON c.id=p.candidate_id WHERE p.recontact_at IS NOT NULL AND p.recontact_at<=?", iso(now)) {
 		cid := num(p, "candidate_id")
-		a.run("INSERT INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", cid, "talent_recontact", "open", a.clock.ISO())
+		a.run("INSERT OR IGNORE INTO task(candidate_id,kind,state,created_at) VALUES (?,?,?,?)", cid, "talent_recontact", "open", a.clock.ISO())
 		a.alert("talent_recontact", "Talent pool: time to get in touch with "+str(p, "name"), cid)
 		a.run("UPDATE talent_pool SET recontact_at=? WHERE candidate_id=?", iso(now.AddDate(0, a.settingInt("talent_recontact_months", 6), 0)), cid)
 	}

@@ -1,7 +1,7 @@
 // Phase C: the backend-connected UI (app/) against the real backend, simulators and GreenMail.
 import { test, expect, Page } from '@playwright/test';
 import { LOGO_WIDE, LOGO_SQUARE } from '../backend/logos';
-import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog, simBase, aiOn, AI_KEY, simFault } from '../backend/helpers';
+import { API, OWNER, MANAGER, reset, call, tick, advance, mkCandidate, mkPosition, sendFirst, mailbox, MON_10, trustReplies, simLog, simBase, aiOn, AI_KEY, simFault, smtpDeliver } from '../backend/helpers';
 
 const URL = '/app/';
 const go = async (page: Page, v: string) => { await page.locator(`nav [data-v="${v}"]`).click(); await page.waitForLoadState('networkidle'); };   // wait for the refresh a page change starts, so it cannot redraw under a click
@@ -2015,3 +2015,41 @@ test('APP-71 the "Replies" review block (INB-26): hidden while no reply waits, o
   await hiddenState('de');
   await page.locator('[data-a="lang"][data-l="en"]').click(); await hiddenState('en');
 });
+
+test('APP-72 mail on Replies and in Settings (INB-27..31): the quote folded, attachments listed and opened, "Read CV" asks first with the cost and shows the text marked, automatic emails apart; the mailbox tab @p1', async ({ page, request }) => {
+  const TO = 'recruiting@praxis.test', tag = Math.random().toString(36).slice(2, 7);
+  const cv = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n(Medizinische Fachangestellte seit 2015) Tj\n(Sprachen: Deutsch, Englisch) Tj\n%%EOF\n', 'latin1');
+  await smtpDeliver(`lea${tag}@mail.example`, TO, '', '', `From: Lea Anhang <lea${tag}@mail.example>\r\nTo: ${TO}\r\nSubject: Bewerbung\r\nMessage-Id: <a${tag}@mail.example>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="M"\r\n\r\n` +
+    `--M\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nIch bewerbe mich als MFA.\r\n\r\nAm 14.12.2026 um 09:00 schrieb Praxis <${TO}>:\r\n> Wir suchen eine Aerztin.\r\n` +
+    `--M\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="Lebenslauf.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n${cv.toString('base64')}\r\n--M--\r\n`);
+  await smtpDeliver(`news${tag}@shop.example`, TO, '', '', `From: Shop <news${tag}@shop.example>\r\nTo: ${TO}\r\nSubject: Willkommen\r\nList-Unsubscribe: <mailto:u@shop.example>\r\nMessage-Id: <n${tag}@mail.example>\r\n\r\nWillkommen beim Newsletter.\r\n`);
+  await expect.poll(async () => { await call(request, 'POST', '/api/mail/poll', {}); return ((await call(request, 'GET', '/api/applications?state=all')).json as any[]).length; }, { timeout: 15000 }).toBe(2);
+  await open(page, OWNER, 'de'); await go(page, 'replies');
+  const row = page.locator('#apps-open tr', { hasText: 'Lea Anhang' });
+  await expect(row.locator('.dettext').first()).toContainText('Ich bewerbe mich als MFA'); await expect(row.locator('.dettext').first()).not.toContainText('Aerztin');
+  await expect(row.locator('details.quoted')).not.toHaveAttribute('open', ''); await row.locator('details.quoted summary').click(); await expect(row.locator('details.quoted')).toContainText('Aerztin');
+  await expect(row.locator('.mailfile')).toContainText('Lebenslauf.pdf'); await expect(row.locator('.mailfile')).toContainText('PDF');
+  const dl = page.waitForEvent('download'); await row.locator('[data-a="bFileOpen"]').click(); const d = await dl;
+  expect(d.suggestedFilename()).toBe('Lebenslauf.pdf');
+  // "Read CV": with the AI off the question says so; Cancel sends nothing
+  const readBtn = row.locator('[data-a="bCvAsk"]');
+  await expect(readBtn).toHaveAttribute('data-tip', /ganze Datei.*Name, Adresse und Foto.*Claude/);
+  await readBtn.click(); await expect(page.locator('[id^="cvask-"]')).toContainText('Geschätzte Kosten'); await expect(page.locator('[id^="cvask-"]')).toContainText('Die KI ist ausgeschaltet');
+  await page.locator('[data-a="bCvNo"]').click(); await expect(page.locator('[id^="cvask-"]')).toHaveCount(0);
+  await aiOn(request); await page.reload(); await page.waitForLoadState('networkidle'); await go(page, 'replies');
+  await row.locator('[data-a="bCvAsk"]').click(); await page.locator('[data-a="bCvRead"]').click();
+  await expect(row.locator('.cvread')).toContainText('Von KI gelesen, nicht geprüft'); await expect(row.locator('.cvread')).toContainText('Medizinische Fachangestellte seit 2015');
+  await expect(row.locator('.cvread')).toContainText('Kosten');
+  await row.locator('[data-a="bCvHint"][data-k="languages"]').click(); await expect(toast(page)).toContainText('Übernommen');
+  await row.locator('[data-a="bCvDel"]').click(); await expect(row.locator('.cvread')).toHaveCount(0);
+  // automatic emails: collapsed, not counted, one moves to the open list
+  const auto = page.locator('#apps-auto');
+  await expect(auto.locator('summary')).toContainText('Automatische E-Mails (1)'); await auto.locator('summary').click();
+  await auto.locator('[data-a="bAutoToOpen"]').click(); await expect(page.locator('#apps-open')).toContainText('Shop');
+  // Settings, Mailbox: the state, "Check now"
+  await go(page, 'settings'); await tab(page, 'settings', 'set-mail');
+  await expect(page.locator('#set-mail')).toContainText('Zuletzt erfolgreich gelesen'); await expect(page.locator('#mbox-state')).toContainText('liest');
+  await page.locator('[data-a="bMboxPoll"]').click(); await expect(toast(page)).toContainText('Postfach gelesen');
+  await page.locator('[data-a="lang"][data-l="en"]').click(); await expect(page.locator('#set-mail')).toContainText('Last successful read');
+});
+

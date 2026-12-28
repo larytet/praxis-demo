@@ -11,6 +11,8 @@ import (
 // eraseCandidate removes everything about a person. The audit row keeps only the id. A do-not-contact person stays blocked by a hash.
 func (a *App) eraseCandidate(c Row, by string) {
 	id := num(c, "id")
+	// INB-30/31: the list of attachments and any CV text read go with the person's replies and applications
+	a.run("DELETE FROM mail_file WHERE reply_id IN (SELECT id FROM reply WHERE candidate_id=?) OR inbound_id IN (SELECT id FROM inbound WHERE candidate_id=?)", id, id)
 	for _, t := range []string{"message", "task", "reply", "alert", "scorecard", "eligibility", "offer", "candidate_position", "appointment", "aftercare", "onboarding", "talent_pool"} {
 		a.run("DELETE FROM "+t+" WHERE candidate_id=?", id)
 	}

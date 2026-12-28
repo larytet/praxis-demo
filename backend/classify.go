@@ -26,18 +26,20 @@ func nextMonthStart(name string, now time.Time) time.Time {
 }
 
 var (
-	reOOO      = regexp.MustCompile(`abwesenheit|automatische antwort|out of office|außer haus|bin nicht erreichbar|urlaub bis`)
-	reInvalid  = regexp.MustCompile(`existiert nicht|ist ungültig|zustellung fehlgeschlagen|undeliverable`)
-	reNoSuch   = regexp.MustCompile(`gibt es (?:\w+ ){0,3}(?:nicht|keine)|keine solche person|kenne (?:ich )?(?:keine|niemanden)|falsche(?:r)? (?:adresse|nummer)`)
-	reLeft     = regexp.MustCompile(`arbeitet (?:nicht mehr|hier nicht mehr)|nicht mehr (?:bei uns|in der praxis)|hat (?:die praxis|uns) verlassen`)
-	reLater    = regexp.MustCompile(`(?:im |ab |in )(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)|später melden|melde mich später|nächsten monat|rufen sie (?:mich )?später`)
-	reNotLook  = regexp.MustCompile(`nicht (?:auf der suche|auf jobsuche)|suche (?:gerade )?nichts|bin zufrieden|möchte nicht wechseln|nicht wechseln`)
-	reNotRel   = regexp.MustCompile(`nicht relevant|passt (?:leider )?nicht|kein interesse an (?:dieser|der) stelle|für mich nicht interessant`)
-	reInterest = regexp.MustCompile(`interessiert|gerne|gern |klingt gut|erzählen sie mehr|mehr informationen|rufen sie mich an|telefonieren|\bja\b`)
+	reOOO         = regexp.MustCompile(`abwesenheit|automatische antwort|out of office|außer haus|bin nicht erreichbar|urlaub bis`)
+	reInvalid     = regexp.MustCompile(`existiert nicht|ist ungültig|zustellung fehlgeschlagen|undeliverable`)
+	reNoSuch      = regexp.MustCompile(`gibt es (?:\w+ ){0,3}(?:nicht|keine)|keine solche person|kenne (?:ich )?(?:keine|niemanden)|falsche(?:r)? (?:adresse|nummer)`)
+	reLeft        = regexp.MustCompile(`arbeitet (?:nicht mehr|hier nicht mehr)|nicht mehr (?:bei uns|in der praxis)|hat (?:die praxis|uns) verlassen`)
+	reLater       = regexp.MustCompile(`(?:im |ab |in )(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)|später melden|melde mich später|nächsten monat|rufen sie (?:mich )?später`)
+	reNotLook     = regexp.MustCompile(`nicht (?:auf der suche|auf jobsuche)|suche (?:gerade )?nichts|bin zufrieden|möchte nicht wechseln|nicht wechseln`)
+	reNotRel      = regexp.MustCompile(`nicht relevant|passt (?:leider )?nicht|kein interesse an (?:dieser|der) stelle|für mich nicht interessant`)
+	reNotInterest = regexp.MustCompile(`(?:nicht|kein|keinerlei)\s+(?:mehr\s+)?(?:interessiert|interesse)|not interested|no interest|no longer interested`)
+	reInterest    = regexp.MustCompile(`interessiert|gerne|gern |klingt gut|erzählen sie mehr|mehr informationen|rufen sie mich an|telefonieren|\bja\b`)
 )
 
 func classify(text string, now time.Time) Classification {
-	t := strings.ToLower(text)
+	t := strings.ToLower(ruleText(text)) // INB-27: own words, one space
+
 	switch {
 	case reOOO.MatchString(t):
 		return Classification{"out_of_office", 0.95, ""}
@@ -60,6 +62,8 @@ func classify(text string, now time.Time) Classification {
 		return Classification{"not_looking", 0.9, ""}
 	case reNotRel.MatchString(t):
 		return Classification{"not_relevant", 0.9, ""}
+	case reNotInterest.MatchString(t): // review: "nicht interessiert" is no interest, not "interessiert"
+		return Classification{"not_relevant", 0.85, ""}
 	case reInterest.MatchString(t):
 		return Classification{"interested", 0.85, ""}
 	}

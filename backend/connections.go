@@ -60,6 +60,7 @@ func (a *App) routesConnections() []route {
 			"ai_on":        a.settingInt("use_llm", 0) == 1,
 			"ai":           a.aiBrief(),
 			"recruitingki": a.cred("RECRUITINGKI_TOKEN", "") != "",
+			"mailbox":      a.mailStatus(), // INB-29: whether reading works, as states and times only
 		}
 	})
 	return rs

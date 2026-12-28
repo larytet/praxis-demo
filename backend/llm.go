@@ -171,6 +171,12 @@ var aiRetry = map[string]bool{"rate_limited": true, "overloaded": true, "provide
 // blocks are skipped. Every stop reason other than a finished answer is an error with a reason (stop reasons: the handling-stop-
 // reasons page).
 func (a *App) aiCall(ctx context.Context, task, system, user, ref string, maxTokens int, effort string) (aiResult, error) {
+	return a.aiCallContent(ctx, system, user, len(system)/3+len(user)/3+20, ref, maxTokens, effort)
+}
+
+// aiCallContent: as aiCall, with the user content as given (a string, or content blocks such as a PDF document, INB-31) and the
+// estimated input tokens for the reservation.
+func (a *App) aiCallContent(ctx context.Context, system string, content any, inTokens int, ref string, maxTokens int, effort string) (aiResult, error) {
 	key := a.cred("ANTHROPIC_API_KEY", "")
 	if key == "" {
 		return aiResult{}, &AIErr{"no_key"}
@@ -178,10 +184,10 @@ func (a *App) aiCall(ctx context.Context, task, system, user, ref string, maxTok
 	m := a.aiModel()
 	body, _ := json.Marshal(map[string]any{
 		"model": m.ID, "max_tokens": maxTokens, "system": system,
-		"messages":      []map[string]any{{"role": "user", "content": user}},
+		"messages":      []map[string]any{{"role": "user", "content": content}},
 		"thinking":      map[string]any{"type": "adaptive"},
 		"output_config": map[string]any{"effort": effort}})
-	est := aiCost(m, len(system)/3+len(user)/3+20, 0, 0, maxTokens, 0)
+	est := aiCost(m, inTokens, 0, 0, maxTokens, 0)
 	var last error
 	for attempt := 1; attempt <= 2; attempt++ {
 		res, code, err := a.aiOnce(ctx, ref, m, key, body, est)

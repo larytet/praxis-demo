@@ -20,7 +20,10 @@ type App struct {
 	msgBusy   map[int64]bool // drafts being sent right now (claimed by an approval): no discard, no undo meanwhile
 	smartMu   sync.Mutex     // INB-22: one smart search per application at a time (a double click makes one request)
 	smartBusy map[int64]bool
-	tplBusy   bool // SET-22: one "turn message into template" at a time
+	tplBusy   bool            // SET-22: one "turn message into template" at a time
+	mailMu    sync.Mutex      // INB-29: one mailbox read at a time (the worker and a person's "check now")
+	busy      map[string]bool // MSG-9: a task or offer being sent right now (claimed by a click): a second click gets 409
+	mailCrash bool            // test hook (INB-29): the next mail read stops after fetching, before storing, like a crash
 	db        *sql.DB
 	clock     *Clock
 	adapters  *Adapters

@@ -117,7 +117,12 @@ func (a *App) routesExt2() []route {
 		if o == nil {
 			bad(404, "offer")
 		}
-		if str(o, "state") != "draft" {
+		key := fmt.Sprintf("offer:%d", num(o, "id"))
+		if !a.claim(key) { // MSG-9: a double click sends once
+			bad(409, "offer is being sent")
+		}
+		defer a.release(key)
+		if o = a.one("SELECT * FROM offer WHERE id=?", num(o, "id")); str(o, "state") != "draft" {
 			bad(409, "offer is not a draft")
 		}
 		c := a.candOr404(num(o, "candidate_id"))
@@ -136,7 +141,8 @@ func (a *App) routesExt2() []route {
 		}
 		mid := a.run("INSERT INTO message(candidate_id,position_id,kind,channel,body,state,created_at) VALUES (?,?,?,?,?,'draft',?)", num(c, "id"), o["position_id"], "offer", channelOf(c), body, a.clock.ISO())
 		d := a.deliver(r.Ctx, mid, false) // the owner's click is the approval; the guards still apply
-		if !d.Sent {
+		if !d.Sent {                      // MSG-9: the offer stays a draft and can be sent again; this attempt stays only as a record
+			a.run("UPDATE message SET state='blocked' WHERE id=? AND state='draft'", mid)
 			return Row{"sent": false, "reason": d.Reason}
 		}
 		now := a.clock.Now()

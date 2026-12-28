@@ -88,10 +88,11 @@ test('E2E-ROL-3 closing a role cancels its drafts and stops outreach @p1', async
   expect((await call(request, 'POST', `/api/positions/${pos}/state`, { state: 'closed' })).json.cancelled).toBe(1);
   expect((await call(request, 'POST', `/api/messages/${m.json.message_id}/approve`, {})).status).toBe(409);
 });
-test('E2E-CON-5 the opt-out link puts the person on the do-not-contact list at once @p1', async ({ request }) => {
+test('E2E-CON-5 the opt-out page\'s button puts the person on the do-not-contact list at once (MSG-10) @p1', async ({ request }) => {
   const c = await mkCandidate(request); await sendFirst(request, c.id, await mkPosition(request));
   const token = /\/optout\/(\w+)/.exec(JSON.stringify((await mailbox(request, c.email!))[0]))![1];
-  expect((await request.get(`${API}/optout/${token}`)).ok()).toBeTruthy();
+  expect((await request.get(`${API}/optout/${token}`)).ok()).toBeTruthy();                       // the page only
+  expect((await request.post(`${API}/optout/${token}`, { headers: { 'content-type': 'application/x-www-form-urlencoded' }, data: '' })).ok()).toBeTruthy();
   expect((await call(request, 'GET', `/api/candidates/${c.id}`)).json.state).toBe('dnc');
   await advance(request, 3); expect((await tick(request)).tasks).toBe(0);                    // no follow-up for an opted-out person
   const f = await mkCandidate(request); void f;

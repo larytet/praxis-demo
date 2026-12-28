@@ -65,6 +65,13 @@ func (a *App) approveTask(ctx context.Context, t Row, userID int64, edited strin
 	c := a.one("SELECT * FROM candidate WHERE id=?", num(t, "candidate_id"))
 	mid := a.run("INSERT INTO message(candidate_id,kind,channel,body,state,created_at,sender_id,sender_name,sender_signature) VALUES (?,?,?,?,?,?,?,?,?)", num(c, "id"), "follow", channelOf(c), str(t, "draft"), "draft", a.clock.ISO(), t["sender_id"], t["sender_name"], t["sender_signature"])
 	res := a.approveMessage(ctx, mid, userID, edited)
+	if !res.Sent { // MSG-9: nothing vanishes: the task stays open with the (edited) text; this attempt stays only as a record
+		a.run("UPDATE message SET state='blocked' WHERE id=? AND state='draft'", mid)
+		if edited != "" {
+			a.run("UPDATE task SET draft=? WHERE id=?", edited, num(t, "id"))
+		}
+		return res
+	}
 	a.run("UPDATE task SET state='done' WHERE id=?", num(t, "id"))
 	return res
 }

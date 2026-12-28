@@ -25,6 +25,26 @@ func (a *App) claimDraft(id int64) bool {
 	return true
 }
 
+// claim: one click at a time for a task or an offer (MSG-9); false when it is being sent already. release afterwards.
+func (a *App) claim(key string) bool {
+	a.msgMu.Lock()
+	defer a.msgMu.Unlock()
+	if a.busy == nil {
+		a.busy = map[string]bool{}
+	}
+	if a.busy[key] {
+		return false
+	}
+	a.busy[key] = true
+	return true
+}
+
+func (a *App) release(key string) {
+	a.msgMu.Lock()
+	delete(a.busy, key)
+	a.msgMu.Unlock()
+}
+
 func (a *App) releaseDraft(id int64) {
 	a.msgMu.Lock()
 	delete(a.msgBusy, id)

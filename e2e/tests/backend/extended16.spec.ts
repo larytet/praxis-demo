@@ -1,5 +1,6 @@
 // Mailbox as a source of applications (spec INB-8): mail from someone we do not know becomes a PROPOSAL, with the subject, the sender and the
-// attachment names (content is not read). Replies of known candidates still go to their history; automatic mail and bounces never become proposals.
+// attachment names (content is not read). Replies of known candidates still go to their history; automatic mail and bounces of unknown
+// addresses are not open proposals: they are listed apart under "Automatic emails" (INB-28).
 import { test, expect } from '@playwright/test';
 import { reset, call, smtpDeliver, mailbox, mkCandidate } from './helpers';
 
@@ -36,7 +37,8 @@ test('E2E-MBX-2 a known candidate\'s mail is still a reply; bounce notices and a
   await smtpDeliver('abwesend@mail.example', TO, '', '', mime('abwesend@mail.example', 'Automatische Antwort', 'Ich bin im Urlaub.', undefined, 'Auto-Submitted: auto-replied\r\n'));
   await expect.poll(async () => (await poll(request)).json.processed, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
   await poll(request);
-  expect(await list(request)).toHaveLength(0);
+  expect(await list(request, 'new')).toHaveLength(0);                                                                // none in the open list ...
+  await expect.poll(async () => { await poll(request); return (await list(request, 'auto')).length; }, { timeout: 15000 }).toBe(3);   // ... listed apart, never dropped (INB-28)
   const replies = (await call(request, 'GET', '/api/replies')).json as any[];
   expect(replies.filter((x) => x.candidate_id === c.id)).toHaveLength(1);                                           // exactly the one reply
 });

@@ -225,11 +225,15 @@ var additive = []struct{ table, column, decl string }{
 	{"inbound", "rki_back_by", "TEXT"}, // INB-25: a person put this applicant back into the open list although recruiting.ki shows a decision; who and when
 	{"inbound", "rki_back_at", "TEXT"},
 	{"alert", "inbound_id", "INTEGER"}, // INB-25: the application a "waiting for a decision" alert is about
+	{"reply", "ext_id", "TEXT"},        // INB-29: the Message-Id of a reply read from the mailbox, so it is stored once
+	{"reply", "quoted", "TEXT"},        // INB-27: the quoted old message under a reply, kept apart from the person's own words
+	{"inbound", "auto", "INTEGER"},     // INB-28: automatic mail (noreply, bulk, list, auto-submitted); 1 = recognised as automatic
 }
 
 // indexes on additive columns, made after the columns exist
 var additiveIndexes = []string{
 	`CREATE UNIQUE INDEX IF NOT EXISTS practice_logo_dark ON practice_logo(active_dark) WHERE active_dark=1`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS reply_ext ON reply(ext_id) WHERE ext_id IS NOT NULL`,
 }
 
 // Additive tables (OPS-2a): new tables that older code never reads, created when missing, also without a new schema version.
@@ -243,6 +247,15 @@ var additiveTables = []string{
 	  is_default INTEGER NOT NULL DEFAULT 0, created_at TEXT, created_by TEXT, updated_at TEXT)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS sender_default ON sender(is_default) WHERE is_default=1`,
 	// SET-22: the owner's own message templates (one or both languages); never used for automatic messages
+	// INB-29: every mail read from the mailbox, once (its UID within UIDVALIDITY, and its Message-Id): what became of it. No content.
+	`CREATE TABLE IF NOT EXISTS mail_in (id INTEGER PRIMARY KEY, uidvalidity INTEGER NOT NULL, uid INTEGER NOT NULL, msg_id TEXT,
+	  outcome TEXT NOT NULL, inbound_id INTEGER, reply_id INTEGER, error TEXT, created_at TEXT, UNIQUE(uidvalidity, uid))`,
+	`CREATE INDEX IF NOT EXISTS mail_in_msg ON mail_in(msg_id)`,
+	// INB-30/31: an attachment as it is listed (never its content) and where it is in the mailbox; ai_text: what Claude read from a
+	// CV on a person's click, marked as not checked. Goes with the application (retention, erasure).
+	`CREATE TABLE IF NOT EXISTS mail_file (id INTEGER PRIMARY KEY, inbound_id INTEGER, reply_id INTEGER, name TEXT NOT NULL, type TEXT,
+	  size INTEGER, part TEXT NOT NULL, enc TEXT, uid INTEGER, uidvalidity INTEGER, msg_id TEXT, created_at TEXT,
+	  ai_text TEXT, ai_hints TEXT, ai_by TEXT, ai_at TEXT, ai_cents REAL)`,
 	`CREATE TABLE IF NOT EXISTS own_template (id INTEGER PRIMARY KEY, name TEXT NOT NULL, body_de TEXT NOT NULL DEFAULT '', body_en TEXT NOT NULL DEFAULT '',
 	  created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT)`,
 }
