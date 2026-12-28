@@ -1825,6 +1825,25 @@ a hire costs. The mock simulates everything (view "Ads").
   Approbation", "Start: <campaign>"). Buttons, links and images have names
   too. A test (UIA-1) opens all of it in German and English and fails on
   any field without a name or any axe name rule.
+- UI-13 **Keyboard and screen readers.** [added, 28 Dec 2026] (`app/a11y.js`)
+  - A skip link ("Zum Inhalt springen" / "Skip to main content") is the
+    first Tab stop and moves the focus to the main content. Every page has
+    its own title ("<page> · Recruiting-Engine", "Anmelden" before sign-in).
+  - What opens something is a real button: the alerts in the bell list,
+    the number tiles on the overview, a person's name in Search, a person
+    on the Pipeline board, the example searches. Buttons that show only a
+    symbol (arrows, ×, ✓, emoji) have a name of their own.
+  - Tab lists (page tabs, side panel, Search) are one Tab stop with
+    role tab and aria-selected; arrow keys, Home and End move and choose.
+  - A menu, popup, the bell list or the person drawer gets the focus when
+    it opens; Esc closes it (UI-10) and gives the focus back to its button.
+  - Messages are announced (a live region; errors and warnings as alerts),
+    stay 10 s (warnings and errors 15 s), pause while they have the
+    keyboard focus, and have a close button of 24 px. The × on a search filter
+    is at least 24 px.
+  - Tests: UIA-2 (names of symbol buttons), UIA-3 (each point above),
+    UIA-4 (sign in, Replies, filter, correct, accept, undo, discard a
+    draft, change a setting, by keyboard only).
 - UI-9 **What's new.** [added, 27 Dec 2026] The side panel's tab "Neu" lists
   the changes for users, newest first: a date, one or two plain sentences in
   German and English, and a link that opens the page with the feature. The

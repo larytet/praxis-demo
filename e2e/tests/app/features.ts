@@ -3,6 +3,8 @@
 // No-visible-effect list: controls the crawl clicks that may legitimately show nothing new, with the reason.
 export const QUIET: Record<string, string> = {
   nav: 'the page that is already shown',
+  readAll: 'with no unread alert there is nothing to mark; the focus is already on it, because opening the bell moves the focus into the list (UI-13)',
+  srcAll: 'all sources are already chosen; the focus is already on it, because opening the menu moves the focus into it (UI-13)',
   brand: 'the logo link reloads the page when it is already home (APP-51)',
   vtab: 'the tab that is already open',
   lang: 'the language that is already chosen',
