@@ -21,13 +21,14 @@ async function scanNames(page: Page, where: string, out: Set<string>) {
   for (const v of r.violations) for (const n of v.nodes) out.add(`${where}: ${v.id} ${n.html.slice(0, 120)}`);
 }
 
-test('UIA-1 every text field, list, date field and control has a name on every page, with panels, menus and forms open, in German and English; a placeholder alone does not count (fix 19) @p1', async ({ page, request }) => {
+// one test per language, so a parallel run can share them out (scripts/parallel.sh); together they check German and English
+for (const lang of ['de', 'en']) test(`UIA-1 every text field, list, date field and control has a name on every page, with panels, menus and forms open [${lang}]; a placeholder alone does not count (fix 19) @p1`, async ({ page, request }) => {
   test.setTimeout(300000);
   await seed(request);
   const out = new Set<string>();
-  // the sign-in page
-  await page.goto('/app/'); await expect(page.locator('#btoken')).toBeVisible(); await scanNames(page, 'sign-in', out);
-  for (const lang of ['de', 'en']) {
+  // the sign-in page (once, in the German part)
+  if (lang === 'de') { await page.goto('/app/'); await expect(page.locator('#btoken')).toBeVisible(); await scanNames(page, 'sign-in', out); }
+  {
     await signIn(page, lang);
     for (const v of VIEWS) {
       await page.locator(`nav [data-v="${v}"]`).click(); await page.waitForLoadState('networkidle');
@@ -232,13 +233,17 @@ async function contrastProblems(page: Page, where: string, out: Set<string>) {
   }
 }
 
-test('UIA-5 text contrast at least 4.5:1 (3:1 for large text) on every page and tab in all 8 themes and in high contrast light and dark (fix 20) @p1', async ({ page, request }) => {
-  test.setTimeout(1200000);
+// one test per theme, so a parallel run can share them out (scripts/parallel.sh); together they check every page and tab in all
+// 8 themes and in high contrast light and dark. Each part also checks that this list still matches the app's themes.
+const THEMES = ['light', 'paper', 'mint', 'sky', 'dark', 'midnight', 'graphite', 'forest'];
+for (const part of [...THEMES, 'hc-light', 'hc-dark']) test(`UIA-5 text contrast at least 4.5:1 (3:1 for large text) on every page and tab [${part}] (fix 20) @p1`, async ({ page, request }) => {
+  test.setTimeout(300000);
   await seed(request); await signIn(page, 'de');
-  const themes: string[] = await page.evaluate(() => (window as any).RM.THEMES.map((t: any) => t[0]));
-  const out = new Set<string>();
-  for (const th of themes) { await page.evaluate((x) => { const R = (window as any).RM; R.S.contrast = 'off'; R.S.theme = x; R.render(); }, th); await contrastProblems(page, th, out); }
-  for (const th of ['light', 'dark']) { await page.evaluate((x) => { const R = (window as any).RM; R.S.contrast = 'on'; R.S.theme = x; R.render(); }, th); await expect(page.locator('html')).toHaveAttribute('data-hc', ''); await contrastProblems(page, 'high contrast ' + th, out); }
+  expect(await page.evaluate(() => (window as any).RM.THEMES.map((t: any) => t[0]))).toEqual(THEMES);
+  const hc = part.startsWith('hc-'), th = hc ? part.slice(3) : part;
+  await page.evaluate(([x, c]) => { const R = (window as any).RM; R.S.contrast = c ? 'on' : 'off'; R.S.theme = x; R.render(); }, [th, hc] as [string, boolean]);
+  if (hc) await expect(page.locator('html')).toHaveAttribute('data-hc', ''); else await expect(page.locator('html')).not.toHaveAttribute('data-hc', '');
+  const out = new Set<string>(); await contrastProblems(page, part, out);
   expect([...out]).toEqual([]);
 });
 

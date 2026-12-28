@@ -1,0 +1,4 @@
+# Added for a parallel run (scripts/parallel.sh): several compose projects side by side must not claim the same host port.
+services:
+  greenmail:
+    ports: !reset []

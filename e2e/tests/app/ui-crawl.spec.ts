@@ -1,6 +1,6 @@
 // The click crawl (spec UI-10): every live page and its tabs, every visible enabled control, on made-up data; each click must do
 // something visible (or be on the QUIET list with a reason), with no page error, no console error and no unexpected failed request.
-// Sending and deleting run only against the test stack's simulators. UIU-7 then checks that every action seen on a live page is
+// Sending and deleting run only against the test stack's simulators. UIU-7 then checks that every action seen on a live page (records of all instances of the run) is
 // clicked here, named in a spec file or listed in features.ts with a reason. Run UIU-6 and UIU-7 together.
 import { test, expect, Page } from '@playwright/test';
 import * as fs from 'fs';
@@ -31,7 +31,10 @@ const controls = (page: Page) => page.evaluate(() => {
   }
   return { out, all };
 });
-const snapshot = (page: Page) => page.evaluate(() => {
+// CRAWL_PROFILE=1 prints how much of each page's crawl the page comparison takes (task 34, item 7)
+const PROF = { snap: 0, n: 0 };
+const snapshot = async (page: Page) => { const t = Date.now(); const s = await snap(page); PROF.snap += Date.now() - t; PROF.n++; return s; };
+const snap = (page: Page) => page.evaluate(() => {
   const app = document.getElementById('app')!.cloneNode(true) as HTMLElement;
   app.querySelectorAll('header .nowrap, #tipbox').forEach((x) => x.remove());   // the clock ticks by itself
   const vals = [...document.querySelectorAll('#app input, #app select, #app textarea')].map((e: any) => e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value).join('|');   // a changed choice shows in its control
@@ -99,17 +102,35 @@ async function crawl(page: Page, request: any, view: string) {
   }
 }
 
+// Each page's crawl leaves a record (what it saw and clicked), marked with the run: UIU-7 combines the records of all instances of a
+// parallel run (scripts/parallel.sh) and fails if a page's record is missing, from another run or cut short.
+const CRAWL_DIR = path.resolve(__dirname, '../../crawl'), RUN = process.env.RUN_ID || '';
+const record = (view: string) => { fs.mkdirSync(CRAWL_DIR, { recursive: true }); fs.writeFileSync(path.join(CRAWL_DIR, `crawl-${view}.json`), JSON.stringify({ run: RUN, view, complete: true, clicked: [...CLICKED], seen: [...SEEN] })); };
+
 for (const v of VIEWS) test(`UIU-6 crawl ${v}: every visible enabled control does something visible, without errors @p2 @crawl`, async ({ page, request }) => {
-  const n = PROBLEMS.length;
+  const n = PROBLEMS.length; PROF.snap = 0; PROF.n = 0;
   await crawl(page, request, v);
+  record(v);   // only after the whole page was crawled
+  if (process.env.CRAWL_PROFILE) console.log(`PROFILE ${v}: ${PROF.n} comparisons, ${PROF.snap} ms`);
   expect(PROBLEMS.slice(n), 'problems on ' + v).toEqual([]);
 });
 
 test('UIU-7 every action on a live page is clicked by the crawl, named in a spec file, or listed with a reason (features.ts) @p2 @crawl', async () => {
-  expect(CLICKED.size, 'run together with the UIU-6 crawl').toBeGreaterThan(20);
+  expect(RUN, 'RUN_ID is set by run.sh and parallel.sh').not.toBe('');
+  const clicked = new Set<string>(), seen = new Set<string>(), bad: string[] = [];
+  for (const v of VIEWS) {
+    const f = path.join(CRAWL_DIR, `crawl-${v}.json`);
+    if (!fs.existsSync(f)) { bad.push(`${v}: no record (its crawl did not run or was cut short)`); continue; }
+    const r = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (r.run !== RUN) { bad.push(`${v}: record of another run (${r.run})`); continue; }
+    if (!r.complete) { bad.push(`${v}: crawl cut short`); continue; }
+    r.clicked.forEach((a: string) => clicked.add(a)); r.seen.forEach((a: string) => seen.add(a));
+  }
+  expect(bad, 'the crawl records of every page of this run').toEqual([]);
+  expect(clicked.size, 'run after the UIU-6 crawl').toBeGreaterThan(20);
   const dir = path.join(__dirname, '..');
   const specs = (function walk(d: string): string[] { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.spec.ts') ? [fs.readFileSync(path.join(d, e.name), 'utf8')] : []); })(dir).join('\n');
-  const missing = [...SEEN].filter((a) => !a.startsWith('href:')).map((a) => a.replace(/^[ac]:/, '')).filter((a, i, all) => all.indexOf(a) === i)
-    .filter((a) => !CLICKED.has('a:' + a) && !CLICKED.has('c:' + a) && !NOT_COVERED[a] && !new RegExp(`["'=]${a}["'\\]]`).test(specs));
+  const missing = [...seen].filter((a) => !a.startsWith('href:')).map((a) => a.replace(/^[ac]:/, '')).filter((a, i, all) => all.indexOf(a) === i)
+    .filter((a) => !clicked.has('a:' + a) && !clicked.has('c:' + a) && !NOT_COVERED[a] && !new RegExp(`["'=]${a}["'\\]]`).test(specs));
   expect(missing, 'actions with no test and no reason').toEqual([]);
 });
