@@ -1,0 +1,38 @@
+# A separate test copy of the app on this computer, to try the mail connection with a real mailbox. It behaves like production
+# (no TEST_MODE), has its own empty database (volume praxis-mailtest_data) and its own tokens in .env (git-ignored, made by
+# mailtest.sh). Reachable only on http://127.0.0.1:${MAILTEST_PORT:-8090}. Nothing here touches the live server.
+# Mail is off until IMAP_HOST / SMTP_HOST are set in .env: with a host but no password the app would try to log in every 30 s.
+name: praxis-mailtest
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:${MAILTEST_PORT:-8090}:80"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../app:/srv/app:ro
+    depends_on: [app]
+  app:
+    build: ../../backend
+    restart: unless-stopped
+    volumes: ["data:/data"]
+    mem_limit: 512m
+    environment:
+      PUBLIC_URL: "http://127.0.0.1:${MAILTEST_PORT:-8090}"
+      DB_PATH: /data/app.db
+      OWNER_TOKEN: "${OWNER_TOKEN}"
+      MANAGER_TOKEN: "${MANAGER_TOKEN}"
+      MASTER_KEY: "${MASTER_KEY}"
+      WEBHOOK_SECRET: "${WEBHOOK_SECRET}"
+      IMAP_HOST: "${IMAP_HOST:-}"
+      IMAP_PORT: "${IMAP_PORT:-993}"
+      IMAP_TLS: "${IMAP_TLS:-1}"
+      IMAP_USER: "${IMAP_USER:-}"
+      IMAP_PASS: "${IMAP_PASS:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_TLS: "${SMTP_TLS:-starttls}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      MAIL_FROM: "${MAIL_FROM:-}"
+volumes: { data: {} }
