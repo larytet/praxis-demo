@@ -352,6 +352,23 @@ BE.rkiLink = function (x) {
 };
 // INB-25: the list "Decided in recruiting.ki" (collapsed): the same rows and decisions as the open list, plus "Back to the open list"
 BE.appsRkiOpen = false;
+/* INB-24: the message in the Details cell, never cut mid-sentence. Up to DET_MAX characters in full; a longer one shows its start
+   (up to the last word end) and "Mehr anzeigen" / "Show more", which opens the rest in the row (aria-expanded, keyboard). */
+var DET_MAX = 600;
+BE.detOpen = {};
+BE.detText = function (x) {
+  var t = String(x.text || '').trim(); if (!t) return '';
+  if (t.length <= DET_MAX) return '<div class="small muted dettext">' + h(t) + '</div>';
+  var open = !!BE.detOpen[x.id], cut = t.slice(0, DET_MAX), sp = cut.lastIndexOf(' ');
+  var start = (sp > DET_MAX * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,;:.-]+$/, '');
+  return '<div class="small muted dettext" id="det-' + x.id + '">' + h(open ? t : start + ' …') + '</div>' +
+    '<button type="button" class="btn sm ghost detmore" data-a="bDetMore" data-id="' + x.id + '" aria-expanded="' + open + '" aria-controls="det-' + x.id + '">' +
+    (open ? L('Weniger anzeigen', 'Show less') : L('Mehr anzeigen', 'Show more')) + '</button>';
+};
+RM.ACT.bDetMore = function (el) {
+  var id = +el.dataset.id; BE.detOpen[id] = !BE.detOpen[id]; RM.render();
+  var b = document.querySelector('[data-a="bDetMore"][data-id="' + id + '"]'); if (b) b.focus();
+};
 var rkiDecCard = function (decd, rowOf) {
   var th = function (t, c) { return '<th scope="col"' + (c ? ' class="' + c + '"' : '') + '>' + t + '</th>'; };
   return '<details id="apps-rki" style="margin-top:8px"' + (BE.appsRkiOpen ? ' open' : '') + '><summary data-a="bRkiDecToggle" id="apps-rki-sum" title="' + h(L('Dort abgelehnt oder eingestellt, hier noch nicht entschieden. Nur eine Ansicht: es wird nichts entschieden, gesendet oder in recruiting.ki geändert.', 'Rejected or hired there, not yet decided here. Only a view: nothing is decided, sent or changed in recruiting.ki.')) + '">' +
@@ -701,7 +718,7 @@ BE.appsCard = function () {
       '<td class="crecv small muted" data-l="' + h(L('Eingang', 'Received')) + '">' + h(x.created_at ? RM.fmtDT(x.created_at) : '') + '</td>' +
       '<td class="cdet">' + U.tag(L(KIND[x.kind][0], KIND[x.kind][1]), x.kind === 'agency_or_spam' ? 'bad' : 'info') + (x.prof || (x.fixed && x.fixed.prof) ? ' ' + U.tag(profName(x.prof), '') + fixMark(x, 'prof') : '') + (x.ai ? ' ' + U.tag(L('KI gelesen', 'read by AI'), 'info') : '') +
       '<div class="small">' + det.map(function (d) { return h(d[1] || '–') + fixMark(x, d[0]); }).join(' · ') + '</div>' + (x.role_reason ? '<div class="small muted">' + L('Passende Stelle: ', 'Fitting role: ') + h(x.role_reason) + '</div>' : '') +
-      '<div class="small muted">' + h((x.text || '').slice(0, 160)) + '</div>' + BE.cmtLine(x) + '</td>' +
+      BE.detText(x) + BE.cmtLine(x) + '</td>' +
       '<td>' + (x.kind === 'application' || x.kind === 'inquiry' ? profPick(x) + iconBtn('accept', L('Übernehmen + Dank vorbereiten', 'Accept + draft thanks'), 'bAppAccept', { id: x.id }, L('legt die Person an und bereitet einen Dank als Entwurf vor; nichts wird gesendet', 'creates the candidate and drafts a thank-you; nothing is sent')) : '') +
         iconBtn('notsuit', L('Passt nicht', 'Not suitable'), 'bAppDismiss', { id: x.id, r: 'not_suitable' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
         iconBtn('spam', L('Spam', 'Spam'), 'bAppDismiss', { id: x.id, r: 'spam' }, L('nichts wird gesendet; kann zurückgeholt werden', 'nothing is sent; can be put back'), rej) +
@@ -1492,6 +1509,7 @@ var BT = {
   bSndDelNo: ['Nicht entfernen.', 'Do not remove.'],
   bCmpGo: ['Öffnet das E-Mail-Programm oder WhatsApp mit diesem Text. Gesendet wird erst dort.', 'Opens the mail program or WhatsApp with this text. Sending happens there.'],
   bCmpCopy: ['Kopiert den ganzen Text, zum Einfügen in eine E-Mail.', 'Copies the whole text, to paste into an email.'],
+  bDetMore: ['Zeigt den ganzen Text der Nachricht oder wieder nur den Anfang.', 'Shows the whole message or only its start again.'],
   bCmpNo: ['Schließt, ohne etwas zu öffnen.', 'Closes without opening anything.'],
   bTplPick: ['Zeigt diese Vorlage im Editor.', 'Shows this template in the editor.'],
   bTplSave: ['Speichert beide Sprachen. Bereits vorbereitete Nachrichten bleiben, wie sie sind.', 'Saves both languages. Messages already prepared stay as they are.'],

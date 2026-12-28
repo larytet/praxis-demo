@@ -1327,12 +1327,19 @@ more frequent than outbound search. It is not confirmed with the owner.
     its status in recruiting.ki; retention starts with a dismissal (INB-5).
   - Settings, recruiting.ki tab: one line states the rule.
 - INB-24 **A narrow Details column.** [added, 28 Dec 2026] On Replies the
-  column "Angaben" / "Details" is at most 24em wide (about 340 px) on screens
-  wider than 700 px; the space it does not take goes to the other columns.
-  Long text wraps over several lines, also a long link or email address with
-  no space. Nothing is cut with "…" and nothing scrolls inside the cell; the
-  excerpt of the message stays its first 160 characters. Below 700 px the
-  columns stack under the name, as before.
+  column "Angaben" / "Details" is 16em wide (about 224 px) on screens wider
+  than 700 px: never wider than before at 1366 px (235 px) and much narrower
+  at 1920 px (before: about 600 px); the space goes to the other columns. The
+  tags and the comment button still fit. Long text wraps over several lines,
+  also a long link or email address with no space; nothing scrolls inside the
+  cell. (Changed 28 Dec 2026: first 24em, which was wider at 1366 px.)
+  - The message is shown in full, never cut mid-sentence (before: its first
+    160 characters). A message over 600 characters shows its start, cut at
+    a word end and followed by " …", and a button "Mehr anzeigen" / "Show
+    more" (aria-expanded, aria-controls, keyboard) that opens the rest in the
+    row; then it reads "Weniger anzeigen" / "Show less". Same in "Decided in
+    recruiting.ki" (INB-25).
+  - Below 700 px the columns stack under the name, as before.
 - INB-23 **One mark for missing information.** [added, 27 Dec 2026] Instead
   of the tag "Fehlt: …" a small warning mark (an inline triangle with "!",
   so not by colour alone) beside the applicant's name, one per row however

@@ -1786,32 +1786,61 @@ test('APP-67 one warning mark beside the name for missing information (INB-23): 
   expect(((await call(request, 'GET', '/api/applications')).json as any[]).find((x) => x.id === doc).missing).toEqual(['Lebenslauf', 'Approbation']);   // stored in German
 });
 
-test('APP-68 Replies: the Details column has a width limit and long text wraps over several lines, also a long link or address; nothing is cut or overlaps; the decision buttons stay in view at 1366 and 1920 px (INB-24) @p1', async ({ page, request }) => {
+test('APP-68 Replies: a narrow Details column, never wider than before at 1366 px and about 16em at 1920 px; the message in full on several lines, also a long link or address, not cut mid-sentence; a very long one opens with "Show more" (mouse, keyboard, aria-expanded), also in "Decided in recruiting.ki"; nothing overlaps (INB-24) @p1', async ({ page, request }) => {
   await reset(request);
-  const long = 'Bewerbung als Medizinische Fachangestellte mit Erfahrung in Abrechnung und Labor (m/w/d). Qualifikation: qualified. Anzeige: [Bild] Assistent - 29.07.2026. (Quelle bei Testportal https://bewerbung.example/stellen/mfa-abrechnung-und-labor-vollzeit-teilzeit-0123456789 oder langeadresse.ohne.leerzeichen@mail.example)';
-  const r = await call(request, 'POST', '/api/applications/inbound', { text: long, from_name: 'Testperson Breite', from_email: 'breite@mail.example' });
+  // about 300 characters, ending with words that must be visible (the old excerpt stopped at 160)
+  const mid = 'Bewerbung als Medizinische Fachangestellte mit Erfahrung in Abrechnung und Labor (m/w/d). Qualifikation: qualified. Anzeige: [Bild] Assistent - 29.07.2026. (Quelle bei Testportal https://bewerbung.example/stellen/mfa-abrechnung-und-labor-vollzeit, Kontakt bewerbung.langer-name@praxis-beispiel.example) Ich freue mich auf Ihre Antwort, Schlusswort.';
+  expect(mid.length).toBeGreaterThan(280); expect(mid.length).toBeLessThan(600);
+  const longer = 'Sehr geehrte Damen und Herren, ' + 'ich arbeite seit vielen Jahren in einer Praxis und kenne Abrechnung, Labor und Empfang. '.repeat(8) + 'Ende der langen Nachricht.';
+  expect(longer.length).toBeGreaterThan(600);
+  const a = (await call(request, 'POST', '/api/applications/inbound', { text: mid, from_name: 'Testperson Breite', from_email: 'breite@mail.example' })).json.id;
+  const b = (await call(request, 'POST', '/api/applications/inbound', { text: longer, from_name: 'Testperson Lang', from_email: 'lang@mail.example' })).json.id;
+  // one decided in recruiting.ki with a long message: the same cell in its own list
+  await request.post(simBase('recruitingki') + '/__sim/recruitingki/applicants', { data: { applicants: [{ id: '00000009-7b4d-4e8a-9c2f-2b2b3c4d5e79', name: 'Testperson Entschieden', email: 'ent@mail.example', phone: '', location: 'Neuss', source: 'Facebook', pipeline_status: 'Abgelehnt', additional_data: { nachricht: longer } }] } });
+  await call(request, 'PUT', '/api/secrets/RECRUITINGKI_TOKEN', { value: 'rki-test-key' }); await call(request, 'POST', '/api/recruitingki/sync', {});
+  const widths: Record<number, number> = {};
   for (const [w, hgt] of [[1366, 800], [1920, 1080]]) {
     await page.setViewportSize({ width: w, height: hgt });
     await open(page); await go(page, 'replies');
-    const row = page.locator(`#applications tr[data-app="${r.json.id}"]`);
-    await expect(row).toBeVisible();
+    const row = page.locator(`#applications tr[data-app="${a}"]`); await expect(row).toBeVisible();
     const m = await row.evaluate((tr) => {
       const tds = [...tr.children] as HTMLElement[], det = tds[4], dec = tds[5], tab = tr.closest('table')!;
-      const excerpt = [...det.querySelectorAll('div')].pop() as HTMLElement, lh = parseFloat(getComputedStyle(excerpt).lineHeight) || 18;
+      const t = det.querySelector('.dettext') as HTMLElement, lh = parseFloat(getComputedStyle(t).lineHeight) || 18;
       const over = [det, ...det.querySelectorAll('*')].filter((e) => (e as HTMLElement).scrollWidth > (e as HTMLElement).clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible').length;
       const r = (e: Element) => e.getBoundingClientRect();
-      return { det: Math.round(r(det).width), lines: Math.round(r(excerpt).height / lh), spill: [...det.querySelectorAll('*')].some((e) => r(e).right > r(det).right + 1),
+      return { det: Math.round(r(det).width), em: parseFloat(getComputedStyle(det).fontSize), lines: Math.round(r(t).height / lh), spill: [...det.querySelectorAll('*')].some((e) => r(e).right > r(det).right + 1),
         over, decRight: Math.round(r(dec).right), view: document.documentElement.clientWidth, sideScroll: document.documentElement.scrollWidth > document.documentElement.clientWidth || tab.parentElement!.scrollWidth > tab.parentElement!.clientWidth + 1,
-        text: excerpt.textContent };
+        text: t.textContent, more: det.querySelectorAll('[data-a="bDetMore"]').length };
     });
     console.log(`APP-68 ${w}px: Details ${m.det} px, ${m.lines} lines, decision column ends at ${m.decRight} of ${m.view} px`);
-    expect(m.det, `Details column at ${w}px`).toBeLessThanOrEqual(400);
+    widths[w] = m.det;
+    expect(m.det, `Details column at ${w}px`).toBeLessThanOrEqual(w === 1366 ? 235 : Math.round(18 * m.em));
     expect(m.lines).toBeGreaterThan(1);
     expect(m.spill, 'nothing sticks out of the cell').toBe(false);
     expect(m.over, 'no scrolling or cut inside the cell').toBe(0);
     expect(m.sideScroll, 'no sideways scrolling').toBe(false);
-    expect(m.text).toBe(long.slice(0, 160));   // the excerpt as before: its first 160 characters, not cut further
+    expect(m.decRight).toBeLessThanOrEqual(m.view);
+    expect(m.text).toBe(mid); expect(m.more).toBe(0);                                                   // in full, no button
+    await expect(row.locator('.dettext')).toContainText('Ich freue mich auf Ihre Antwort, Schlusswort.');
   }
+  // a very long message: the start, then "Show more" opens the rest in the row; by mouse and by keyboard
+  const lrow = page.locator(`#applications tr[data-app="${b}"]`), more = lrow.locator('[data-a="bDetMore"]'), lt = lrow.locator('.dettext');
+  await expect(lt).toHaveText(/ …$/); await expect(lt).not.toContainText('Ende der langen Nachricht.');
+  expect(longer.startsWith((await lt.textContent())!.replace(/ …$/, ''))).toBe(true);                    // the start as written, cut at a word end
+  await expect(more).toHaveText('Show more'); await expect(more).toHaveAttribute('aria-expanded', 'false'); await expect(more).toHaveAttribute('aria-controls', `det-${b}`);
+  await more.click(); await expect(lt).toHaveText(longer); await expect(more).toHaveAttribute('aria-expanded', 'true'); await expect(more).toHaveText('Show less'); await expect(more).toBeFocused();
+  await page.keyboard.press('Enter'); await expect(lt).not.toContainText('Ende der langen Nachricht.'); await expect(more).toHaveAttribute('aria-expanded', 'false'); await expect(more).toBeFocused();
+  await page.keyboard.press('Space'); await expect(lt).toContainText('Ende der langen Nachricht.');
+  // the same in "Decided in recruiting.ki"
+  await page.locator('#apps-rki-sum').click();
+  const drow = page.locator('#apps-rki tr[data-app]').first(), dmore = drow.locator('[data-a="bDetMore"]');
+  await expect(drow.locator('.dettext')).not.toContainText('Ende der langen Nachricht.');
+  await dmore.click(); await expect(drow.locator('.dettext')).toContainText('Ende der langen Nachricht.'); await expect(dmore).toHaveAttribute('aria-expanded', 'true');
+  const dw = await drow.evaluate((tr) => Math.round((tr.querySelector('td.cdet') as HTMLElement).getBoundingClientRect().width));
+  expect(dw).toBeLessThanOrEqual(widths[1920] + 1);
+  // German
+  await page.locator('[data-a="lang"][data-l="de"]').click();
+  await expect(page.locator(`#applications tr[data-app="${b}"] [data-a="bDetMore"]`)).toHaveText('Weniger anzeigen');
 });
 
 test('APP-69 "Decided in recruiting.ki" (INB-25): by keyboard into the list and back to the open list; the mark with Undo; it survives a later read; the menu badge and the bell count the open list only; DE/EN; nothing is written to recruiting.ki @p1', async ({ page, request, context }) => {
